@@ -63,6 +63,7 @@ const ICON_BY_KEY: Record<string, string> = {
   'how-to': 'icon-help',
   'nav-communication': 'icon-messages',
   'nav-operations': 'icon-tasks',
+  'nav-finance-procurement': 'icon-invoice',
   'nav-directory': 'icon-users',
   'nav-reports': 'icon-reports',
   'nav-staff': 'icon-staff',

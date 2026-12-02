@@ -330,7 +330,7 @@ const AdminHowTo: React.FC = () => (
           </td>
         </tr>
         <tr>
-          <td>Invoices & consumables</td>
+          <td>Finance & Procurement</td>
           <td>
             <NavLink to="/invoices">Invoices</NavLink>
             {' · '}
@@ -524,7 +524,7 @@ const CustomerHowTo: React.FC = () => (
       <strong>On this page</strong>
       <a href="#overview">Overview</a>
       <a href="#messages">Messages & tickets</a>
-      <a href="#procurement">Invoices & consumables</a>
+      <a href="#procurement">Finance & Procurement</a>
       <a href="#reports">Reports</a>
       <a href="#personnel">Personnel</a>
       <a href="#tips">Tips</a>
@@ -562,7 +562,7 @@ const CustomerHowTo: React.FC = () => (
       </tbody>
     </table>
 
-    <h2 id="procurement">Invoices & consumables</h2>
+    <h2 id="procurement">Finance & Procurement</h2>
     <table className="help-table">
       <thead>
         <tr>

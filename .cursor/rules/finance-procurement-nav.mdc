@@ -1,0 +1,23 @@
+---
+description: Finance & Procurement sidebar holds Invoices and Consumables
+alwaysApply: true
+---
+
+# Finance & Procurement sidebar
+
+**Finance & Procurement** is a dedicated workspace group for admin and customer.
+
+## Current items
+
+- **Invoices**
+- **Consumables**
+
+Keep these under Finance & Procurement — not under Operations.
+
+## Operations
+
+Admin Operations keeps field tools only (Camera, Tasks). Staff Operations is unchanged (no invoices).
+
+## Future modules
+
+When adding **quotations**, **purchase orders**, **supplier bills**, or **expense management**, place them in Finance & Procurement alongside Invoices and Consumables.
