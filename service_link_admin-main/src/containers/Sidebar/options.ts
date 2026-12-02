@@ -71,7 +71,7 @@ export const adminNavGroups: NavGroupDef[] = [
 		color: '#a3ed59',
 		section: 'workspace',
 		icon: 'icon-messages',
-		keys: ['messages', 'tickets', 'team-meeting', 'meeting-history'],
+		keys: ['messages', 'tickets', 'team-meeting'],
 	},
 	{
 		id: 'nav-operations',
@@ -389,20 +389,6 @@ export const optionsCustomer: option[] = [
 		key: 'tickets',
 		label: 'sidebar.tickets',
 		leftIcon: 'icon-tickets',
-		children: [
-			{
-				key: 'tickets?status=2',
-				label: 'sidebar.ticket-pending',
-			},
-			{
-				key: 'tickets?status=3',
-				label: 'sidebar.ticket-inprogress',
-			},
-			{
-				key: 'tickets?status=1',
-				label: 'sidebar.ticket-completed',
-			},
-		]
 	},
 	{
 		key: 'invoices',
@@ -472,20 +458,6 @@ const options: option[] = [
 		key: 'tickets',
 		label: 'sidebar.tickets',
 		leftIcon: 'icon-tickets',
-		children: [
-			{
-				key: 'tickets?status=2',
-				label: 'sidebar.ticket-pending',
-			},
-			{
-				key: 'tickets?status=3',
-				label: 'sidebar.ticket-inprogress',
-			},
-			{
-				key: 'tickets?status=1',
-				label: 'sidebar.ticket-completed',
-			},
-		]
 	},
 	{
 		key: 'field-photos',
@@ -520,11 +492,13 @@ const options: option[] = [
 		key: 'team-meeting',
 		label: 'sidebar.teamMeeting',
 		leftIcon: 'icon-meeting',
-	},
-	{
-		key: 'meeting-history',
-		label: 'sidebar.meetingHistory',
-		leftIcon: 'icon-history',
+		children: [
+			{
+				key: 'meeting-history',
+				label: 'sidebar.meetingHistory',
+				leftIcon: 'icon-history',
+			},
+		],
 	},
 	{
 		key: 'invoices',
@@ -890,18 +864,6 @@ const hashOptions: hashOption[] = [
 	{
 		key: 'task-today?status=s',
 		label: 'sidebar.completed',
-	},
-	{
-		key: 'tickets?status=2',
-		label: 'sidebar.ticket-pending',
-	},
-	{
-		key: 'tickets?status=3',
-		label: 'sidebar.ticket-inprogress',
-	},
-	{
-		key: 'tickets?status=1',
-		label: 'sidebar.ticket-completed',
 	},
 	{
 		key: 'asset-register',

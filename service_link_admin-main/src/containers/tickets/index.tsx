@@ -1,30 +1,30 @@
 ﻿import {
+    CheckCircleOutlined,
+    ClockCircleOutlined,
     DeleteOutlined,
     EditOutlined,
-    FileAddOutlined,
-    SearchOutlined,
+    FileDoneOutlined,
     FileSyncOutlined,
-    CheckCircleOutlined,
     MessageOutlined,
+    PlusOutlined,
+    SearchOutlined,
     UndoOutlined,
 } from "@ant-design/icons";
 import {
-    ActionBtn,
-    ActionListBtn,
     TableWrapper,
 } from "@app/components/common/Common.styles";
 import Layout from "@app/components/layout/Layout";
 import { limitData, pageData, dateTimeFormat } from "@app/config/data.config";
-import { Col, Popconfirm, Row, Form, Input, Tag, Image, Tabs, message, Button } from "antd";
+import { Popconfirm, Form, Input, Tag, Image, Tabs, message } from "antd";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { useDispatch, useSelector } from "react-redux";
-import FormInput from "@app/components/common/FormItem/Input";
+import { useHistory, useLocation } from "react-router-dom";
 import { ColDef } from "ag-grid-community";
 import actions from "@app/redux/tickets/actions";
 import dashboardActions from "@app/redux/dashboard/actions";
 import TableComponent from "@app/components/common/Table/index";
-import { ButtonDiv, ButtonMR, InformationDiv, StatusRow, UsernameRow, UsersDiv, Fieldset } from "@app/components/common/container.style";
+import { ButtonMR } from "@app/components/common/container.style";
 import TicketModal from "@app/components/tickets";
 import TicketAnswerModal from "@app/components/tickets/answer";
 import { GlobalHotKeys } from "react-hotkeys";
@@ -35,6 +35,20 @@ import serviceType from "../../constants/serviceType";
 import { callAPIAsync } from "../../library/helpers/api";
 import { ticketStatus, userType } from "../../constants/statusUser";
 import moment from "moment";
+import "../assets/asset-register.css";
+
+type StatusTab = "2" | "3" | "1";
+
+const STATUS_TABS: { key: StatusTab; label: string; icon: React.ReactNode }[] = [
+    { key: "2", label: "New", icon: <ClockCircleOutlined /> },
+    { key: "3", label: "In Progress", icon: <FileSyncOutlined /> },
+    { key: "1", label: "Completed", icon: <FileDoneOutlined /> },
+];
+
+function resolveStatusTab(raw: string | null): StatusTab {
+    if (raw === "1" || raw === "3" || raw === "2") return raw;
+    return "2";
+}
 
 const ticketCustomerLabel = (row: any): string => {
     const company = String(
@@ -93,15 +107,24 @@ const Index: React.FC = () => {
     const [limit, setLimit] = useState(limitData);
     const [page, setPage] = useState(pageData);
     const [form] = Form.useForm();
+    const [keyword, setKeyword] = useState("");
     const intl = useIntl();
+    const history = useHistory();
+    const location = useLocation();
     const { loading, rows, row, success, modalType, count, loadingAction } = useSelector((state: any) => state?.tickets);
     const dispatch = useDispatch();
     const [sites, setSites] = useState([]);
     const [ticketListTab, setTicketListTab] = useState<TicketListTab>("active");
     const [deletedTicketCount, setDeletedTicketCount] = useState(0);
     const [clearingDeleted, setClearingDeleted] = useState(false);
-    const urlParams = new URLSearchParams(window.location.search);
-    const status = urlParams.get('status') ? urlParams.get('status') : ''
+    const [statusCounts, setStatusCounts] = useState({
+        pending: 0,
+        inProgress: 0,
+        completed: 0,
+        urgent: 0,
+    });
+    const status = resolveStatusTab(new URLSearchParams(location.search).get("status"));
+    const statusTab = STATUS_TABS.find((t) => t.key === status) || STATUS_TABS[0];
     const profileRaw = localStorage.getItem('profile');
     let profile = null;
     if (profileRaw) {
@@ -112,12 +135,52 @@ const Index: React.FC = () => {
     const isCustomerUser = profileType === userType.CUSTOMER;
     const showTicketDeletedTabs = isAdminUser || isCustomerUser;
     const isDeletedTicketTab = showTicketDeletedTabs && ticketListTab === "deleted";
+    const canCreateTicket = isCustomerUser && status === "2" && !isDeletedTicketTab;
     const getFilter = async () => {
         const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getSites", 'GET');
         if (res && res.data) {
             setSites(res.data)
         }
     }
+
+    const loadStatusCounts = useCallback(async () => {
+        try {
+            const [pendingRes, progressRes, completedRes] = await Promise.all([
+                callAPIAsync(serviceType.COMMON, endPoint.TICKETS, "GET", {
+                    keyword: "",
+                    page: 1,
+                    limit: 1,
+                    status: ticketStatus.PENDING,
+                    orderBy: "createdAt",
+                    orderValue: "DESC",
+                }),
+                callAPIAsync(serviceType.COMMON, endPoint.TICKETS, "GET", {
+                    keyword: "",
+                    page: 1,
+                    limit: 1,
+                    status: ticketStatus.INPROGRESS,
+                    orderBy: "createdAt",
+                    orderValue: "DESC",
+                }),
+                callAPIAsync(serviceType.COMMON, endPoint.TICKETS, "GET", {
+                    keyword: "",
+                    page: 1,
+                    limit: 1,
+                    status: ticketStatus.COMPLETED,
+                    orderBy: "createdAt",
+                    orderValue: "DESC",
+                }),
+            ]);
+            setStatusCounts((prev) => ({
+                ...prev,
+                pending: +pendingRes?.data?.count || 0,
+                inProgress: +progressRes?.data?.count || 0,
+                completed: +completedRes?.data?.count || 0,
+            }));
+        } catch {
+            /* keep prior counts */
+        }
+    }, []);
 
     const loadDeletedTicketCount = useCallback(async () => {
         if (!showTicketDeletedTabs) return;
@@ -137,17 +200,10 @@ const Index: React.FC = () => {
     }, [showTicketDeletedTabs]);
 
     const refreshTicketList = useCallback(async (pageNum = page, limitNum = limit) => {
-        let keyword = "";
-        try {
-            const formData = await form.validateFields();
-            keyword = formData?.Name ? String(formData.Name).trim() : "";
-        } catch {
-            keyword = "";
-        }
-        const listStatus = isDeletedTicketTab ? ticketStatus.DELETED : (status || "");
+        const listStatus = isDeletedTicketTab ? ticketStatus.DELETED : status;
         dispatch(
             actions.getData({
-                keyword,
+                keyword: keyword.trim(),
                 page: pageNum,
                 limit: limitNum,
                 orderBy: "createdAt",
@@ -155,7 +211,7 @@ const Index: React.FC = () => {
                 status: listStatus,
             }),
         );
-    }, [dispatch, form, isDeletedTicketTab, limit, page, status]);
+    }, [dispatch, isDeletedTicketTab, keyword, limit, page, status]);
 
     const restoreTicket = useCallback(async (record: any) => {
         if (!record?.id) return;
@@ -441,7 +497,6 @@ const Index: React.FC = () => {
     }
 
     const handleOnClick = (action: string, row?: any): void => {
-        console.log('action', action)
         if (action === actionType.SEARCH) {
             handleResetSearch(page, limit);
         } else {
@@ -453,6 +508,7 @@ const Index: React.FC = () => {
         if (success) {
             handleResetSearch(page, limit);
             if (showTicketDeletedTabs) void loadDeletedTicketCount();
+            void loadStatusCounts();
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [success]);
@@ -474,17 +530,21 @@ const Index: React.FC = () => {
 
     useEffect(() => {
         if (!loading && showTicketDeletedTabs) void loadDeletedTicketCount();
-    }, [loading, showTicketDeletedTabs, loadDeletedTicketCount]);
+        if (!loading) void loadStatusCounts();
+    }, [loading, showTicketDeletedTabs, loadDeletedTicketCount, loadStatusCounts]);
 
+    useEffect(() => {
+        const urgent = (rows || []).filter((r: any) => +r?.priority === 1).length;
+        setStatusCounts((prev) => ({ ...prev, urgent }));
+    }, [rows]);
 
-    const handleResetSearch = async (page: any = 1, limit: any = 100, orderBy: string = 'createdAt', orderValue: string = 'DESC') => {
-        const formData = await form.validateFields();
-        const listStatus = isDeletedTicketTab ? ticketStatus.DELETED : (status || "");
+    const handleResetSearch = (pageNum: any = 1, limitNum: any = 100, orderBy: string = 'createdAt', orderValue: string = 'DESC') => {
+        const listStatus = isDeletedTicketTab ? ticketStatus.DELETED : status;
         dispatch(
             actions.getData({
-                keyword: formData?.Name ? formData?.Name?.trim() : '',
-                page,
-                limit,
+                keyword: keyword.trim(),
+                page: pageNum,
+                limit: limitNum,
                 orderBy,
                 orderValue,
                 status: listStatus,
@@ -555,6 +615,7 @@ const Index: React.FC = () => {
         });
         getFilter();
         handleResetSearch(page, limit);
+        void loadStatusCounts();
         if (isAdminUser || isCustomerUser) {
             void (async () => {
                 const res = await callAPIAsync(
@@ -574,40 +635,17 @@ const Index: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const ActionBTN = () => {
-        return (
-            <>
-                <ButtonDiv>
-                    <ActionBtn
-
-                        type="primary"
-                        onClick={() => handleOnClick(actionType.SEARCH)}
-                        loading={loading}
-                        icon={<SearchOutlined />}
-                    >
-                        {intl.formatMessage({ id: "sidebar.users.search" })}
-                    </ActionBtn>
-
-                    {
-                        (+status === 2 && +profile.type === 1) && <ActionListBtn
-                            onClick={() => {
-                                handleOnClick(actionType.ADD);
-                            }}
-                            type="primary"
-                            icon={<FileAddOutlined />}
-                        >
-                            {intl.formatMessage({ id: "sidebar.users.new" })}
-                        </ActionListBtn>
-
-                    }
-
-                </ButtonDiv>
-            </>
-        );
-    };
+    const metrics: [string, number, string][] = [
+        ["New", statusCounts.pending, "amber"],
+        ["In Progress", statusCounts.inProgress, ""],
+        ["Completed", statusCounts.completed, ""],
+        ["Urgent (page)", statusCounts.urgent, "red"],
+        ["Deleted", deletedTicketCount, "blue"],
+        ["Showing", +count || 0, ""],
+    ];
 
     return (
-        <Layout title="sidebar.Categories">
+        <Layout title="Tickets">
             <GlobalHotKeys
                 keyMap={{ SEARCH_CATEGORIES: "ctrl+alt+f" }}
                 handlers={{
@@ -617,110 +655,147 @@ const Index: React.FC = () => {
                     },
                 }}
                 allowChanges={true}
-            ></GlobalHotKeys>
-            <UsersDiv>
-                <Form
-                    form={form}
-                    layout="horizontal"
-                    labelCol={{ flex: "140px !important" }}
-                    style={{ width: "100%" }}
-                >
-                    <Form.Item name="disableAutoComplete" style={{ display: "none" }}>
-                        <Input autoComplete="off" name="cp" />
-                    </Form.Item>
-                    <StatusRow>
-                        <Col lg={15} md={24} xs={24}>
-                            <Row gutter={10}>
-                                <Col lg={12} md={12} sm={24} xs={24}>
-                                    <Fieldset>
-                                        <FormInput
-                                            name="Name"
-                                            label={intl.formatMessage({ id: "form.filter.keyword" })}
-                                            Max={200}
-                                        />
+            />
+            <Form form={form} component={false}>
+                <Form.Item name="disableAutoComplete" style={{ display: "none" }}>
+                    <Input autoComplete="off" name="cp" />
+                </Form.Item>
+            </Form>
 
-                                    </Fieldset>
-                                </Col>
-                            </Row>
-                        </Col>
-                        <Col
-                            xs={24}
-                            sm={24}
-                            md={24}
-                            lg={9}
-                            style={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                flexDirection: "row",
-                                alignItems: "flex-end",
+            <div className="ast-page">
+                <header className="ast-heading">
+                    <div>
+                        <h1>Tickets</h1>
+                        <p>Track support messages, replies and ticket status across New, In Progress and Completed</p>
+                    </div>
+                    {canCreateTicket ? (
+                        <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
+                            <PlusOutlined /> New
+                        </button>
+                    ) : null}
+                </header>
+
+                <section className="ast-metrics">
+                    {metrics.map(([label, value, tone]) => (
+                        <article key={label} className={`ast-metric ${tone}`.trim()}>
+                            <strong>{value}</strong>
+                            <span>{label}</span>
+                        </article>
+                    ))}
+                </section>
+
+                <nav className="ast-tabs" aria-label="Ticket status sections">
+                    {STATUS_TABS.map((tab) => (
+                        <button
+                            key={tab.key}
+                            type="button"
+                            className={status === tab.key && !isDeletedTicketTab ? "active" : ""}
+                            onClick={() => {
+                                setTicketListTab("active");
+                                history.push(`/tickets?status=${tab.key}`);
                             }}
                         >
-                            <ActionBTN />
-                        </Col>
-                    </StatusRow>
-                </Form>
-                <UsernameRow></UsernameRow>
-                {showTicketDeletedTabs ? (
-                    <Tabs
-                        activeKey={ticketListTab}
-                        onChange={(key) => setTicketListTab(key as TicketListTab)}
-                        style={{ marginBottom: 12 }}
-                        items={[
-                            { key: "active", label: "Tickets" },
-                            { key: "deleted", label: `Deleted (${deletedTicketCount})` },
-                        ]}
-                    />
-                ) : null}
-                {isDeletedTicketTab && (isAdminUser || isCustomerUser) ? (
-                    <div style={{ display: "flex", justifyContent: "flex-end", margin: "0 0 12px" }}>
-                        <Popconfirm
-                            title={
-                                <span>
-                                    {isAdminUser
-                                        ? "Permanently delete all tickets on this page?"
-                                        : "Clear all deleted tickets?"}
-                                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
-                                        {isAdminUser
-                                            ? "This permanently removes the tickets and cannot be undone. Only admins can hard-delete."
-                                            : "This hides them from your Deleted tab (soft clear). The data stays until an admin permanently deletes it."}
-                                    </div>
-                                </span>
-                            }
-                            okText={isAdminUser ? "Delete permanently" : "Clear deleted"}
-                            okButtonProps={{ danger: true }}
-                            cancelText="Cancel"
-                            disabled={clearingDeleted || loading || deletedTicketCount === 0}
-                            onConfirm={() => void clearDeletedTickets()}
-                        >
-                            <Button
-                                danger
-                                icon={<DeleteOutlined />}
-                                loading={clearingDeleted}
-                                disabled={clearingDeleted || loading || deletedTicketCount === 0}
+                            {tab.icon} {tab.label}
+                            {tab.key === "2" ? ` (${statusCounts.pending})` : ""}
+                            {tab.key === "3" ? ` (${statusCounts.inProgress})` : ""}
+                            {tab.key === "1" ? ` (${statusCounts.completed})` : ""}
+                        </button>
+                    ))}
+                </nav>
+
+                <section className="ast-panel">
+                    <div className="ast-toolbar">
+                        <h2>{isDeletedTicketTab ? "Deleted" : statusTab.label}</h2>
+                        <div className="ast-tools">
+                            <label className="ast-search">
+                                <SearchOutlined />
+                                <input
+                                    value={keyword}
+                                    onChange={(e) => setKeyword(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            setPage(1);
+                                            handleResetSearch(1, limit);
+                                        }
+                                    }}
+                                    placeholder="Search tickets..."
+                                />
+                            </label>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setPage(1);
+                                    handleResetSearch(1, limit);
+                                }}
+                                disabled={loading}
                             >
-                                {isAdminUser ? "Delete all on page" : "Clear deleted"}
-                            </Button>
-                        </Popconfirm>
+                                <SearchOutlined /> Search
+                            </button>
+                            {isDeletedTicketTab && (isAdminUser || isCustomerUser) ? (
+                                <Popconfirm
+                                    title={
+                                        <span>
+                                            {isAdminUser
+                                                ? "Permanently delete all tickets on this page?"
+                                                : "Clear all deleted tickets?"}
+                                            <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
+                                                {isAdminUser
+                                                    ? "This permanently removes the tickets and cannot be undone. Only admins can hard-delete."
+                                                    : "This hides them from your Deleted tab (soft clear). The data stays until an admin permanently deletes it."}
+                                            </div>
+                                        </span>
+                                    }
+                                    okText={isAdminUser ? "Delete permanently" : "Clear deleted"}
+                                    okButtonProps={{ danger: true }}
+                                    cancelText="Cancel"
+                                    disabled={clearingDeleted || loading || deletedTicketCount === 0}
+                                    onConfirm={() => void clearDeletedTickets()}
+                                >
+                                    <button
+                                        type="button"
+                                        disabled={clearingDeleted || loading || deletedTicketCount === 0}
+                                    >
+                                        <DeleteOutlined />
+                                        {isAdminUser ? "Delete all on page" : "Clear deleted"}
+                                    </button>
+                                </Popconfirm>
+                            ) : null}
+                        </div>
                     </div>
-                ) : null}
-                <InformationDiv>
-                    <TableComponent
-                        // widthTable="1600px"
-                        heightTable="650px"
-                        onTableChange={onTableChange}
-                        columns={columns}
-                        keys="id"
-                        page={page}
-                        count={count}
-                        limit={limit}
-                        data={rows}
-                        loading={loading}
-                        expandedRowRender={expandedRowRender}
-                    />
-                </InformationDiv>
-            </UsersDiv>
-            {console.log('modalType', modalType)}
-            {modalType && (modalType === actionType.ADD || modalType === actionType.UPDATE) ?
+
+                    {showTicketDeletedTabs ? (
+                        <Tabs
+                            activeKey={ticketListTab}
+                            onChange={(key) => setTicketListTab(key as TicketListTab)}
+                            style={{ marginBottom: 8 }}
+                            items={[
+                                { key: "active", label: statusTab.label },
+                                { key: "deleted", label: `Deleted (${deletedTicketCount})` },
+                            ]}
+                        />
+                    ) : null}
+
+                    <div className="ast-scroll ast-register-table-panel">
+                        <TableComponent
+                            heightTable="auto"
+                            tableClassName="ast-register-table"
+                            onTableChange={onTableChange}
+                            columns={columns}
+                            keys="id"
+                            page={page}
+                            count={count}
+                            limit={limit}
+                            data={rows}
+                            loading={loading}
+                            expandedRowRender={expandedRowRender}
+                            totalUnit="tickets"
+                        />
+                    </div>
+                </section>
+            </div>
+
+            {modalType && (modalType === actionType.ADD || modalType === actionType.UPDATE) ? (
                 <TicketModal
                     title={modalType === actionType.ADD ? "Add new ticket" : "Update ticket"}
                     loadingAction={loadingAction}
@@ -728,16 +803,16 @@ const Index: React.FC = () => {
                     modalType={modalType}
                     isSuccess={success}
                     sites={sites}
-                /> : modalType && (modalType === actionType.ADD_ITEM || modalType === actionType.UPDATE_ITEM) ? <>
-                    <TicketAnswerModal
-                        title={modalType === actionType.ADD_ITEM ? "Add new answer" : "Update answer"}
-                        loadingAction={loadingAction}
-                        data={row}
-                        modalType={modalType}
-                        isSuccess={success}
-                    />
-                </> : ""
-            }
+                />
+            ) : modalType && (modalType === actionType.ADD_ITEM || modalType === actionType.UPDATE_ITEM) ? (
+                <TicketAnswerModal
+                    title={modalType === actionType.ADD_ITEM ? "Add new answer" : "Update answer"}
+                    loadingAction={loadingAction}
+                    data={row}
+                    modalType={modalType}
+                    isSuccess={success}
+                />
+            ) : null}
         </Layout>
     );
 };

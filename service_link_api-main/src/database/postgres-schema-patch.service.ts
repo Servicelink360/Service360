@@ -3373,6 +3373,14 @@ export class PostgresSchemaPatchService implements OnModuleInit {
         CREATE INDEX IF NOT EXISTS meeting_attendance_meeting_id_idx
           ON public.meeting_attendance (meeting_id, joined_at);
       `);
+      await this.dataSource.query(`
+        ALTER TABLE public.meetings
+        ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS meetings_deleted_at_idx
+          ON public.meetings (deleted_at);
+      `);
       this.logger.log('meeting attendance table ensured');
     } catch (e) {
       this.logger.warn(`meetings patch: ${(e as Error).message}`);

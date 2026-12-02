@@ -235,6 +235,66 @@
   transform: rotate(90deg);
 }
 
+/* Parent that is also a route (e.g. Team Meeting → Meeting history) */
+.sl-item-split {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: background 160ms ease;
+}
+
+.sl-item-split:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.sl-item-split.selected {
+  color: #fff;
+  background: #32694a;
+  font-weight: 650;
+}
+
+.sl-item-split.selected .sl-icon {
+  background: transparent;
+  color: #fff;
+}
+
+.sl-item-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 10px 4px 10px 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sl-item-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 0 8px 8px 0;
+}
+
+.sl-item-expand:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .sl-subitems {
   padding: 0 0 4px 13px;
 }

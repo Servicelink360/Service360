@@ -295,7 +295,7 @@ const Dashboard: React.FC = () => {
         !isStaff,
         isStaff ? 'Fault Report' : 'Faults Reports',
       )}
-      {(isAdmin || isCustomer) ? ticketsBadge('/tickets?status=2') : null}
+      {(isAdmin || isCustomer) ? ticketsBadge('/tickets') : null}
       {messagesEnvelopeBadge}
     </div>
   );

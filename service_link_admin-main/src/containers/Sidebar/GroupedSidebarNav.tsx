@@ -84,6 +84,9 @@ function iconNameFor(item: option): string {
   return ICON_BY_KEY[String(item.key)] || item.leftIcon || 'svg-dashboard';
 }
 
+/** Parents that are also real pages (click opens route; caret expands children). */
+const NAVIGABLE_PARENTS = new Set(['team-meeting']);
+
 function itemMatches(itemKey: string, pathLeaf: string, hasChildren: boolean): boolean {
   const key = String(itemKey);
   const leaf = String(pathLeaf || '');
@@ -94,6 +97,15 @@ function itemMatches(itemKey: string, pathLeaf: string, hasChildren: boolean): b
   if (key.includes('?')) return key === leaf;
   if (leaf.includes('?')) return false;
   return !hasChildren;
+}
+
+function childMatchesPath(item: option, pathLeaf: string): boolean {
+  if (!item.children?.length) return false;
+  return item.children.some((child) => {
+    const childKey = String(child.key);
+    if (itemMatches(childKey, pathLeaf, Boolean(child.children?.length))) return true;
+    return childMatchesPath(child, pathLeaf);
+  });
 }
 
 const NavItem: React.FC<{
@@ -108,31 +120,60 @@ const NavItem: React.FC<{
 }> = ({ item, base, pathLeaf, openKeys, onToggle, onNavigate, nested, messagesBadge }) => {
   const key = String(item.key);
   const hasChildren = Boolean(item.children?.length);
-  const expanded = openKeys.includes(key);
+  const expanded = openKeys.includes(key) || childMatchesPath(item, pathLeaf);
   const selected = itemMatches(key, pathLeaf, hasChildren);
   const iconName = iconNameFor(item);
   const panelId = `sl-sub-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   const badge =
     key === 'messages' && messagesBadge && messagesBadge > 0 ? messagesBadge : 0;
+  const parentIsRoute = NAVIGABLE_PARENTS.has(key);
 
   if (hasChildren) {
     return (
       <>
-        <button
-          type="button"
-          className={`sl-item${nested ? ' nested' : ''}${selected ? ' selected' : ''}`}
-          onClick={() => onToggle(key)}
-          aria-expanded={expanded}
-          aria-controls={panelId}
-        >
-          <span className="sl-icon" aria-hidden>
-            <SidebarIcon name={iconName} />
-          </span>
-          <span className="sl-item-name">
-            <IntlMessages id={item.label} />
-          </span>
-          <DownOutlined className={`sl-item-caret${expanded ? ' open' : ''}`} aria-hidden />
-        </button>
+        {parentIsRoute ? (
+          <div className={`sl-item sl-item-split${nested ? ' nested' : ''}${selected ? ' selected' : ''}`}>
+            <Link
+              to={`${base}/${key}`}
+              className="sl-item-main"
+              onClick={onNavigate}
+              aria-current={selected ? 'page' : undefined}
+            >
+              <span className="sl-icon" aria-hidden>
+                <SidebarIcon name={iconName} />
+              </span>
+              <span className="sl-item-name">
+                <IntlMessages id={item.label} />
+              </span>
+            </Link>
+            <button
+              type="button"
+              className="sl-item-expand"
+              onClick={() => onToggle(key)}
+              aria-expanded={expanded}
+              aria-controls={panelId}
+              aria-label="Show subpages"
+            >
+              <DownOutlined className={`sl-item-caret${expanded ? ' open' : ''}`} aria-hidden />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={`sl-item${nested ? ' nested' : ''}${selected ? ' selected' : ''}`}
+            onClick={() => onToggle(key)}
+            aria-expanded={expanded}
+            aria-controls={panelId}
+          >
+            <span className="sl-icon" aria-hidden>
+              <SidebarIcon name={iconName} />
+            </span>
+            <span className="sl-item-name">
+              <IntlMessages id={item.label} />
+            </span>
+            <DownOutlined className={`sl-item-caret${expanded ? ' open' : ''}`} aria-hidden />
+          </button>
+        )}
         <div id={panelId} className="sl-subitems" hidden={!expanded}>
           {expanded
             ? item.children!.map((child: option) => (

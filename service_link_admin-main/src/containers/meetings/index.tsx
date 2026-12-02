@@ -4,8 +4,16 @@ import serviceType from '@app/constants/serviceType';
 import urlConfig from '@app/config/site.config';
 import { callAPIAsync } from '@app/library/helpers/api';
 import { userType } from '@app/constants/statusUser';
-import { CloseOutlined } from '@ant-design/icons';
-import { message } from 'antd';
+import {
+  CloseOutlined,
+  DeleteOutlined,
+  HistoryOutlined,
+  TeamOutlined,
+  UserAddOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons';
+import { Modal, message } from 'antd';
+import '../assets/asset-register.css';
 import {
   ConnectionQuality,
   ConnectionState,
@@ -774,21 +782,30 @@ const MeetingPage: React.FC = () => {
     }
   };
 
-  const clearMeetings = async () => {
-    if (!window.confirm('Clear every team meeting, invitation, and the meeting history?')) return;
-    const res = await callAPIAsync(serviceType.COMMON, endPoint.MEETINGS_CLEAR, 'POST', {});
-    if (!res || res.code !== 1) {
-      message.error((res && res.message) || 'Could not clear meetings');
-      return;
-    }
-    leavingRef.current = true;
-    selfVideoRef.current?.stop();
-    devicesRef.current?.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined);
-    keepSelfVideo(null);
-    roomRef.current?.disconnect();
-    roomRef.current = null;
-    message.success('All meetings cleared');
-    history.push('/dashboard');
+  const clearMeetings = () => {
+    Modal.confirm({
+      title: 'Move all meetings to Deleted?',
+      content: 'Open and past meetings move to Deleted. You can restore them from Meeting history.',
+      okText: 'Move to Deleted',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      centered: true,
+      onOk: async () => {
+        const res = await callAPIAsync(serviceType.COMMON, endPoint.MEETINGS_CLEAR, 'POST', {});
+        if (!res || res.code !== 1) {
+          message.error((res && res.message) || 'Could not move meetings to Deleted');
+          return Promise.reject();
+        }
+        leavingRef.current = true;
+        selfVideoRef.current?.stop();
+        devicesRef.current?.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined);
+        keepSelfVideo(null);
+        roomRef.current?.disconnect();
+        roomRef.current = null;
+        message.success('Meetings moved to Deleted');
+        history.push('/meeting-history');
+      },
+    });
   };
 
   const leave = async () => {
@@ -810,10 +827,7 @@ const MeetingPage: React.FC = () => {
   const speaking = new Set(speakersRef.current);
   const hands = new Set(handsRef.current);
 
-  return (
-    <Layout title="Meeting">
-      <div className="svc-meet">
-        <style>{`
+  const meetCss = `
           .svc-meet { position: relative; min-height: calc(100vh - 120px); background: #0b0b0b; color: #fff; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
           .svc-meet__bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; flex-shrink: 0; }
           .svc-meet__bar-actions { display: flex; gap: 8px; flex-shrink: 0; }
@@ -890,25 +904,153 @@ const MeetingPage: React.FC = () => {
             .svc-meet__invite { border-radius: 18px; max-height: min(80vh, 720px); }
             .svc-meet__invite-handle { display: none; }
           }
-        `}</style>
+        `;
+
+  if (phase !== 'live') {
+    return (
+      <Layout title="Team Meeting">
+        <style>{meetCss}</style>
+        <div ref={audioHost} style={{ display: 'none' }} />
+        <div className="ast-page">
+          <header className="ast-heading">
+            <div>
+              <h1>Team Meeting {meetingId}</h1>
+              <p>Join with camera and microphone, invite people, or open meeting history</p>
+            </div>
+            <button
+              type="button"
+              className="ast-primary"
+              onClick={() => void join()}
+              disabled={phase === 'connecting'}
+            >
+              <VideoCameraOutlined /> {phase === 'connecting' ? 'Joining…' : 'Join'}
+            </button>
+          </header>
+
+          <section className="ast-metrics">
+            <article className="ast-metric">
+              <strong>{meetingId || '—'}</strong>
+              <span>Meeting ID</span>
+            </article>
+            <article className={`ast-metric ${phase === 'connecting' ? 'amber' : ''}`.trim()}>
+              <strong>{phase === 'connecting' ? 'Joining' : 'Ready'}</strong>
+              <span>Status</span>
+            </article>
+            <article className="ast-metric blue">
+              <strong>{hostName || (admin ? 'You' : '—')}</strong>
+              <span>Host</span>
+            </article>
+            <article className="ast-metric">
+              <strong>{admin ? 'Admin' : 'Guest'}</strong>
+              <span>Your role</span>
+            </article>
+            <article className="ast-metric">
+              <strong>{admin ? 'Yes' : 'No'}</strong>
+              <span>Can invite</span>
+            </article>
+            <article className="ast-metric amber">
+              <strong>{phase === 'error' ? 'Issue' : 'OK'}</strong>
+              <span>Connection</span>
+            </article>
+          </section>
+
+          <nav className="ast-tabs" aria-label="Team meeting sections">
+            <button type="button" className="active">
+              <VideoCameraOutlined /> Team Meeting
+            </button>
+            <button type="button" onClick={() => history.push('/meeting-history')}>
+              <HistoryOutlined /> Meeting history
+            </button>
+          </nav>
+
+          <section className="ast-panel">
+            <div className="ast-toolbar">
+              <h2>{phase === 'connecting' ? 'Joining the meeting' : 'Join meeting'}</h2>
+              <div className="ast-tools">
+                {admin ? (
+                  <button type="button" onClick={() => setShowInvite(true)} disabled={phase === 'connecting'}>
+                    <UserAddOutlined /> Invite people
+                  </button>
+                ) : null}
+                {admin ? (
+                  <button type="button" onClick={() => clearMeetings()} disabled={phase === 'connecting'}>
+                    <DeleteOutlined /> Move all to Deleted
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => history.push('/dashboard')}
+                  disabled={phase === 'connecting'}
+                >
+                  <CloseOutlined /> Close
+                </button>
+              </div>
+            </div>
+
+            <div style={{ maxWidth: 480, margin: '8px auto 0', textAlign: 'center' }}>
+              <p style={{ color: '#65756d', margin: '0 0 18px', lineHeight: 1.45 }}>
+                {notice || 'Tap Join and allow the camera and microphone when the phone asks.'}
+              </p>
+              <button
+                type="button"
+                className="ast-primary"
+                onClick={() => void join()}
+                disabled={phase === 'connecting'}
+                style={{ minWidth: 200 }}
+              >
+                <VideoCameraOutlined /> {phase === 'connecting' ? 'Joining…' : 'Join meeting'}
+              </button>
+              <p style={{ margin: '16px 0 0', color: '#65756d', fontSize: 13 }}>
+                <TeamOutlined /> Team Meeting {meetingId}
+                {hostName ? ` · ${hostName}` : ''}
+              </p>
+            </div>
+          </section>
+        </div>
+        {admin && showInvite ? (
+          <div
+            className="svc-meet"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 50,
+              minHeight: '100vh',
+              borderRadius: 0,
+              background: 'transparent',
+            }}
+          >
+            <InviteList meetingId={meetingId || ''} onClose={() => setShowInvite(false)} />
+          </div>
+        ) : null}
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout title="Meeting">
+      <div className="svc-meet">
+        <style>{meetCss}</style>
         <div ref={audioHost} style={{ display: 'none' }} />
         <div className="svc-meet__bar">
           <div className="svc-meet__title">
             {`Team Meeting ${meetingId}`}
             {hostName ? ` · ${hostName}` : ''}
-            {phase === 'live' ? ` · ${clock}` : ''}
+            {` · ${clock}`}
             {linkQuality ? ` · ${linkQuality}` : ''}
           </div>
-          {phase === 'live' ? (
-            <div className="svc-meet__bar-actions">
-              {admin ? <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowInvite(true)}>Invite</button> : null}
-              <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => message.success('Meeting link copied')).catch(() => message.error('Could not copy the meeting link'))}>Copy</button>
-            </div>
-          ) : null}
+          <div className="svc-meet__bar-actions">
+            <button
+              type="button"
+              className="svc-meet__btn svc-meet__btn--dark"
+              onClick={() => history.push('/meeting-history')}
+            >
+              History
+            </button>
+            {admin ? <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowInvite(true)}>Invite</button> : null}
+            <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => message.success('Meeting link copied')).catch(() => message.error('Could not copy the meeting link'))}>Copy</button>
+          </div>
         </div>
         <div className="svc-meet__stage">
-          {phase === 'live' ? (
-            <>
               <div className="svc-meet__floats">
                 {floats.map((note) => <div className="svc-meet__float" key={note.id}>{note.emoji}</div>)}
               </div>
@@ -968,46 +1110,11 @@ const MeetingPage: React.FC = () => {
                   });
                 })}
               </div>
-            </>
-          ) : (
-            <>
-              <div className="svc-meet__wait">
-                <button
-                  type="button"
-                  className="svc-meet__wait-close"
-                  aria-label="Close"
-                  title="Close"
-                  onClick={() => {
-                    if (phase === 'connecting') return;
-                    history.push('/dashboard');
-                  }}
-                  disabled={phase === 'connecting'}
-                >
-                  <CloseOutlined />
-                </button>
-                <h2>{phase === 'connecting' ? 'Joining the meeting' : `Join Team Meeting ${meetingId}`}</h2>
-                <p>{notice || 'Tap Join and allow the camera and microphone when the phone asks.'}</p>
-                <button type="button" className="svc-meet__btn svc-meet__btn--green" onClick={() => void join()} disabled={phase === 'connecting'} style={{ width: '100%', fontSize: 18 }}>
-                  {phase === 'connecting' ? 'Joining…' : 'Join'}
-                </button>
-                {admin ? (
-                  <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowInvite(true)} style={{ width: '100%', marginTop: 10 }}>
-                    Invite people
-                  </button>
-                ) : null}
-                {admin ? (
-                  <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => void clearMeetings()} style={{ width: '100%', marginTop: 10 }}>
-                    Clear all meetings
-                  </button>
-                ) : null}
-              </div>
-            </>
-          )}
         </div>
         {admin && showInvite ? (
           <InviteList meetingId={meetingId || ''} onClose={() => setShowInvite(false)} />
         ) : null}
-        {phase === 'live' && showSettings ? (
+        {showSettings ? (
           <div className="svc-meet__sheet" onClick={() => setShowSettings(false)}>
             <div className="svc-meet__sheet-card" onClick={(event) => event.stopPropagation()}>
               <p className="svc-meet__sheet-label">Meeting controls</p>
@@ -1022,20 +1129,25 @@ const MeetingPage: React.FC = () => {
               <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => { setShowPeople((open) => !open); setShowSettings(false); }}>
                 People ({people.length})
               </button>
+              <button
+                type="button"
+                className="svc-meet__btn svc-meet__btn--dark svc-meet__btn--wide"
+                onClick={() => history.push('/meeting-history')}
+              >
+                Meeting history
+              </button>
               <button type="button" className="svc-meet__btn svc-meet__btn--dark svc-meet__btn--wide" onClick={() => setShowSettings(false)}>Close</button>
             </div>
           </div>
         ) : null}
-        {phase === 'live' ? (
-          <div className="svc-meet__controls">
-            {needsTap ? <button type="button" className="svc-meet__btn svc-meet__btn--green" onClick={() => void showVideo()}>Show video</button> : null}
-            <button type="button" className="svc-meet__btn svc-meet__btn--light" onClick={() => react('👍')}>Like</button>
-            <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowChat((open) => !open)}>Chat</button>
-            <button type="button" className="svc-meet__btn svc-meet__btn--light" onClick={() => void flipCamera()}>Flip</button>
-            <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowSettings((open) => !open)}>Settings</button>
-            <button type="button" className={`svc-meet__btn ${isHost ? 'svc-meet__btn--danger' : 'svc-meet__btn--green'}`} onClick={() => void leave()}>{isHost ? 'End' : 'Leave'}</button>
-          </div>
-        ) : null}
+        <div className="svc-meet__controls">
+          {needsTap ? <button type="button" className="svc-meet__btn svc-meet__btn--green" onClick={() => void showVideo()}>Show video</button> : null}
+          <button type="button" className="svc-meet__btn svc-meet__btn--light" onClick={() => react('👍')}>Like</button>
+          <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowChat((open) => !open)}>Chat</button>
+          <button type="button" className="svc-meet__btn svc-meet__btn--light" onClick={() => void flipCamera()}>Flip</button>
+          <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowSettings((open) => !open)}>Settings</button>
+          <button type="button" className={`svc-meet__btn ${isHost ? 'svc-meet__btn--danger' : 'svc-meet__btn--green'}`} onClick={() => void leave()}>{isHost ? 'End' : 'Leave'}</button>
+        </div>
       </div>
     </Layout>
   );

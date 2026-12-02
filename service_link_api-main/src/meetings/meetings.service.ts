@@ -34,7 +34,9 @@ export class MeetingsService {
     const open = await this.dataSource.query(
       `SELECT id
        FROM public.meetings
-       WHERE ended_at IS NULL AND host_user_id = $1
+       WHERE ended_at IS NULL
+         AND deleted_at IS NULL
+         AND host_user_id = $1
        ORDER BY id DESC
        LIMIT 1`,
       [+user.userId],
@@ -98,6 +100,7 @@ export class MeetingsService {
        FROM public.meetings m
        LEFT JOIN public.users h ON h.id = m.host_user_id
        WHERE m.ended_at IS NULL
+         AND m.deleted_at IS NULL
          AND (
            m.host_user_id = $1
            OR EXISTS (
@@ -125,7 +128,7 @@ export class MeetingsService {
       return { ...errorCode.VALIDATION_ERROR, message: 'Choose staff or clients from the list' };
     }
     const meetings = await this.dataSource.query(
-      `SELECT id FROM public.meetings WHERE id = $1 AND ended_at IS NULL`,
+      `SELECT id FROM public.meetings WHERE id = $1 AND ended_at IS NULL AND deleted_at IS NULL`,
       [id],
     );
     if (!meetings?.length) return { ...errorCode.NOT_FOUND, message: 'Meeting not found' };
@@ -162,7 +165,7 @@ export class MeetingsService {
               ) AS invited
        FROM public.meetings m
        LEFT JOIN public.users h ON h.id = m.host_user_id
-       WHERE m.id = $1 AND m.ended_at IS NULL`,
+       WHERE m.id = $1 AND m.ended_at IS NULL AND m.deleted_at IS NULL`,
       [id, +user.userId],
     );
     const meeting = rows?.[0];
@@ -195,10 +198,166 @@ export class MeetingsService {
     if (!isAdmin(user)) {
       return { ...errorCode.EXCEPTION, message: 'Admin only' };
     }
-    await this.dataSource.query(`DELETE FROM public.meeting_attendance`);
-    await this.dataSource.query(`DELETE FROM public.meeting_invites`);
-    await this.dataSource.query(`DELETE FROM public.meetings`);
-    return { ...errorCode.SUCCESS, message: 'All meetings cleared' };
+    await this.dataSource.query(
+      `UPDATE public.meetings
+       SET deleted_at = NOW()
+       WHERE deleted_at IS NULL`,
+    );
+    return { ...errorCode.SUCCESS, message: 'All meetings moved to Deleted' };
+  }
+
+  async clearDeleted(user: IUserInfo) {
+    if (!isAdmin(user)) {
+      return { ...errorCode.EXCEPTION, message: 'Admin only' };
+    }
+    const idsRows = await this.dataSource.query(
+      `SELECT id FROM public.meetings WHERE deleted_at IS NOT NULL`,
+    );
+    const ids = (idsRows || []).map((row) => +row.id).filter((id) => id > 0);
+    if (!ids.length) {
+      return { ...errorCode.SUCCESS, message: 'Deleted folder is already empty', data: { clearedCount: 0 } };
+    }
+    await this.dataSource.query(`DELETE FROM public.meeting_attendance WHERE meeting_id = ANY($1::int[])`, [ids]);
+    await this.dataSource.query(`DELETE FROM public.meeting_invites WHERE meeting_id = ANY($1::int[])`, [ids]);
+    await this.dataSource.query(`DELETE FROM public.meetings WHERE id = ANY($1::int[])`, [ids]);
+    return {
+      ...errorCode.SUCCESS,
+      message: 'Deleted meetings permanently removed',
+      data: { clearedCount: ids.length },
+    };
+  }
+
+  async deletedCount(user: IUserInfo) {
+    if (!isAdmin(user)) {
+      return { ...errorCode.EXCEPTION, message: 'Admin only' };
+    }
+    const rows = await this.dataSource.query(
+      `SELECT COUNT(*)::int AS count FROM public.meetings WHERE deleted_at IS NOT NULL`,
+    );
+    return { ...errorCode.SUCCESS, data: { count: +rows?.[0]?.count || 0 } };
+  }
+
+  /** Soft-delete (active tab → Deleted). */
+  async remove(user: IUserInfo, idRaw: unknown) {
+    if (!isAdmin(user)) {
+      return { ...errorCode.EXCEPTION, message: 'Admin only' };
+    }
+    const id = +idRaw;
+    if (!Number.isInteger(id) || id < 1) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'Choose a meeting' };
+    }
+    const rows = await this.dataSource.query(
+      `UPDATE public.meetings
+       SET deleted_at = NOW(),
+           ended_at = COALESCE(ended_at, NOW())
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING id`,
+      [id],
+    );
+    if (!rows?.length) {
+      return { ...errorCode.NOT_FOUND, message: 'Meeting not found' };
+    }
+    await this.closeAttendance(id);
+    return { ...errorCode.SUCCESS, message: 'Meeting moved to Deleted', data: { id } };
+  }
+
+  async restore(user: IUserInfo, idRaw: unknown) {
+    if (!isAdmin(user)) {
+      return { ...errorCode.EXCEPTION, message: 'Admin only' };
+    }
+    const id = +idRaw;
+    if (!Number.isInteger(id) || id < 1) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'Choose a meeting' };
+    }
+    const rows = await this.dataSource.query(
+      `UPDATE public.meetings
+       SET deleted_at = NULL
+       WHERE id = $1 AND deleted_at IS NOT NULL
+       RETURNING id`,
+      [id],
+    );
+    if (!rows?.length) {
+      return { ...errorCode.NOT_FOUND, message: 'Meeting not found in Deleted' };
+    }
+    return { ...errorCode.SUCCESS, message: 'Meeting restored', data: { id } };
+  }
+
+  /** Permanent delete from Deleted tab. */
+  async purge(user: IUserInfo, idRaw: unknown) {
+    if (!isAdmin(user)) {
+      return { ...errorCode.EXCEPTION, message: 'Admin only' };
+    }
+    const id = +idRaw;
+    if (!Number.isInteger(id) || id < 1) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'Choose a meeting' };
+    }
+    const existing = await this.dataSource.query(
+      `SELECT id FROM public.meetings WHERE id = $1 AND deleted_at IS NOT NULL`,
+      [id],
+    );
+    if (!existing?.length) {
+      return { ...errorCode.NOT_FOUND, message: 'Meeting not found in Deleted' };
+    }
+    await this.dataSource.query(`DELETE FROM public.meeting_attendance WHERE meeting_id = $1`, [id]);
+    await this.dataSource.query(`DELETE FROM public.meeting_invites WHERE meeting_id = $1`, [id]);
+    await this.dataSource.query(`DELETE FROM public.meetings WHERE id = $1`, [id]);
+    return { ...errorCode.SUCCESS, message: 'Meeting permanently deleted', data: { id } };
+  }
+
+  async update(user: IUserInfo, idRaw: unknown, body: { startedAt?: string; endedAt?: string | null } = {}) {
+    if (!isAdmin(user)) {
+      return { ...errorCode.EXCEPTION, message: 'Admin only' };
+    }
+    const id = +idRaw;
+    if (!Number.isInteger(id) || id < 1) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'Choose a meeting' };
+    }
+    const existing = await this.dataSource.query(
+      `SELECT id, created_at AS "startedAt", ended_at AS "endedAt"
+       FROM public.meetings WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    if (!existing?.length) {
+      return { ...errorCode.NOT_FOUND, message: 'Meeting not found' };
+    }
+
+    let startedAt = existing[0].startedAt;
+    let endedAt = existing[0].endedAt;
+    if (body.startedAt != null && String(body.startedAt).trim()) {
+      const next = new Date(body.startedAt);
+      if (Number.isNaN(next.getTime())) {
+        return { ...errorCode.VALIDATION_ERROR, message: 'Invalid start time' };
+      }
+      startedAt = next.toISOString();
+    }
+    if (body.endedAt === null || body.endedAt === '') {
+      endedAt = null;
+    } else if (body.endedAt != null && String(body.endedAt).trim()) {
+      const next = new Date(body.endedAt);
+      if (Number.isNaN(next.getTime())) {
+        return { ...errorCode.VALIDATION_ERROR, message: 'Invalid end time' };
+      }
+      endedAt = next.toISOString();
+    }
+    if (endedAt && new Date(endedAt).getTime() < new Date(startedAt).getTime()) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'End time must be after start time' };
+    }
+
+    await this.dataSource.query(
+      `UPDATE public.meetings
+       SET created_at = $2::timestamptz,
+           ended_at = $3::timestamptz
+       WHERE id = $1`,
+      [id, startedAt, endedAt],
+    );
+    if (endedAt) {
+      await this.closeAttendance(id);
+    }
+    return {
+      ...errorCode.SUCCESS,
+      message: 'Meeting updated',
+      data: { id, startedAt, endedAt },
+    };
   }
 
   async end(user: IUserInfo, idRaw: unknown) {
@@ -209,7 +368,7 @@ export class MeetingsService {
     const rows = await this.dataSource.query(
       `UPDATE public.meetings
        SET ended_at = NOW()
-       WHERE id = $1 AND host_user_id = $2 AND ended_at IS NULL
+       WHERE id = $1 AND host_user_id = $2 AND ended_at IS NULL AND deleted_at IS NULL
        RETURNING id`,
       [id, +user.userId],
     );
@@ -234,18 +393,26 @@ export class MeetingsService {
     return { ...errorCode.SUCCESS, data: { id } };
   }
 
-  async history(user: IUserInfo) {
+  async history(user: IUserInfo, deletedRaw?: unknown) {
     if (!isAdmin(user)) {
       return { ...errorCode.EXCEPTION, message: 'Admin only' };
     }
     await this.closeFinishedAttendance();
+    const showDeleted =
+      deletedRaw === true ||
+      deletedRaw === 1 ||
+      deletedRaw === '1' ||
+      String(deletedRaw || '').toLowerCase() === 'true' ||
+      String(deletedRaw || '').toLowerCase() === 'deleted';
     const meetings = await this.dataSource.query(
       `SELECT m.id,
               m.created_at AS "startedAt",
               m.ended_at AS "endedAt",
+              m.deleted_at AS "deletedAt",
               COALESCE(NULLIF(TRIM(h.full_name), ''), h.username, 'Admin') AS "hostName"
        FROM public.meetings m
        LEFT JOIN public.users h ON h.id = m.host_user_id
+       WHERE ${showDeleted ? 'm.deleted_at IS NOT NULL' : 'm.deleted_at IS NULL'}
        ORDER BY m.id DESC
        LIMIT 80`,
     );
@@ -300,6 +467,7 @@ export class MeetingsService {
       `UPDATE public.meetings m
        SET ended_at = NOW()
        WHERE m.ended_at IS NULL
+         AND m.deleted_at IS NULL
          AND m.created_at < NOW() - INTERVAL '1 hour'
          AND NOT EXISTS (
            SELECT 1
