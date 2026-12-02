@@ -1017,6 +1017,32 @@ const NewReportsListChromeStyles = createGlobalStyle`
     font-size: 12px;
     color: #6b7280;
   }
+  .nr-list-result-count {
+    margin: 10px 0 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    color: #166534;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .nr-list-result-count--empty {
+    background: #fff7ed;
+    border-color: #fed7aa;
+    color: #9a3412;
+  }
+  .new-reports-theme-dark .nr-list-result-count {
+    background: #1a2e1f;
+    border-color: #2f5c3c;
+    color: #86efac;
+  }
+  .new-reports-theme-dark .nr-list-result-count--empty {
+    background: #2a1d12;
+    border-color: #7c4a1e;
+    color: #fdba74;
+  }
   .nr-list-chrome-tabs.ant-tabs {
     margin-bottom: 0 !important;
   }
@@ -4233,6 +4259,22 @@ const NewReports: React.FC<{
 
   const displayRows = filterReportRowsByKeyword(rows, listSearchDraft);
 
+  const hasActiveListFilters = Boolean(
+    listFilters.startDate ||
+      listFilters.endDate ||
+      listFilters.siteId ||
+      listFilters.serviceId ||
+      (listFilters.keyword || "").trim() ||
+      listSearchDraft.trim() ||
+      (monthly && listFilters.companyId),
+  );
+
+  /** Prefer API total; if keyword only narrowed the current page client-side, show that length. */
+  const recordsFoundCount =
+    listSearchDraft.trim() && displayRows.length !== rows.length && !listFilters.keyword
+      ? displayRows.length
+      : count;
+
   const deleteSelectedReports = useCallback(async () => {
     const ids = selectedRowKeys
       .map((k) => rows.find((r) => +r.id === +k))
@@ -5803,6 +5845,17 @@ const NewReports: React.FC<{
             )}
           </Form>
         </div>
+        {!listLoading && hasActiveListFilters ? (
+          <p
+            className={`nr-list-result-count${recordsFoundCount === 0 ? " nr-list-result-count--empty" : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            {recordsFoundCount === 0
+              ? "No records found"
+              : `${recordsFoundCount} record${recordsFoundCount === 1 ? "" : "s"} found`}
+          </p>
+        ) : null}
         </div>
 
         {canUseBulkDelete && (!isMobilePortrait || selectedRowKeys.length > 0) ? (
@@ -6033,15 +6086,15 @@ const NewReports: React.FC<{
                 {displayRows.map(renderMobileReportCard)}
               </MobileReportsList>
             )}
-            {count > 0 ? (
+            {count > 0 || hasActiveListFilters ? (
               <Pagination
                 className="new-reports-mobile-pagination"
                 current={page}
                 pageSize={limit}
-                total={count}
+                total={recordsFoundCount}
                 size="small"
                 showSizeChanger={false}
-                showTotal={(t) => `${t} reports`}
+                showTotal={(t) => `${t} record${t === 1 ? "" : "s"} found`}
                 onChange={(p) => setPage(p)}
                 style={{ marginTop: 16, textAlign: "center" }}
               />
@@ -6072,9 +6125,9 @@ const NewReports: React.FC<{
             pagination={{
               current: page,
               pageSize: limit,
-              total: count,
+              total: recordsFoundCount,
               showSizeChanger: true,
-              showTotal: (t) => `${t} reports`,
+              showTotal: (t) => `${t} record${t === 1 ? "" : "s"} found`,
               ...(supportsTableSort
                 ? {}
                 : {

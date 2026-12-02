@@ -8,6 +8,7 @@ import {
   EditOutlined,
   EyeOutlined,
   FileOutlined,
+  FileTextOutlined,
   PlusOutlined,
   SearchOutlined,
   UndoOutlined,
@@ -27,7 +28,6 @@ import {
   Row,
   Select,
   Table,
-  Tabs,
   Tooltip,
   Upload,
   message,
@@ -42,6 +42,7 @@ import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { userType } from '../../constants/statusUser';
 import { callAPIAsync } from '../../library/helpers/api';
+import '../assets/asset-register.css';
 
 const { RangePicker } = DatePicker;
 
@@ -345,6 +346,7 @@ const InvoicesPage: React.FC = () => {
     startDate: '',
     endDate: '',
   });
+  const [keywordDraft, setKeywordDraft] = useState('');
   const [listSort, setListSort] = useState<InvoiceListSort>({
     orderBy: 'createdAt',
     orderValue: 'DESC',
@@ -418,8 +420,10 @@ const InvoicesPage: React.FC = () => {
     const range = values.dateRange;
     const start = isMobilePortrait ? values.startDate : range?.[0];
     const end = isMobilePortrait ? values.endDate : range?.[1];
+    const keyword = String(keywordDraft || values.keyword || '').trim();
+    setKeywordDraft(keyword);
     setFilters({
-      keyword: String(values.keyword || '').trim(),
+      keyword,
       startDate: start ? moment(start).format('YYYY-MM-DD') : '',
       endDate: end ? moment(end).format('YYYY-MM-DD') : '',
     });
@@ -781,196 +785,234 @@ const InvoicesPage: React.FC = () => {
     0,
   );
 
+  const metrics: [string, number | string, string][] = [
+    ['Showing', +count || 0, ''],
+    ...(showInvoiceDeletedTabs
+      ? ([['Deleted', deletedCount, 'blue']] as [string, number | string, string][])
+      : []),
+  ];
+
   return (
     <Layout title="Invoices">
-      <div style={{ marginBottom: 16 }}>
-        <p style={{ margin: '0 0 12px', color: '#595959', maxWidth: 720 }}>
-          {isAdmin
-            ? 'Upload invoice PDFs and other files for each customer. Clients in the same organisation can access them from their dashboard.'
-            : 'View and download invoice files shared by Service360.'}
-        </p>
+      <div className="ast-page">
+        <header className="ast-heading">
+          <div>
+            <h1>Invoices</h1>
+            <p>
+              {isAdmin
+                ? 'Upload invoice PDFs and other files for each customer. Clients in the same organisation can access them from their dashboard.'
+                : 'View and download invoice files shared by Service360.'}
+            </p>
+          </div>
+          {isAdmin && !isDeletedTab ? (
+            <button type="button" className="ast-primary" onClick={openCreate}>
+              <PlusOutlined /> Upload invoice
+            </button>
+          ) : null}
+        </header>
 
-        <Form form={filterForm} layout="vertical" style={{ marginTop: 12 }}>
-          <Row gutter={[16, 8]} align="bottom">
-            <Col xs={24} sm={12} md={8} lg={6}>
-              <Form.Item name="keyword" label="Search by name" style={{ marginBottom: 0 }}>
-                <Input
-                  placeholder="Title, company, sender..."
-                  allowClear
-                  onPressEnter={handleSearch}
+        <section className="ast-metrics">
+          {metrics.map(([label, value, tone]) => (
+            <article key={label} className={`ast-metric ${tone}`.trim()}>
+              <strong>{value}</strong>
+              <span>{label}</span>
+            </article>
+          ))}
+        </section>
+
+        {showInvoiceDeletedTabs ? (
+          <nav className="ast-tabs" aria-label="Invoice sections">
+            <button
+              type="button"
+              className={!isDeletedTab ? 'active' : ''}
+              onClick={() => setListTab('active')}
+            >
+              <FileTextOutlined /> Invoices
+            </button>
+            <button
+              type="button"
+              className={isDeletedTab ? 'active' : ''}
+              onClick={() => setListTab('deleted')}
+            >
+              <DeleteOutlined /> Deleted ({deletedCount})
+            </button>
+          </nav>
+        ) : null}
+
+        <section className="ast-panel">
+          <div className="ast-toolbar">
+            <h2>{isDeletedTab ? 'Deleted' : 'Invoices'}</h2>
+            <div className="ast-tools">
+              <label className="ast-search">
+                <SearchOutlined />
+                <input
+                  value={keywordDraft}
+                  onChange={(e) => setKeywordDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSearch();
+                    }
+                  }}
+                  placeholder="Search title, company, sender..."
                 />
-              </Form.Item>
-            </Col>
-            {isMobilePortrait ? (
-              <>
-                <Col xs={12}>
-                  <Form.Item name="startDate" label="Start date" style={{ marginBottom: 0 }}>
-                    <DatePicker
+              </label>
+              <button type="button" onClick={handleSearch} disabled={loading}>
+                <SearchOutlined /> Search
+              </button>
+              {isAdmin && !isDeletedTab ? (
+                <button type="button" className="ast-primary" onClick={openCreate}>
+                  <PlusOutlined /> Upload
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <Form form={filterForm} layout="vertical" style={{ marginBottom: 12 }}>
+            <Row gutter={[12, 8]} align="bottom">
+              {isMobilePortrait ? (
+                <>
+                  <Col xs={12}>
+                    <Form.Item name="startDate" label="Start date" style={{ marginBottom: 0 }}>
+                      <DatePicker
+                        style={{ width: '100%' }}
+                        format={dateFormat}
+                        inputReadOnly
+                        allowClear
+                        dropdownClassName="nr-mobile-range-calendar"
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={12}>
+                    <Form.Item name="endDate" label="End date" style={{ marginBottom: 0 }}>
+                      <DatePicker
+                        style={{ width: '100%' }}
+                        format={dateFormat}
+                        inputReadOnly
+                        allowClear
+                        dropdownClassName="nr-mobile-range-calendar"
+                      />
+                    </Form.Item>
+                  </Col>
+                </>
+              ) : (
+                <Col xs={24} sm={12} md={10} lg={8}>
+                  <Form.Item name="dateRange" label="Date" style={{ marginBottom: 0 }}>
+                    <RangePicker
                       style={{ width: '100%' }}
                       format={dateFormat}
-                      inputReadOnly
-                      allowClear
                       dropdownClassName="nr-mobile-range-calendar"
                     />
                   </Form.Item>
                 </Col>
-                <Col xs={12}>
-                  <Form.Item name="endDate" label="End date" style={{ marginBottom: 0 }}>
-                    <DatePicker
-                      style={{ width: '100%' }}
-                      format={dateFormat}
-                      inputReadOnly
-                      allowClear
-                      dropdownClassName="nr-mobile-range-calendar"
-                    />
-                  </Form.Item>
-                </Col>
-              </>
-            ) : (
-              <Col xs={24} sm={12} md={10} lg={8}>
-                <Form.Item name="dateRange" label="Date" style={{ marginBottom: 0 }}>
-                  <RangePicker
-                    style={{ width: '100%' }}
-                    format={dateFormat}
-                    dropdownClassName="nr-mobile-range-calendar"
-                  />
-                </Form.Item>
-              </Col>
-            )}
-            <Col xs={24} sm={24} md={6} lg={isAdmin ? 10 : 4}>
-              <Form.Item label=" " colon={false} style={{ marginBottom: 0 }}>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <Button
-                    type="primary"
-                    icon={<SearchOutlined />}
-                    onClick={handleSearch}
-                    loading={loading}
-                  >
-                    Search
-                  </Button>
-                  {isAdmin && !isDeletedTab ? (
-                    <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                      Upload invoice
-                    </Button>
-                  ) : null}
-                </div>
-              </Form.Item>
-            </Col>
-          </Row>
-        </Form>
-      </div>
+              )}
+            </Row>
+          </Form>
 
-      {showInvoiceDeletedTabs ? (
-        <Tabs
-          activeKey={listTab}
-          onChange={(key) => setListTab(key as InvoiceListTab)}
-          style={{ marginBottom: 12 }}
-          items={[
-            { key: 'active', label: 'Invoices' },
-            { key: 'deleted', label: `Deleted (${deletedCount})` },
-          ]}
-        />
-      ) : null}
-
-      {isMobilePortrait ? (
-        <div className="invoices-mobile-list">
-          {loading ? (
-            <div style={{ padding: 24, textAlign: 'center', color: '#8c8c8c' }}>Loading…</div>
-          ) : !rows.length ? (
-            <Empty description="No data" style={{ margin: '32px 0' }} />
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {rows.map((r) => {
-                const urls = parseFileUrls(r.attachFiles);
-                return (
-                  <div
-                    key={r.id}
-                    className="invoices-mobile-card"
-                    style={{
-                      border: '1px solid #e8e8e8',
-                      borderRadius: 10,
-                      padding: '12px 14px',
-                      background: '#fff',
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, marginBottom: 6, wordBreak: 'break-word' }}>
-                      {r.title || '—'}
-                    </div>
-                    <div style={{ fontSize: 13, color: '#595959', lineHeight: 1.5 }}>
-                      <div>
-                        <strong>Date:</strong>{' '}
-                        {r.createdAt
-                          ? moment(r.createdAt).utcOffset(600).format(dateTimeFormat)
-                          : '—'}
-                      </div>
-                      <div>
-                        <strong>Sender:</strong> {invoiceSenderLabel(r)}
-                      </div>
-                      {isAdmin ? (
-                        <div>
-                          <strong>Company:</strong> {r.companyName || r.customerName || '—'}
+          {isMobilePortrait ? (
+            <div className="invoices-mobile-list">
+              {loading ? (
+                <div style={{ padding: 24, textAlign: 'center', color: '#8c8c8c' }}>Loading…</div>
+              ) : !rows.length ? (
+                <Empty description="No data" style={{ margin: '32px 0' }} />
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {rows.map((r) => {
+                    const urls = parseFileUrls(r.attachFiles);
+                    return (
+                      <div
+                        key={r.id}
+                        className="invoices-mobile-card"
+                        style={{
+                          border: '1px solid #e8e8e8',
+                          borderRadius: 10,
+                          padding: '12px 14px',
+                          background: '#fff',
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, marginBottom: 6, wordBreak: 'break-word' }}>
+                          {r.title || '—'}
                         </div>
-                      ) : null}
-                      <div>
-                        <strong>Files:</strong>{' '}
-                        {urls.length
-                          ? urls.map((url) => (
-                              <div key={url} style={{ marginTop: 2 }}>
-                                <a href={url} target="_blank" rel="noopener noreferrer">
-                                  <FileOutlined /> {fileLabel(url)}
-                                </a>
-                              </div>
-                            ))
-                          : '—'}
+                        <div style={{ fontSize: 13, color: '#595959', lineHeight: 1.5 }}>
+                          <div>
+                            <strong>Date:</strong>{' '}
+                            {r.createdAt
+                              ? moment(r.createdAt).utcOffset(600).format(dateTimeFormat)
+                              : '—'}
+                          </div>
+                          <div>
+                            <strong>Sender:</strong> {invoiceSenderLabel(r)}
+                          </div>
+                          {isAdmin ? (
+                            <div>
+                              <strong>Company:</strong> {r.companyName || r.customerName || '—'}
+                            </div>
+                          ) : null}
+                          <div>
+                            <strong>Files:</strong>{' '}
+                            {urls.length
+                              ? urls.map((url) => (
+                                  <div key={url} style={{ marginTop: 2 }}>
+                                    <a href={url} target="_blank" rel="noopener noreferrer">
+                                      <FileOutlined /> {fileLabel(url)}
+                                    </a>
+                                  </div>
+                                ))
+                              : '—'}
+                          </div>
+                        </div>
+                        {isAdmin || isCustomer ? (
+                          <div style={{ marginTop: 8, borderTop: '1px solid #f0f0f0', paddingTop: 4 }}>
+                            {renderInvoiceActions(r, {
+                              onView: () => setViewRow(r),
+                              onEdit: isAdmin ? () => openEdit(r) : undefined,
+                              onDelete: () => onDelete(r.id),
+                              onRestore: () => onRestore(r.id),
+                              isDeletedTab,
+                              isAdmin,
+                            })}
+                          </div>
+                        ) : null}
                       </div>
-                    </div>
-                    {isAdmin || isCustomer ? (
-                      <div style={{ marginTop: 8, borderTop: '1px solid #f0f0f0', paddingTop: 4 }}>
-                        {renderInvoiceActions(r, {
-                          onView: () => setViewRow(r),
-                          onEdit: isAdmin ? () => openEdit(r) : undefined,
-                          onDelete: () => onDelete(r.id),
-                          onRestore: () => onRestore(r.id),
-                          isDeletedTab,
-                          isAdmin,
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
+              <div style={{ marginTop: 16, textAlign: 'center' }}>
+                <Pagination
+                  size="small"
+                  current={page}
+                  pageSize={limit}
+                  total={count}
+                  showSizeChanger
+                  onChange={(p, ps) => {
+                    setPage(p);
+                    setLimit(ps);
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="ast-scroll ast-register-table-panel">
+              <Table
+                className="ast-register-table"
+                rowKey="id"
+                loading={loading}
+                columns={columns}
+                dataSource={rows}
+                onChange={onTableChange}
+                scroll={{ x: tableScrollX }}
+                pagination={{
+                  current: page,
+                  pageSize: limit,
+                  total: count,
+                  showSizeChanger: true,
+                }}
+              />
             </div>
           )}
-          <div style={{ marginTop: 16, textAlign: 'center' }}>
-            <Pagination
-              size="small"
-              current={page}
-              pageSize={limit}
-              total={count}
-              showSizeChanger
-              onChange={(p, ps) => {
-                setPage(p);
-                setLimit(ps);
-              }}
-            />
-          </div>
-        </div>
-      ) : (
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={rows}
-          onChange={onTableChange}
-          scroll={{ x: tableScrollX }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total: count,
-            showSizeChanger: true,
-          }}
-        />
-      )}
+        </section>
+      </div>
 
       <Modal
         title="Invoice details"
