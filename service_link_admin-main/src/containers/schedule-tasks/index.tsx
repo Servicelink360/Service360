@@ -1,4 +1,17 @@
-import { EyeOutlined, FilePdfOutlined, SearchOutlined, FileAddOutlined, DeleteOutlined, EditOutlined, MailOutlined, UndoOutlined } from "@ant-design/icons";
+import {
+    CalendarOutlined,
+    ClockCircleOutlined,
+    DeleteOutlined,
+    EditOutlined,
+    EyeOutlined,
+    FileAddOutlined,
+    FileDoneOutlined,
+    FilePdfOutlined,
+    FileSyncOutlined,
+    MailOutlined,
+    SearchOutlined,
+    UndoOutlined,
+} from "@ant-design/icons";
 import { ActionBtn, Fieldset } from "@app/components/common/Common.styles";
 import Layout from "@app/components/layout/Layout";
 import { dateFormat, dateTimeFormat, pageData } from "@app/config/data.config";
@@ -8,11 +21,11 @@ import { Button, Col, Form, Image, Modal, Tag, Row, Popconfirm, Tooltip, message
 import moment from "moment";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Link } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 import { ColDef } from "ag-grid-community";
 import actions from "@app/redux/tasks/actions";
 import TableComponent from "@app/components/common/Table/index";
-import { ButtonDiv, ButtonMR, InformationDiv, StatusRow, UsersDiv } from "@app/components/common/container.style";
+import { ButtonMR } from "@app/components/common/container.style";
 import { dJobStatus, userType } from "../../constants/statusUser";
 import endPoint from "../../constants/endPoint";
 import serviceType from "../../constants/serviceType";
@@ -26,6 +39,7 @@ import UserTaskModal from "@app/components/schedule-tasks/user-job-create-report
 import TaskModal from "@app/components/schedule-tasks";
 import { checkRole } from "../../library/helpers/utility";
 import "../staff-my-tasks/staff-my-tasks.css";
+import "../assets/asset-register.css";
 
 const closeTaskModal = { modalType: null, row: null };
 
@@ -98,6 +112,7 @@ const TaskToday: React.FC = () => {
     const [form] = Form.useForm();
     const { loading, count, modalType, row, loadingAction, reportTemplates, success, customers, rows } = useSelector((state: any) => state?.tasks);
     const dispatch = useDispatch();
+    const history = useHistory();
     const [sites, setSites] = useState([]);
     const [services, setServices] = useState([]);
     const [limit, setLimit] = useState(100);
@@ -416,137 +431,140 @@ const TaskToday: React.FC = () => {
         getUserTasks(siteId, serviceId, +moment(date).format('MM'), +moment(date).format('YYYY'), pagination.current, pagination.pageSize)
     };
 
-    const ActionBTN = () => {
-        return (
-            <>
-                <ButtonDiv>
-                    <ActionBtn
-                        type="primary"
-                        onClick={() => handleOnClick(actionType.SEARCH)}
-                        loading={loading}
-                        icon={<SearchOutlined />}
-                    >
-                        {intl.formatMessage({ id: "sidebar.users.search" })}
-                    </ActionBtn>
-                    {
-                        profile.type === +3 ? <ActionBtn onClick={() => {
-                            handleOnClick(actionType.ADD);
-                        }}
-                            type="primary"
-                            icon={<FileAddOutlined />}
-                        >
-                            {intl.formatMessage({ id: "sidebar.users.new" })}
-                        </ActionBtn> : ""
-                    }
-                </ButtonDiv>
-            </>
-        );
-    }
-
     const getDataInit = useCallback(async (payload?: string) => {
         dispatch(actions.getDataInit(payload));
     }, [dispatch]);
 
+    const canCreate = profile && +profile.type === userType.ADMIN;
+    const metrics: [string, number, string][] = [
+        ["Showing", +count || 0, ""],
+    ];
+
     return (
-        <Layout title="sidebar.Categories">
-            <UsersDiv>
+        <Layout title="Schedule tasks">
+            <div className="ast-page">
+                <header className="ast-heading">
+                    <div>
+                        <h1>Schedule tasks</h1>
+                        <p>Plan and assign site tasks by month, job site and service</p>
+                    </div>
+                    {canCreate ? (
+                        <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
+                            <FileAddOutlined /> New
+                        </button>
+                    ) : null}
+                </header>
 
-                <Form
-                    form={form}
-                    style={{ width: '100%' }} layout="vertical"
-                >
-                    <StatusRow>
-                        <Col md={20} sm={20} xs={24}>
-                            <Row>
+                <section className="ast-metrics">
+                    {metrics.map(([label, value, tone]) => (
+                        <article key={label} className={`ast-metric ${tone}`.trim()}>
+                            <strong>{value}</strong>
+                            <span>{label}</span>
+                        </article>
+                    ))}
+                </section>
 
-                                <Col md={5} sm={5} xs={24} style={{ marginRight: 10 }}>
-                                    <Fieldset>
-                                        <DateTimePicker onChange={onChange} picker="month" name={"month"} label={"Month"} className="break-line" format="" />
-                                    </Fieldset>
-                                </Col>
-                                <Col md={5} sm={5} xs={24} style={{ marginRight: 10 }}>
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='siteId'
-                                            allowClear={true}
-                                            label={"Job Site"}
-                                            options={sites}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'name'}
-                                            isRequired={false}
-                                            onChange={async (value) => {
-                                                form.setFieldsValue({ serviceId: null })
-                                                if (value) {
-                                                    const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getServicesBySite", 'GET', { siteId: value.id });
-                                                    if (res && res.data) {
-                                                        setServices(res.data)
-                                                    }
+                <nav className="ast-tabs" aria-label="Task sections">
+                    <button type="button" onClick={() => history.push("/task-today?status=p")}>
+                        <ClockCircleOutlined /> Pending
+                    </button>
+                    <button type="button" onClick={() => history.push("/task-today?status=i")}>
+                        <FileSyncOutlined /> In Progress
+                    </button>
+                    <button type="button" onClick={() => history.push("/task-today?status=s")}>
+                        <FileDoneOutlined /> Completed
+                    </button>
+                    <button type="button" className="active">
+                        <CalendarOutlined /> Schedule tasks
+                    </button>
+                </nav>
+
+                <section className="ast-panel">
+                    <div className="ast-toolbar">
+                        <h2>Schedule</h2>
+                        <div className="ast-tools">
+                            <button
+                                type="button"
+                                onClick={() => handleOnClick(actionType.SEARCH)}
+                                disabled={loading}
+                            >
+                                <SearchOutlined /> Search
+                            </button>
+                            {canCreate ? (
+                                <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
+                                    <FileAddOutlined /> New
+                                </button>
+                            ) : null}
+                        </div>
+                    </div>
+
+                    <Form form={form} layout="vertical" style={{ marginBottom: 12 }}>
+                        <Row gutter={[12, 8]}>
+                            <Col md={5} xs={24}>
+                                <Fieldset>
+                                    <DateTimePicker onChange={onChange} picker="month" name={"month"} label={"Month"} className="break-line" format="" />
+                                </Fieldset>
+                            </Col>
+                            <Col md={5} xs={24}>
+                                <Fieldset>
+                                    <FormSelect
+                                        name="siteId"
+                                        allowClear={true}
+                                        label={"Job Site"}
+                                        options={sites}
+                                        className="break-line"
+                                        optionValue={"id"}
+                                        optionLabel={"name"}
+                                        isRequired={false}
+                                        onChange={async (value) => {
+                                            form.setFieldsValue({ serviceId: null });
+                                            if (value) {
+                                                const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getServicesBySite", "GET", { siteId: value.id });
+                                                if (res && res.data) {
+                                                    setServices(res.data);
                                                 }
+                                            }
+                                        }}
+                                    />
+                                </Fieldset>
+                            </Col>
+                            <Col md={5} xs={24}>
+                                <Fieldset>
+                                    <FormSelect
+                                        name="serviceId"
+                                        allowClear={true}
+                                        label={"Service"}
+                                        options={services}
+                                        className="break-line"
+                                        optionValue={"id"}
+                                        optionLabel={"name"}
+                                        isRequired={false}
+                                    />
+                                </Fieldset>
+                            </Col>
+                        </Row>
+                    </Form>
 
-                                            }}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col md={5} sm={5} xs={24} style={{ marginRight: 10 }}>
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='serviceId'
-                                            allowClear={true}
-                                            label={"Service"}
-                                            options={services}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'name'}
-                                            isRequired={false}
+                    <div className="ast-scroll ast-register-table-panel">
+                        <TableComponent
+                            heightTable="auto"
+                            tableClassName="ast-register-table"
+                            pagination={true}
+                            columns={columns}
+                            onTableChange={onTableChange}
+                            keys="id"
+                            page={page}
+                            count={count}
+                            limit={limit}
+                            data={rows}
+                            loading={loading}
+                            totalUnit="tasks"
+                        />
+                    </div>
+                </section>
+            </div>
 
-                                            onChange={async (value) => {
-                                                // let serviceId = 0;
-                                                // if (value)
-                                                //     serviceId = value.id
-                                                // const res = await callAPIAsync(serviceType.COMMON, endPoint.FJOBS + "/getCustomersBySite", 'GET', { siteId: form.getFieldValue('siteId'), serviceId });
-                                                // if (res && res.data) {
-                                                //     setCustomers(res.data)
-
-                                                // }
-                                            }}
-                                        />
-                                    </Fieldset>
-                                </Col>
-
-
-
-                            </Row>
-                        </Col>
-                        <Col
-                            md={4} sm={4} xs={24}
-                            style={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                flexDirection: "row",
-                                alignItems: "flex-end",
-                            }}
-                        >
-                            <ActionBTN />
-                        </Col>
-                    </StatusRow>
-                </Form>
-                <InformationDiv>
-                    <TableComponent
-                        heightTable="650px"
-                        pagination={true}
-                        columns={columns}
-                        onTableChange={onTableChange}
-                        keys="id"
-                        page={page}
-                        count={count}
-                        limit={limit}
-                        data={rows}
-                        loading={loading}
-                    />
-                </InformationDiv>
-            </UsersDiv>
-            {modalType && (modalType === actionType.ADD || modalType === actionType.UPDATE) ?
+            {modalType && (modalType === actionType.ADD || modalType === actionType.UPDATE) ? (
                 <TaskModal
                     title={modalType === actionType.UPDATE ? "Update Task" : modalType === actionType.ADD ? "Add new Task" : "Update Task"}
                     loadingAction={loadingAction}
@@ -554,8 +572,12 @@ const TaskToday: React.FC = () => {
                     modalType={modalType}
                     isSuccess={success}
                     reportTemplates={reportTemplates}
-                    getDataInit={getDataInit} services={services} sites={sites} customers={customers} />
-                : ""}
+                    getDataInit={getDataInit}
+                    services={services}
+                    sites={sites}
+                    customers={customers}
+                />
+            ) : null}
 
             {modalType === actionType.VIEW && row ? (
                 <Modal
@@ -595,7 +617,7 @@ const TaskToday: React.FC = () => {
                                 <dt>Completed by</dt>
                                 <dd>
                                     {taskStaffName(row)}
-                                    {completedAtLabel(row) ? ` · ${completedAtLabel(row)}` : ''}
+                                    {completedAtLabel(row) ? ` · ${completedAtLabel(row)}` : ""}
                                 </dd>
                             </div>
                         ) : null}
@@ -644,10 +666,10 @@ const TaskToday: React.FC = () => {
                     data={row}
                     modalType={modalType}
                     getDataInit={getDataInit}
-                    reportTemplate={reportTemplates.find(c => c.id === row?.reportTemplateId)}
-                    isSuccess={success} />
+                    reportTemplate={reportTemplates.find((c) => c.id === row?.reportTemplateId)}
+                    isSuccess={success}
+                />
             ) : null}
-
         </Layout>
     );
 };

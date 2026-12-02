@@ -1,4 +1,20 @@
-import { SearchOutlined, FilePdfOutlined, EditOutlined, DeleteOutlined, CheckCircleOutlined, EyeOutlined, FormOutlined, FileAddOutlined, SaveOutlined, MailOutlined, UndoOutlined } from "@ant-design/icons";
+import {
+    CalendarOutlined,
+    CheckCircleOutlined,
+    ClockCircleOutlined,
+    DeleteOutlined,
+    EditOutlined,
+    EyeOutlined,
+    FileAddOutlined,
+    FileDoneOutlined,
+    FilePdfOutlined,
+    FileSyncOutlined,
+    FormOutlined,
+    MailOutlined,
+    SaveOutlined,
+    SearchOutlined,
+    UndoOutlined,
+} from "@ant-design/icons";
 import { ActionListBtn } from "@app/components/common/Common.styles";
 import Layout from "@app/components/layout/Layout";
 import { dateFormat, dateTimeFormat, limitData, pageData } from "@app/config/data.config";
@@ -22,8 +38,22 @@ import { checkRole } from "../../library/helpers/utility";
 import intl from "../../library/helpers/intlProvider";
 import { notification } from "../../components";
 import "../staff-my-tasks/staff-my-tasks.css";
+import "../assets/asset-register.css";
 
 const closeTaskModal = { modalType: null, row: null };
+
+type StatusTab = "p" | "i" | "s";
+
+const STATUS_TABS: { key: StatusTab; label: string; icon: React.ReactNode }[] = [
+    { key: "p", label: "Pending", icon: <ClockCircleOutlined /> },
+    { key: "i", label: "In Progress", icon: <FileSyncOutlined /> },
+    { key: "s", label: "Completed", icon: <FileDoneOutlined /> },
+];
+
+function resolveStatusTab(raw: string | null): StatusTab {
+    if (raw === "p" || raw === "i" || raw === "s") return raw;
+    return "p";
+}
 
 const cleanText = (value?: string | null) => String(value || "").trim();
 
@@ -104,7 +134,9 @@ const Task = (props: IProps) => {
     const { loading, rows, row, success, modalType, count, loadingAction, reportTemplates } = useSelector((state: any) => state?.tasks);
     const dispatch = useDispatch();
     const location = useLocation();
-    const status = new URLSearchParams(location.search).get('status') || '';
+    const statusParam = new URLSearchParams(location.search).get('status');
+    const status = embedded || staffId ? (statusParam || '') : resolveStatusTab(statusParam);
+    const statusTab = STATUS_TABS.find((tab) => tab.key === status) || STATUS_TABS[0];
     const [pdfBusyId, setPdfBusyId] = useState<number | null>(null);
     const profileRaw = localStorage.getItem('profile');
     let profile = null;
@@ -407,57 +439,10 @@ const Task = (props: IProps) => {
                 </ButtonDiv>
             </>
         );
-    }
+    };
 
-    
-    const contentTask = () => {
-        return <>
-         <UsersDiv>
-                <Form
-                    form={form}
-                    layout="horizontal"
-                    labelCol={{ flex: "140px !important" }}
-                    style={{ width: "100%" }}
-                >
-                    <Form.Item name="disableAutoComplete" style={{ display: "none" }}>
-                        <Input autoComplete="off" name="cp" />
-                    </Form.Item>
-                    <StatusRow>
-                        <Col lg={15} md={24} xs={24}>
-
-                        </Col>
-                        <Col
-                            xs={24}
-                            sm={24}
-                            md={24}
-                            lg={9}
-                            style={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                flexDirection: "row",
-                                alignItems: "flex-end",
-                            }}
-                        >
-                            <ActionBTN />
-                        </Col>
-                    </StatusRow>
-                </Form>
-                <UsernameRow></UsernameRow>
-                <InformationDiv>
-                    <TableComponent
-                        heightTable="650px"
-                        onTableChange={onTableChange}
-                        pagination={false}
-                        columns={columns}
-                        keys="id"
-                        page={page}
-                        count={count}
-                        limit={limit}
-                        data={rows}
-                        loading={loading}
-                    />
-                </InformationDiv>
-            </UsersDiv>
+    const taskModals = (
+        <>
             {(modalType === actionType.VIEW ||
                 (modalType === actionType.CREATE_REPORT && row && !row.reportTemplateId)) && row ? (
                 <Modal
@@ -552,14 +537,70 @@ const Task = (props: IProps) => {
                     isSuccess={success} />
             ) : null}
         </>
-    }
+    );
+
+    const contentTask = () => {
+        return <>
+         <UsersDiv>
+                <Form
+                    form={form}
+                    layout="horizontal"
+                    labelCol={{ flex: "140px !important" }}
+                    style={{ width: "100%" }}
+                >
+                    <Form.Item name="disableAutoComplete" style={{ display: "none" }}>
+                        <Input autoComplete="off" name="cp" />
+                    </Form.Item>
+                    <StatusRow>
+                        <Col lg={15} md={24} xs={24}>
+
+                        </Col>
+                        <Col
+                            xs={24}
+                            sm={24}
+                            md={24}
+                            lg={9}
+                            style={{
+                                display: "flex",
+                                justifyContent: "flex-end",
+                                flexDirection: "row",
+                                alignItems: "flex-end",
+                            }}
+                        >
+                            <ActionBTN />
+                        </Col>
+                    </StatusRow>
+                </Form>
+                <UsernameRow></UsernameRow>
+                <InformationDiv>
+                    <TableComponent
+                        heightTable="650px"
+                        onTableChange={onTableChange}
+                        pagination={false}
+                        columns={columns}
+                        keys="id"
+                        page={page}
+                        count={count}
+                        limit={limit}
+                        data={rows}
+                        loading={loading}
+                    />
+                </InformationDiv>
+            </UsersDiv>
+            {taskModals}
+        </>
+    };
 
     if (staffId || embedded) {
-        return contentTask()
+        return contentTask();
     }
 
+    const metrics: [string, number, string][] = [
+        ["Showing", +count || 0, ""],
+    ];
+
     return (
-        <Layout title="sidebar.Categories">
+        <Layout title="Tasks">
             <GlobalHotKeys
                 keyMap={{ SEARCH_CATEGORIES: "ctrl+alt+f" }}
                 handlers={{
@@ -569,8 +610,82 @@ const Task = (props: IProps) => {
                     },
                 }}
                 allowChanges={true}
-            ></GlobalHotKeys>
-           {contentTask()}
+            />
+            <Form form={form} component={false}>
+                <Form.Item name="disableAutoComplete" style={{ display: "none" }}>
+                    <Input autoComplete="off" name="cp" />
+                </Form.Item>
+            </Form>
+
+            <div className="ast-page">
+                <header className="ast-heading">
+                    <div>
+                        <h1>Tasks</h1>
+                        <p>Track scheduled work across Pending, In Progress and Completed</p>
+                    </div>
+                    <button type="button" className="ast-primary" onClick={() => history.push("/schedule-tasks")}>
+                        <CalendarOutlined /> Schedule tasks
+                    </button>
+                </header>
+
+                <section className="ast-metrics">
+                    {metrics.map(([label, value, tone]) => (
+                        <article key={label} className={`ast-metric ${tone}`.trim()}>
+                            <strong>{value}</strong>
+                            <span>{label}</span>
+                        </article>
+                    ))}
+                </section>
+
+                <nav className="ast-tabs" aria-label="Task status sections">
+                    {STATUS_TABS.map((tab) => (
+                        <button
+                            key={tab.key}
+                            type="button"
+                            className={status === tab.key ? "active" : ""}
+                            onClick={() => history.push(`/task-today?status=${tab.key}`)}
+                        >
+                            {tab.icon} {tab.label}
+                        </button>
+                    ))}
+                    <button type="button" onClick={() => history.push("/schedule-tasks")}>
+                        <CalendarOutlined /> Schedule tasks
+                    </button>
+                </nav>
+
+                <section className="ast-panel">
+                    <div className="ast-toolbar">
+                        <h2>{statusTab.label}</h2>
+                        <div className="ast-tools">
+                            <button
+                                type="button"
+                                onClick={() => handleOnClick(actionType.SEARCH)}
+                                disabled={loading}
+                            >
+                                <SearchOutlined /> Refresh
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="ast-scroll ast-register-table-panel">
+                        <TableComponent
+                            heightTable="auto"
+                            tableClassName="ast-register-table"
+                            onTableChange={onTableChange}
+                            pagination={false}
+                            columns={columns}
+                            keys="id"
+                            page={page}
+                            count={count}
+                            limit={limit}
+                            data={rows}
+                            loading={loading}
+                            totalUnit="tasks"
+                        />
+                    </div>
+                </section>
+            </div>
+            {taskModals}
         </Layout>
     );
 };

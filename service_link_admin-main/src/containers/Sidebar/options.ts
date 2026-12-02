@@ -468,25 +468,6 @@ const options: option[] = [
 		key: 'task-today',
 		label: 'sidebar.tasks',
 		leftIcon: 'icon-tasks',
-		children: [
-			{
-				key: 'task-today?status=p',
-				label: 'sidebar.pending',
-			},
-			{
-				key: 'task-today?status=i',
-				label: 'sidebar.in_progress',
-			},
-			{
-				key: 'task-today?status=s',
-				label: 'sidebar.completed',
-			},
-			{
-				key: 'schedule-tasks',
-				label: 'sidebar.scheduleTasks',
-				leftIcon: 'icon-site',
-			},
-		]
 	},
 	{
 		key: 'team-meeting',
@@ -852,18 +833,6 @@ const hashOptions: hashOption[] = [
 	{
 		key: 'my-tasks',
 		label: 'sidebar.tasks',
-	},
-	{
-		key: 'task-today?status=p',
-		label: 'sidebar.pending',
-	},
-	{
-		key: 'task-today?status=i',
-		label: 'sidebar.in_progress',
-	},
-	{
-		key: 'task-today?status=s',
-		label: 'sidebar.completed',
 	},
 	{
 		key: 'asset-register',
