@@ -1,4 +1,4 @@
-import { CameraOutlined, DeleteOutlined } from '@ant-design/icons';
+import { CameraOutlined, DeleteOutlined, MobileOutlined, CloudOutlined } from '@ant-design/icons';
 import Layout from '@app/components/layout/Layout';
 import endPoint from '@app/constants/endPoint';
 import serviceType from '@app/constants/serviceType';
@@ -6,12 +6,14 @@ import { userType } from '@app/constants/statusUser';
 import { callAPIAsync } from '@app/library/helpers/api';
 import { saveCapturedPhotoInApp, type CameraSaveTarget } from '@app/library/helpers/field-camera';
 import { deletePhonePhoto, listPhonePhotos } from '@app/library/helpers/phone-photos';
-import { Button, Empty, Image, message, Popconfirm, Spin } from 'antd';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Empty, Image, message, Popconfirm, Spin } from 'antd';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import CameraSaveChoice from './CameraSaveChoice';
 import PhoneCamera from './PhoneCamera';
 import { beginPhoneLocation, primeShutter, requestPhoneCamera } from '@app/library/helpers/phone-shot';
+import '../assets/asset-register.css';
+import './field-photos.css';
 
 type FieldPhoto = {
   id: number;
@@ -28,34 +30,87 @@ type LocalPhoto = {
   createdAt: string;
 };
 
-function PhotoGrid({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>{children}</div>
-  );
+type GalleryTab = 'app' | 'phone';
+
+function formatSydney(iso?: string) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' });
 }
 
-function PhotoCard({ url, name, caption, address, onDelete }: { url: string; name?: string; caption: string; address?: string; onDelete: () => void }) {
+function splitAddressStamp(raw?: string): { street: string; coords: string } {
+  const text = String(raw || '').trim();
+  if (!text) return { street: '', coords: '' };
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    const last = lines[lines.length - 1];
+    if (/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(last)) {
+      return { street: lines.slice(0, -1).join(', '), coords: last };
+    }
+  }
+  const match = text.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);
+  if (match) {
+    return {
+      street: text.slice(0, match.index).replace(/[,\s]+$/, '').trim(),
+      coords: `${match[1]}, ${match[2]}`,
+    };
+  }
+  return { street: text, coords: '' };
+}
+
+function isSameSydneyDay(iso: string, now = new Date()) {
+  const day = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Australia/Sydney',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(iso));
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Australia/Sydney',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  return day === today;
+}
+
+function PhotoCard({
+  url,
+  name,
+  when,
+  address,
+  onDelete,
+}: {
+  url: string;
+  name?: string;
+  when: string;
+  address?: string;
+  onDelete: () => void;
+}) {
+  const { street, coords } = splitAddressStamp(address);
   return (
-    <div style={{ border: '1px solid #e5e5e5', borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
-      <div style={{ height: 240, background: '#111', overflow: 'hidden' }}>
+    <article className="fp-card">
+      <div className="fp-card__media">
         <Image
           src={url}
           alt=""
-          wrapperStyle={{ display: 'block', width: '100%', height: 240 }}
-          style={{ display: 'block', width: '100%', height: 240, objectFit: 'contain', objectPosition: 'center bottom', background: '#111' }}
+          wrapperStyle={{ display: 'block', width: '100%', height: 200 }}
+          style={{ display: 'block', width: '100%', height: 200, objectFit: 'cover', objectPosition: 'center' }}
         />
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 8 }}>
-        <div style={{ fontSize: 14, color: '#222', minWidth: 0, lineHeight: 1.35 }}>
-          {name ? <div style={{ fontWeight: 700 }}>{name}</div> : null}
-          {caption ? <div>{caption}</div> : null}
-          {address ? <div style={{ whiteSpace: 'pre-line' }}>{address}</div> : null}
+      <div className="fp-card__body">
+        <div className="fp-card__meta">
+          {name ? <div className="fp-card__title">{name}</div> : null}
+          {when ? <div className="fp-card__line">{when}</div> : null}
+          {street ? <div className="fp-card__line">{street}</div> : null}
+          {coords ? <div className="fp-card__coords">{coords}</div> : null}
         </div>
         <Popconfirm title="Delete this photo?" okText="Delete" cancelText="Cancel" onConfirm={onDelete}>
-          <Button type="text" danger icon={<DeleteOutlined />} aria-label="Delete photo" />
+          <button type="button" className="fp-card__delete" aria-label="Delete photo">
+            <DeleteOutlined />
+          </button>
         </Popconfirm>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -75,6 +130,7 @@ const FieldPhotosPage: React.FC = () => {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [phoneSave, setPhoneSave] = useState<CameraSaveTarget>('phone');
   const [phoneRequest, setPhoneRequest] = useState<Promise<MediaStream> | null>(null);
+  const [galleryTab, setGalleryTab] = useState<GalleryTab>('app');
 
   const load = useCallback(async () => {
     if (!allowed) {
@@ -138,6 +194,7 @@ const FieldPhotosPage: React.FC = () => {
   const saveInApp = async (file: File) => {
     const saved = await saveCapturedPhotoInApp(file);
     setPhotos((prev) => [{ ...saved, takenBy: profile?.fullName || profile?.username || '' }, ...prev]);
+    setGalleryTab('app');
   };
 
   const removePhoto = async (id: number) => {
@@ -158,23 +215,122 @@ const FieldPhotosPage: React.FC = () => {
     });
   };
 
+  const todayCount = useMemo(
+    () => photos.filter((photo) => photo.createdAt && isSameSydneyDay(photo.createdAt)).length,
+    [photos],
+  );
+
+  const withLocationCount = useMemo(
+    () => photos.filter((photo) => splitAddressStamp(photo.address).coords).length,
+    [photos],
+  );
+
+  const metrics: [string, number, string][] = [
+    ['In the app', photos.length, ''],
+    ['On this phone', phonePhotos.length, 'blue'],
+    ['Taken today', todayCount, 'amber'],
+    ['With GPS', withLocationCount, ''],
+  ];
+
   return (
     <Layout title="Camera">
-      <div style={{ maxWidth: 880, margin: '0 auto', padding: '8px 12px 32px' }}>
-        <h1 style={{ fontSize: 22, margin: '8px 0 16px' }}>Camera</h1>
-        {allowed ? (
-          <Button
-            type="primary"
-            size="large"
-            icon={<CameraOutlined />}
-            onClick={() => setChoiceOpen(true)}
-            style={{ background: '#1f6b3a', borderColor: '#1f6b3a', height: 48, fontSize: 16 }}
-          >
-            Take photo
-          </Button>
+      <div className="ast-page">
+        <header className="ast-heading">
+          <div>
+            <h1>Camera</h1>
+            <p>Take stamped site photos with Sydney time, street address and coordinates</p>
+          </div>
+          {allowed ? (
+            <button type="button" className="ast-primary" onClick={() => setChoiceOpen(true)}>
+              <CameraOutlined /> Take photo
+            </button>
+          ) : null}
+        </header>
+
+        {!allowed ? (
+          <section className="ast-panel">
+            <p>Camera is available to staff and admin.</p>
+          </section>
         ) : (
-          <p>Camera is available to staff and admin.</p>
+          <>
+            <section className="ast-metrics">
+              {metrics.map(([label, value, tone]) => (
+                <article key={label} className={`ast-metric ${tone}`.trim()}>
+                  <strong>{value}</strong>
+                  <span>{label}</span>
+                </article>
+              ))}
+            </section>
+
+            <nav className="ast-tabs" aria-label="Camera galleries">
+              <button
+                type="button"
+                className={galleryTab === 'app' ? 'active' : ''}
+                onClick={() => setGalleryTab('app')}
+              >
+                <CloudOutlined /> In the app ({photos.length})
+              </button>
+              <button
+                type="button"
+                className={galleryTab === 'phone' ? 'active' : ''}
+                onClick={() => setGalleryTab('phone')}
+              >
+                <MobileOutlined /> On this phone ({phonePhotos.length})
+              </button>
+            </nav>
+
+            <section className="ast-panel">
+              <div className="ast-toolbar">
+                <h2>{galleryTab === 'app' ? 'Saved in Service360' : 'Saved on this phone only'}</h2>
+              </div>
+
+              {galleryTab === 'app' ? (
+                loading ? (
+                  <div style={{ padding: 32, textAlign: 'center' }}>
+                    <Spin />
+                  </div>
+                ) : photos.length === 0 ? (
+                  <div className="fp-empty">
+                    <Empty description="No photos saved in the app yet" />
+                  </div>
+                ) : (
+                  <Image.PreviewGroup>
+                    <div className="fp-gallery">
+                      {photos.map((photo) => (
+                        <PhotoCard
+                          key={photo.id}
+                          url={photo.url}
+                          name={isAdmin ? photo.takenBy || 'Staff' : undefined}
+                          when={formatSydney(photo.createdAt)}
+                          address={photo.address}
+                          onDelete={() => void removePhoto(photo.id)}
+                        />
+                      ))}
+                    </div>
+                  </Image.PreviewGroup>
+                )
+              ) : phonePhotos.length === 0 ? (
+                <div className="fp-empty">
+                  <Empty description="No photos kept on this phone yet" />
+                </div>
+              ) : (
+                <Image.PreviewGroup>
+                  <div className="fp-gallery">
+                    {phonePhotos.map((photo) => (
+                      <PhotoCard
+                        key={photo.id}
+                        url={photo.url}
+                        when={formatSydney(photo.createdAt)}
+                        onDelete={() => void removePhone(photo.id)}
+                      />
+                    ))}
+                  </div>
+                </Image.PreviewGroup>
+              )}
+            </section>
+          </>
         )}
+
         <CameraSaveChoice
           visible={choiceOpen}
           busy={false}
@@ -200,46 +356,6 @@ const FieldPhotosPage: React.FC = () => {
               });
           }}
         />
-        <div style={{ marginTop: 20 }}>
-          <h2 style={{ fontSize: 16, margin: '0 0 10px' }}>In the app</h2>
-          {loading ? (
-            <Spin />
-          ) : photos.length === 0 ? (
-            <Empty description="No photos saved in the app yet" />
-          ) : (
-            <Image.PreviewGroup>
-              <PhotoGrid>
-                {photos.map((photo) => (
-                  <PhotoCard
-                    key={photo.id}
-                    url={photo.url}
-                    name={isAdmin ? photo.takenBy : ''}
-                    caption={photo.createdAt ? new Date(photo.createdAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' }) : ''}
-                    address={photo.address}
-                    onDelete={() => removePhoto(photo.id)}
-                  />
-                ))}
-              </PhotoGrid>
-            </Image.PreviewGroup>
-          )}
-          {phonePhotos.length > 0 ? (
-            <>
-              <h2 style={{ fontSize: 16, margin: '18px 0 10px' }}>On this phone</h2>
-              <Image.PreviewGroup>
-                <PhotoGrid>
-                  {phonePhotos.map((photo) => (
-                    <PhotoCard
-                      key={photo.id}
-                      url={photo.url}
-                      caption={photo.createdAt ? new Date(photo.createdAt).toLocaleString('en-AU', { timeZone: 'Australia/Sydney' }) : ''}
-                      onDelete={() => removePhone(photo.id)}
-                    />
-                  ))}
-                </PhotoGrid>
-              </Image.PreviewGroup>
-            </>
-          ) : null}
-        </div>
       </div>
       {phoneOpen && phoneRequest ? (
         <PhoneCamera
@@ -247,6 +363,7 @@ const FieldPhotosPage: React.FC = () => {
           saveTo={phoneSave}
           onSaved={(saved) => {
             setPhotos((prev) => [{ ...saved, takenBy: profile?.fullName || profile?.username || '' }, ...prev]);
+            setGalleryTab('app');
           }}
           onClose={() => setPhoneOpen(false)}
         />

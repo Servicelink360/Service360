@@ -444,13 +444,7 @@ const StaffHowTo: React.FC = () => (
         <NavLink to="/report-faults">Report faults</NavLink>
       </li>
       <li>
-        <NavLink to="/audit-report">Audit report</NavLink>
-      </li>
-      <li>
         <NavLink to="/incident-report">Incident report</NavLink>
-      </li>
-      <li>
-        <NavLink to="/ppe-report">PPE report</NavLink>
       </li>
     </ul>
 
@@ -600,9 +594,6 @@ const CustomerHowTo: React.FC = () => (
       </li>
       <li>
         <NavLink to="/report-faults">Report faults</NavLink>
-      </li>
-      <li>
-        <NavLink to="/audit-report">Audit report</NavLink>
       </li>
       <li>
         <NavLink to="/monthly-report">Monthly report</NavLink>

@@ -189,6 +189,110 @@ async function seedFilledReports(
   }
 }
 
+export async function seedIncidentSampleReports(templates: SampleTemplate[]) {
+  if (!allowSampleSeed()) return;
+  const rows = await ensureTemplates('INCIDENT', templates);
+  await seedFilledReports('INCIDENT', rows, templates, [
+    {
+      templateName: 'Incident Report',
+      taskName: '[Sample] Incident — Near miss wet floor',
+      values: {
+        'Incident type': 'Near miss',
+        Severity: 'Medium',
+        'Exact location on site': 'Male amenities entry — wet floor near wash basins',
+        'What happened (description)':
+          'Contractor almost slipped on a wet tiled floor after mopping. No fall. Caution cone partially obscured by the door.',
+        'Weather / environmental conditions': 'Indoor amenities; recently mopped',
+        'Was anyone injured or ill?': 'NO',
+        'Injured / affected person role': 'Contractor',
+        'Nature of injury / illness': 'Other / none',
+        'First aid given?': 'NO',
+        'Medical / hospital treatment required?': 'NO',
+        'Worker ceased work / time lost?': 'NO',
+        'Property or equipment damaged?': 'NO',
+        'Environmental impact?': 'NO',
+        'Immediate actions taken to make safe':
+          'Repositioned wet-floor sign; wiped excess water; advised contractor.',
+        'Supervisor / manager notified?': 'YES',
+        'Emergency services contacted?': 'NO',
+        'Regulator / insurer notification required?': 'NO',
+        'Likely cause / contributing factors':
+          'Wet floor; warning sign partially hidden; rushed entry.',
+        'Was a risk assessment / SWMS in place?': 'YES',
+        'Corrective / preventive actions required':
+          'Extra wet-floor signs; brief cleaners on sign placement.',
+        'Further investigation required?': 'NO',
+        'Additional comments': 'Sample near-miss incident for demonstration',
+      },
+    },
+    {
+      templateName: 'Incident Report',
+      taskName: '[Sample] Incident — Cut hand restocking',
+      values: {
+        'Incident type': 'Injury / illness',
+        Severity: 'Low',
+        'Exact location on site': 'Cleaners store room — shelving unit',
+        'What happened (description)':
+          'Staff member cut the left palm on a sharp shelf edge while restocking consumables. First aid applied.',
+        'Weather / environmental conditions': 'Indoor store room; dry',
+        'Was anyone injured or ill?': 'YES',
+        'Injured / affected person name': 'Sam Rivera',
+        'Injured / affected person role': 'Staff',
+        'Nature of injury / illness': 'Cut / laceration',
+        'Body part(s) affected': 'Left palm',
+        'First aid given?': 'YES',
+        'First aider name': 'Site cleaner',
+        'Treatment / first aid details': 'Cleaned wound and applied sterile dressing',
+        'Medical / hospital treatment required?': 'NO',
+        'Worker ceased work / time lost?': 'NO',
+        'Property or equipment damaged?': 'YES',
+        'Damage description': 'Sharp bent metal shelf edge — tagged for repair',
+        'Environmental impact?': 'NO',
+        'Immediate actions taken to make safe': 'Isolated shelf bay; first aid; tagged shelf out of use',
+        'Supervisor / manager notified?': 'YES',
+        'Emergency services contacted?': 'NO',
+        'Regulator / insurer notification required?': 'NO',
+        'Likely cause / contributing factors': 'Damaged shelf; gloves not worn',
+        'Was a risk assessment / SWMS in place?': 'YES',
+        'Corrective / preventive actions required':
+          'Repair shelf; require cut-resistant gloves for restocking',
+        'Further investigation required?': 'NO',
+        'Additional comments': 'Sample injury incident for demonstration',
+      },
+    },
+    {
+      templateName: 'Incident Report',
+      taskName: '[Sample] Incident — Damaged entry door',
+      values: {
+        'Incident type': 'Property damage',
+        Severity: 'Medium',
+        'Exact location on site': 'Amenities block external entry door',
+        'What happened (description)':
+          'External entry door found jammed open with cracked glass vision panel. Area cordoned; facilities notified.',
+        'Weather / environmental conditions': 'Outdoor overnight; light rain; windy',
+        'Was anyone injured or ill?': 'NO',
+        'Nature of injury / illness': 'Other / none',
+        'First aid given?': 'NO',
+        'Medical / hospital treatment required?': 'NO',
+        'Worker ceased work / time lost?': 'NO',
+        'Property or equipment damaged?': 'YES',
+        'Damage description': 'Cracked glass vision panel and bent latch plate',
+        'Environmental impact?': 'NO',
+        'Immediate actions taken to make safe': 'Cordoned area; locked alternate access; notified facilities',
+        'Supervisor / manager notified?': 'YES',
+        'Emergency services contacted?': 'NO',
+        'Regulator / insurer notification required?': 'NO',
+        'Likely cause / contributing factors': 'Possible forced entry or wind slam on worn closer',
+        'Was a risk assessment / SWMS in place?': 'YES',
+        'Corrective / preventive actions required': 'Replace glass; repair latch/closer; temporary signage',
+        'Further investigation required?': 'YES',
+        'Investigation / follow-up notes': 'Review CCTV with customer if available',
+        'Additional comments': 'Sample property-damage incident for demonstration',
+      },
+    },
+  ]);
+}
+
 export async function seedPpeSampleReports(templates: SampleTemplate[]) {
   if (!allowSampleSeed()) return;
   const rows = await ensureTemplates('PPE', templates);

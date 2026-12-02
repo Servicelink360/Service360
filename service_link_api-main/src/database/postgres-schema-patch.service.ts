@@ -2114,6 +2114,41 @@ export class PostgresSchemaPatchService implements OnModuleInit {
         ALTER TABLE public.invoice_customer_visibility
         ADD COLUMN IF NOT EXISTS cleared_at TIMESTAMP NULL;
       `);
+      // Phase 1 invoice management fields (financial tracking + billing metadata).
+      await this.dataSource.query(`
+        ALTER TABLE public.invoices
+        ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(64) NULL,
+        ADD COLUMN IF NOT EXISTS invoice_date DATE NULL,
+        ADD COLUMN IF NOT EXISTS due_date DATE NULL,
+        ADD COLUMN IF NOT EXISTS po_number VARCHAR(128) NULL,
+        ADD COLUMN IF NOT EXISTS contract_reference VARCHAR(128) NULL,
+        ADD COLUMN IF NOT EXISTS site_id INTEGER NULL,
+        ADD COLUMN IF NOT EXISTS site_name VARCHAR(255) NULL,
+        ADD COLUMN IF NOT EXISTS service_id INTEGER NULL,
+        ADD COLUMN IF NOT EXISTS service_name VARCHAR(255) NULL,
+        ADD COLUMN IF NOT EXISTS service_period_from DATE NULL,
+        ADD COLUMN IF NOT EXISTS service_period_to DATE NULL,
+        ADD COLUMN IF NOT EXISTS amount_excl_gst NUMERIC(14,2) NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS gst_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS total_incl_gst NUMERIC(14,2) NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS amount_paid NUMERIC(14,2) NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'issued',
+        ADD COLUMN IF NOT EXISTS client_visible BOOLEAN NOT NULL DEFAULT TRUE;
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_invoices_status ON public.invoices(status);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_invoices_due_date ON public.invoices(due_date);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_invoices_invoice_number ON public.invoices(invoice_number);
+      `);
+      await this.dataSource.query(`
+        UPDATE public.invoices
+        SET invoice_number = CONCAT('INV-', id)
+        WHERE invoice_number IS NULL OR TRIM(invoice_number) = '';
+      `);
     } catch (e) {
       this.logger.warn(`invoices table patch: ${(e as Error).message}`);
     }

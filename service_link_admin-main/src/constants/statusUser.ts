@@ -108,11 +108,10 @@ export const PPE_REPORT_CATEGORY = 'PPE'
 export const ASSET_REPORT_CATEGORY = 'ASSET'
 
 /**
- * Categories that have their own sidebar pages — hide from New Reports picker/list.
+ * Categories that have their own pages — hide from New Reports picker/list.
  * - INCIDENT → /incident-report
  * - SAFETY_AUDIT → /safety-audits (Monthly Safety Audit)
- * - PPE → /ppe-report
- * - ASSET → /asset-report
+ * - PPE / ASSET → managed under Assets & PPE (not separate Reports menu pages)
  */
 export const NEW_REPORTS_OWN_PAGE_CATEGORIES = [
   INCIDENT_REPORT_CATEGORY,

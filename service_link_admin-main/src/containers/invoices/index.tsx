@@ -1,13 +1,13 @@
 import Layout from '@app/components/layout/Layout';
-import { dateFormat, dateTimeFormat } from '@app/config/data.config';
+import { dateFormat } from '@app/config/data.config';
 import urlConfig from '@app/config/site.config';
 import useMobilePortrait from '@app/lib/hooks/useMobilePortrait';
 import {
   DeleteOutlined,
-  DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   FileOutlined,
+  FilePdfOutlined,
   FileTextOutlined,
   PlusOutlined,
   SearchOutlined,
@@ -22,12 +22,16 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
   Modal,
   Pagination,
   Popconfirm,
   Row,
   Select,
+  Switch,
   Table,
+  Tabs,
+  Tag,
   Tooltip,
   Upload,
   message,
@@ -46,40 +50,19 @@ import '../assets/asset-register.css';
 
 const { RangePicker } = DatePicker;
 
-const INVOICE_SORT_FIELDS = new Set([
-  'createdAt',
-  'sender',
-  'companyName',
-  'title',
-  'files',
-]);
+type InvoiceListTab = 'all' | 'drafts' | 'outstanding' | 'paid' | 'overdue';
 
 type InvoiceFilters = {
   keyword: string;
   startDate: string;
   endDate: string;
+  companyName: string;
 };
 
 type InvoiceListSort = {
   orderBy: string;
   orderValue: string;
 };
-
-function invoiceColumnSortOrder(listSort: InvoiceListSort, field: string): SortOrder | undefined {
-  if (listSort.orderBy !== field) return undefined;
-  return listSort.orderValue === 'ASC' ? 'ascend' : 'descend';
-}
-
-function saveBlobAsFile(blob: Blob, filename: string) {
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = objectUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-}
 
 type InvoiceRow = {
   id: number;
@@ -90,11 +73,95 @@ type InvoiceRow = {
   notes?: string | null;
   attachFiles: string;
   createdAt: string;
+  invoiceNumber?: string | null;
+  invoiceDate?: string | null;
+  dueDate?: string | null;
+  poNumber?: string | null;
+  contractReference?: string | null;
+  siteId?: number | null;
+  siteName?: string | null;
+  serviceId?: number | null;
+  serviceName?: string | null;
+  servicePeriodFrom?: string | null;
+  servicePeriodTo?: string | null;
+  amountExclGst?: number;
+  gstAmount?: number;
+  totalInclGst?: number;
+  amountPaid?: number;
+  balance?: number;
+  status?: string;
+  displayStatus?: string;
+  isOverdue?: boolean;
+  clientVisible?: boolean;
   createdUser?: {
     fullName?: string;
     username?: string;
   };
 };
+
+type CompanyOption = {
+  id: number;
+  name?: string;
+  companyName?: string;
+};
+
+type InvoiceSummary = {
+  totalInvoiced: number;
+  paid: number;
+  outstanding: number;
+  overdue: number;
+  draftCount: number;
+  dueThisMonth: number;
+};
+
+const EMPTY_SUMMARY: InvoiceSummary = {
+  totalInvoiced: 0,
+  paid: 0,
+  outstanding: 0,
+  overdue: 0,
+  draftCount: 0,
+  dueThisMonth: 0,
+};
+
+const STATUS_TABS: { key: InvoiceListTab; label: string }[] = [
+  { key: 'all', label: 'All Invoices' },
+  { key: 'drafts', label: 'Drafts' },
+  { key: 'outstanding', label: 'Outstanding' },
+  { key: 'paid', label: 'Paid' },
+  { key: 'overdue', label: 'Overdue' },
+];
+
+const INVOICE_SORT_FIELDS = new Set([
+  'createdAt',
+  'sender',
+  'companyName',
+  'title',
+  'files',
+  'invoiceNumber',
+  'dueDate',
+  'invoiceDate',
+  'totalInclGst',
+  'amountPaid',
+  'status',
+]);
+
+function money(n: unknown): number {
+  const v = Number(n);
+  return Number.isFinite(v) ? Math.round(v * 100) / 100 : 0;
+}
+
+function moneyLabel(n: unknown): string {
+  return money(n).toLocaleString('en-AU', {
+    style: 'currency',
+    currency: 'AUD',
+    minimumFractionDigits: 2,
+  });
+}
+
+function invoiceColumnSortOrder(listSort: InvoiceListSort, field: string): SortOrder | undefined {
+  if (listSort.orderBy !== field) return undefined;
+  return listSort.orderValue === 'ASC' ? 'ascend' : 'descend';
+}
 
 function invoiceSenderLabel(r: InvoiceRow): string {
   return (
@@ -103,12 +170,6 @@ function invoiceSenderLabel(r: InvoiceRow): string {
     '—'
   );
 }
-
-type CompanyOption = {
-  id: number;
-  name?: string;
-  companyName?: string;
-};
 
 function companyLabel(c: CompanyOption): string {
   return String(c.name || c.companyName || '').trim() || `Company #${c.id}`;
@@ -138,7 +199,6 @@ function buildCompanyCustomerMap(
     const key = normalizeCompanyKey(c.name || c.companyName);
     if (key) nameToCompanyId.set(key, +c.id);
   }
-
   for (const u of users) {
     let companyId = +(u.customerInfo?.companyId ?? u.customerInfo?.company?.id ?? 0);
     if (!companyId) {
@@ -147,9 +207,7 @@ function buildCompanyCustomerMap(
       );
       if (key) companyId = nameToCompanyId.get(key) || 0;
     }
-    if (companyId && !map[companyId]) {
-      map[companyId] = +u.id;
-    }
+    if (companyId && !map[companyId]) map[companyId] = +u.id;
   }
   return map;
 }
@@ -192,127 +250,59 @@ function uploadListFromUrls(urls: string[]) {
   }));
 }
 
-function downloadInvoiceFiles(row: InvoiceRow) {
-  const urls = parseFileUrls(row.attachFiles);
-  if (!urls.length) {
-    message.warning('No files to download');
-    return;
-  }
-  const token = localStorage.getItem('id_token') || '';
-  const apiBase = String(urlConfig.orderApiURL || '').replace(/\/+$/, '');
-
-  void (async () => {
-    for (let index = 0; index < urls.length; index += 1) {
-      const fallbackName = fileLabel(urls[index]);
-      try {
-        const response = await fetch(
-          `${apiBase}/v1/invoices/${row.id}/download?fileIndex=${index}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          },
-        );
-        if (!response.ok) {
-          throw new Error('Download failed');
-        }
-        const blob = await response.blob();
-        if (!blob || blob.size === 0) {
-          throw new Error('Empty file');
-        }
-        const disposition = response.headers.get('content-disposition') || '';
-        const match = disposition.match(/filename="([^"]+)"/i);
-        const filename = match?.[1] ? decodeURIComponent(match[1]) : fallbackName;
-        saveBlobAsFile(blob, filename);
-        if (index < urls.length - 1) {
-          await new Promise((resolve) => window.setTimeout(resolve, 300));
-        }
-      } catch {
-        message.error(`Could not download ${fallbackName}`);
-      }
-    }
-  })();
+function statusTag(status?: string) {
+  const key = String(status || 'unpaid').toLowerCase();
+  const map: Record<string, { color: string; label: string }> = {
+    draft: { color: 'default', label: 'Draft' },
+    issued: { color: 'blue', label: 'Issued' },
+    unpaid: { color: 'orange', label: 'Unpaid' },
+    partially_paid: { color: 'gold', label: 'Part Paid' },
+    paid: { color: 'green', label: 'Paid' },
+    overdue: { color: 'red', label: 'Overdue' },
+    disputed: { color: 'purple', label: 'Disputed' },
+    credited: { color: 'cyan', label: 'Credited' },
+    cancelled: { color: 'default', label: 'Cancelled' },
+  };
+  const meta = map[key] || { color: 'blue', label: key };
+  return <Tag color={meta.color}>{meta.label}</Tag>;
 }
 
-type InvoiceListTab = 'active' | 'deleted';
-
-const renderInvoiceActions = (
-  row: InvoiceRow,
-  opts: {
-    onView: () => void;
-    onEdit?: () => void;
-    onDelete?: () => void;
-    onRestore?: () => void;
-    isDeletedTab: boolean;
-    isAdmin: boolean;
-  },
-) => {
-  const deleteTitle =
-    opts.isDeletedTab && opts.isAdmin
-      ? 'Permanently delete this invoice?'
-      : opts.isDeletedTab && !opts.isAdmin
-        ? 'Remove this invoice from Deleted permanently?'
-        : opts.isAdmin
-          ? 'Move this invoice to Deleted?'
-          : 'The invoice moves to Deleted. You can restore it from the Deleted tab.';
-  const deleteOkText =
-    opts.isDeletedTab && opts.isAdmin
-      ? 'Delete permanently'
-      : opts.isDeletedTab && !opts.isAdmin
-        ? 'Remove permanently'
-        : opts.isAdmin
-          ? 'Move to Deleted'
-          : 'Yes';
-
-  return (
-  <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
-    <Tooltip title="View">
-      <Button
-        type="link"
-        icon={<EyeOutlined />}
-        aria-label="View"
-        onClick={opts.onView}
-      />
-    </Tooltip>
-    {opts.onEdit && !opts.isDeletedTab ? (
-      <Tooltip title="Edit">
-        <Button
-          type="link"
-          icon={<EditOutlined />}
-          aria-label="Edit"
-          onClick={opts.onEdit}
-        />
-      </Tooltip>
-    ) : null}
-    <Tooltip title="Download">
-      <Button
-        type="link"
-        icon={<DownloadOutlined />}
-        aria-label="Download"
-        disabled={!parseFileUrls(row.attachFiles).length}
-        onClick={() => downloadInvoiceFiles(row)}
-      />
-    </Tooltip>
-    {opts.onRestore && opts.isDeletedTab ? (
-      <Popconfirm
-        title="Restore this invoice to the list?"
-        okText="Restore"
-        cancelText="No"
-        onConfirm={opts.onRestore}
-      >
-        <Tooltip title="Restore">
-          <Button type="link" icon={<UndoOutlined />} aria-label="Restore" />
-        </Tooltip>
-      </Popconfirm>
-    ) : null}
-    {opts.onDelete ? (
-      <Popconfirm title={deleteTitle} okText={deleteOkText} cancelText="No" onConfirm={opts.onDelete}>
-        <Button type="link" danger icon={<DeleteOutlined />} aria-label="Delete" />
-      </Popconfirm>
-    ) : null}
-  </div>
-  );
-};
+async function openGeneratedInvoicePdf(row: InvoiceRow) {
+  const invoiceId = +row.id;
+  if (!invoiceId) return;
+  const hide = message.loading('Generating PDF…', 0);
+  try {
+    const token = localStorage.getItem('id_token') || '';
+    const apiBase = String(urlConfig.orderApiURL || '').replace(/\/+$/, '');
+    const response = await fetch(`${apiBase}/v1/invoices/${invoiceId}/pdf`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      let msg = 'Could not generate PDF';
+      try {
+        const body = await response.json();
+        if (body?.message) msg = body.message;
+      } catch {
+        /* ignore */
+      }
+      message.error(msg);
+      return;
+    }
+    const blob = await response.blob();
+    if (!blob || blob.size === 0) {
+      message.error('Could not generate PDF');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e) {
+    message.error((e as Error)?.message || 'Could not generate PDF');
+  } finally {
+    hide();
+  }
+}
 
 const InvoicesPage: React.FC = () => {
   const dispatch = useDispatch();
@@ -324,14 +314,16 @@ const InvoicesPage: React.FC = () => {
   const isCustomer = profileType === userType.CUSTOMER;
   const showInvoiceDeletedTabs = isAdmin || isCustomer;
 
-  const [listTab, setListTab] = useState<InvoiceListTab>('active');
+  const [listTab, setListTab] = useState<InvoiceListTab>('all');
+  const [registerListTab, setRegisterListTab] = useState<'active' | 'deleted'>('active');
   const [deletedCount, setDeletedCount] = useState(0);
-  const isDeletedTab = showInvoiceDeletedTabs && listTab === 'deleted';
+  const isDeletedTab = showInvoiceDeletedTabs && registerListTab === 'deleted';
   const [rows, setRows] = useState<InvoiceRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
+  const [summary, setSummary] = useState<InvoiceSummary>(EMPTY_SUMMARY);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [editingRow, setEditingRow] = useState<InvoiceRow | null>(null);
@@ -339,20 +331,40 @@ const InvoicesPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [companyToCustomerId, setCompanyToCustomerId] = useState<Record<number, number>>({});
+  const [sites, setSites] = useState<any[]>([]);
+  const [services, setServices] = useState<any[]>([]);
   const [fileUrls, setFileUrls] = useState<string[]>([]);
   const [uploadList, setUploadList] = useState<any[]>([]);
+  const [keywordDraft, setKeywordDraft] = useState('');
   const [filters, setFilters] = useState<InvoiceFilters>({
     keyword: '',
     startDate: '',
     endDate: '',
+    companyName: '',
   });
-  const [keywordDraft, setKeywordDraft] = useState('');
   const [listSort, setListSort] = useState<InvoiceListSort>({
     orderBy: 'createdAt',
     orderValue: 'DESC',
   });
+  const [pdfBusyId, setPdfBusyId] = useState<number | null>(null);
   const [uploadForm] = Form.useForm();
   const [filterForm] = Form.useForm();
+
+  const handleOpenPdf = async (row: InvoiceRow) => {
+    if (!row?.id || pdfBusyId === +row.id) return;
+    setPdfBusyId(+row.id);
+    try {
+      await openGeneratedInvoicePdf(row);
+    } finally {
+      setPdfBusyId(null);
+    }
+  };
+
+  const apiStatus = isDeletedTab
+    ? 'deleted'
+    : listTab === 'all'
+      ? 'active'
+      : listTab;
 
   const loadDeletedCount = useCallback(async () => {
     if (!showInvoiceDeletedTabs) return;
@@ -365,13 +377,38 @@ const InvoicesPage: React.FC = () => {
           keyword: filters.keyword,
           startDate: filters.startDate,
           endDate: filters.endDate,
+          companyName: filters.companyName || undefined,
         },
       );
       setDeletedCount(+res?.data || 0);
     } catch {
       setDeletedCount(0);
     }
-  }, [showInvoiceDeletedTabs, filters.keyword, filters.startDate, filters.endDate]);
+  }, [showInvoiceDeletedTabs, filters]);
+
+  const loadSummary = useCallback(async () => {
+    try {
+      const res = await callAPIAsync(serviceType.COMMON, `${endPoint.INVOICES}/summary`, 'GET', {
+        keyword: filters.keyword,
+        startDate: filters.startDate,
+        endDate: filters.endDate,
+        companyName: filters.companyName || undefined,
+        status: 'active',
+      });
+      if (res?.code === 1 && res.data) {
+        setSummary({
+          totalInvoiced: money(res.data.totalInvoiced),
+          paid: money(res.data.paid),
+          outstanding: money(res.data.outstanding),
+          overdue: money(res.data.overdue),
+          draftCount: +res.data.draftCount || 0,
+          dueThisMonth: money(res.data.dueThisMonth),
+        });
+      }
+    } catch {
+      setSummary(EMPTY_SUMMARY);
+    }
+  }, [filters]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -384,7 +421,8 @@ const InvoicesPage: React.FC = () => {
         keyword: filters.keyword,
         startDate: filters.startDate,
         endDate: filters.endDate,
-        status: isDeletedTab ? 'deleted' : 'active',
+        companyName: filters.companyName || undefined,
+        status: apiStatus,
       });
       if (res?.code !== 1) {
         message.error(res?.message || 'Could not load invoices');
@@ -401,7 +439,7 @@ const InvoicesPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, filters, listSort, isDeletedTab]);
+  }, [page, limit, filters, listSort, apiStatus]);
 
   useEffect(() => {
     if (showInvoiceDeletedTabs) void loadDeletedCount();
@@ -413,19 +451,28 @@ const InvoicesPage: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [listTab]);
+  }, [listTab, registerListTab]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary, loading]);
 
   const handleSearch = () => {
     const values = filterForm.getFieldsValue();
     const range = values.dateRange;
     const start = isMobilePortrait ? values.startDate : range?.[0];
     const end = isMobilePortrait ? values.endDate : range?.[1];
-    const keyword = String(keywordDraft || values.keyword || '').trim();
+    const keyword = String(keywordDraft || '').trim();
     setKeywordDraft(keyword);
     setFilters({
       keyword,
       startDate: start ? moment(start).format('YYYY-MM-DD') : '',
       endDate: end ? moment(end).format('YYYY-MM-DD') : '',
+      companyName: String(values.companyFilter || filters.companyName || '').trim(),
     });
     setPage(1);
   };
@@ -437,13 +484,11 @@ const InvoicesPage: React.FC = () => {
       return;
     }
     if (extra?.action !== 'sort') return;
-
     const colSorter = Array.isArray(sorter)
       ? [...sorter].reverse().find((s) => s?.order) ?? sorter[sorter.length - 1]
       : sorter;
     const field = String(colSorter?.key ?? '');
     if (!INVOICE_SORT_FIELDS.has(field)) return;
-
     setListSort({
       orderBy: field,
       orderValue: colSorter?.order === 'ascend' ? 'ASC' : 'DESC',
@@ -454,7 +499,7 @@ const InvoicesPage: React.FC = () => {
   const loadCompanies = useCallback(async () => {
     if (!isAdmin) return;
     try {
-      const [companiesRes, usersRes] = await Promise.all([
+      const [companiesRes, usersRes, sitesRes] = await Promise.all([
         callAPIAsync(serviceType.COMMON, `${endPoint.COMPANIES}/options`, 'GET', null),
         callAPIAsync(serviceType.COMMON, endPoint.USERS, 'GET', {
           type: userType.CUSTOMER,
@@ -464,32 +509,24 @@ const InvoicesPage: React.FC = () => {
           orderBy: 'fullName',
           orderValue: 'ASC',
         }),
+        callAPIAsync(serviceType.COMMON, `${endPoint.JOB_SITES}/getSites`, 'GET'),
       ]);
-
       if (companiesRes?.code !== 1) {
-        message.error(companiesRes?.message || 'Could not load companies');
         setCompanies([]);
         setCompanyToCustomerId({});
         return;
       }
-
       const companyList = Array.isArray(companiesRes?.data) ? companiesRes.data : [];
-      const users = usersRes?.code === 1 && Array.isArray(usersRes?.data?.rows)
-        ? usersRes.data.rows
-        : [];
-
+      const users =
+        usersRes?.code === 1 && Array.isArray(usersRes?.data?.rows) ? usersRes.data.rows : [];
       setCompanies(companyList);
       setCompanyToCustomerId(buildCompanyCustomerMap(companyList, users));
+      setSites(Array.isArray(sitesRes?.data) ? sitesRes.data : []);
     } catch {
-      message.error('Could not load companies');
       setCompanies([]);
       setCompanyToCustomerId({});
     }
   }, [isAdmin]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   useEffect(() => {
     void loadCompanies();
@@ -515,20 +552,42 @@ const InvoicesPage: React.FC = () => {
       companies
         .filter((c) => companyToCustomerId[+c.id])
         .sort((a, b) => companyLabel(a).localeCompare(companyLabel(b)))
-        .map((c) => ({
-          value: c.id,
-          label: companyLabel(c),
-        })),
+        .map((c) => ({ value: c.id, label: companyLabel(c) })),
     [companies, companyToCustomerId],
   );
+
+  const loadServicesForSite = async (siteId?: number) => {
+    if (!siteId) {
+      setServices([]);
+      return;
+    }
+    const res = await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.JOB_SITES}/getServicesBySite`,
+      'GET',
+      { siteId },
+    );
+    setServices(Array.isArray(res?.data) ? res.data : []);
+  };
 
   const openCreate = () => {
     void loadCompanies();
     setModalMode('create');
     setEditingRow(null);
     uploadForm.resetFields();
+    uploadForm.setFieldsValue({
+      invoiceDate: moment(),
+      dueDate: moment().add(14, 'days'),
+      status: 'draft',
+      clientVisible: true,
+      amountExclGst: 0,
+      gstAmount: 0,
+      totalInclGst: 0,
+      amountPaid: 0,
+    });
     setFileUrls([]);
     setUploadList([]);
+    setServices([]);
     setModalOpen(true);
   };
 
@@ -539,10 +598,26 @@ const InvoicesPage: React.FC = () => {
     setEditingRow(row);
     setFileUrls(urls);
     setUploadList(uploadListFromUrls(urls));
+    if (row.siteId) void loadServicesForSite(+row.siteId);
     uploadForm.setFieldsValue({
       companyId: findCompanyIdForInvoice(row, companies, companyToCustomerId),
       title: row.title,
       notes: row.notes || '',
+      invoiceNumber: row.invoiceNumber || `INV-${row.id}`,
+      invoiceDate: row.invoiceDate ? moment(row.invoiceDate) : null,
+      dueDate: row.dueDate ? moment(row.dueDate) : null,
+      poNumber: row.poNumber || '',
+      contractReference: row.contractReference || '',
+      siteId: row.siteId || undefined,
+      serviceId: row.serviceId ? String(row.serviceId) : undefined,
+      servicePeriodFrom: row.servicePeriodFrom ? moment(row.servicePeriodFrom) : null,
+      servicePeriodTo: row.servicePeriodTo ? moment(row.servicePeriodTo) : null,
+      amountExclGst: money(row.amountExclGst),
+      gstAmount: money(row.gstAmount),
+      totalInclGst: money(row.totalInclGst),
+      amountPaid: money(row.amountPaid),
+      status: row.status || 'issued',
+      clientVisible: row.clientVisible !== false,
     });
     setModalOpen(true);
   };
@@ -565,9 +640,7 @@ const InvoicesPage: React.FC = () => {
         endPoint.UPLOAD_FILE,
         'POST',
         { file: raw },
-        {
-          onUploadProgress: (pct: number) => onProgress?.({ percent: pct }),
-        },
+        { onUploadProgress: (pct: number) => onProgress?.({ percent: pct }) },
         true,
       );
       if (response?.code === 1 && response?.data) {
@@ -584,34 +657,67 @@ const InvoicesPage: React.FC = () => {
     }
   };
 
-  const onSave = async () => {
+  const recalcTotals = () => {
+    const excl = money(uploadForm.getFieldValue('amountExclGst'));
+    const gst = money(uploadForm.getFieldValue('gstAmount'));
+    uploadForm.setFieldsValue({ totalInclGst: money(excl + gst) });
+  };
+
+  const onSave = async (issue: boolean) => {
     const values = await uploadForm.validateFields();
-    if (!fileUrls.length) {
-      message.warning('Upload at least one file');
+    const status = issue ? values.status === 'draft' ? 'issued' : values.status || 'issued' : values.status || 'draft';
+    if (status !== 'draft' && !fileUrls.length && money(values.totalInclGst) <= 0) {
+      message.warning('Upload an invoice file or enter an amount');
       return;
     }
     setSaving(true);
     try {
+      const site = sites.find((s: any) => +s.id === +values.siteId);
+      const service = services.find((s: any) => String(s.id) === String(values.serviceId));
+      const payloadBase = {
+        title: values.title,
+        notes: values.notes || '',
+        attachFiles: JSON.stringify(fileUrls),
+        invoiceNumber: values.invoiceNumber || undefined,
+        invoiceDate: values.invoiceDate ? moment(values.invoiceDate).format('YYYY-MM-DD') : undefined,
+        dueDate: values.dueDate ? moment(values.dueDate).format('YYYY-MM-DD') : undefined,
+        poNumber: values.poNumber || '',
+        contractReference: values.contractReference || '',
+        siteId: values.siteId || null,
+        siteName: site?.name || site?.siteName || '',
+        serviceId: values.serviceId ? +values.serviceId : null,
+        serviceName: service?.name || service?.serviceName || '',
+        servicePeriodFrom: values.servicePeriodFrom
+          ? moment(values.servicePeriodFrom).format('YYYY-MM-DD')
+          : null,
+        servicePeriodTo: values.servicePeriodTo
+          ? moment(values.servicePeriodTo).format('YYYY-MM-DD')
+          : null,
+        amountExclGst: money(values.amountExclGst),
+        gstAmount: money(values.gstAmount),
+        totalInclGst: money(values.totalInclGst),
+        amountPaid: money(values.amountPaid),
+        status,
+        clientVisible: values.clientVisible !== false,
+      };
+
       if (modalMode === 'edit' && editingRow) {
         const res = await callAPIAsync(
           serviceType.COMMON,
           `${endPoint.INVOICES}/${editingRow.id}`,
           'PATCH',
-          {
-            title: values.title,
-            notes: values.notes || '',
-            attachFiles: JSON.stringify(fileUrls),
-          },
+          payloadBase,
         );
         if (res?.code !== 1) {
           message.error(res?.message || 'Could not update invoice');
           return;
         }
-      message.success('Invoice updated');
-      closeInvoiceModal();
-      void load();
-      dispatch(dashboardActions.getData({ startDate: '', endDate: '' }));
-      return;
+        message.success(issue ? 'Invoice saved and issued' : 'Invoice updated');
+        closeInvoiceModal();
+        void load();
+        void loadSummary();
+        dispatch(dashboardActions.getData({ startDate: '', endDate: '' }));
+        return;
       }
 
       const companyId = +values.companyId;
@@ -623,24 +729,22 @@ const InvoicesPage: React.FC = () => {
       }
       const companyName = company ? companyLabel(company) : '';
       const res = await callAPIAsync(serviceType.COMMON, endPoint.INVOICES, 'POST', {
+        ...payloadBase,
         customerId,
         customerName: companyName,
         companyName,
-        title: values.title,
-        notes: values.notes || '',
-        attachFiles: JSON.stringify(fileUrls),
       });
       if (res?.code !== 1) {
         message.error(res?.message || 'Could not save invoice');
         return;
       }
-      message.success('Invoice files published to client');
+      message.success(issue ? 'Invoice issued to client' : 'Draft invoice saved');
       closeInvoiceModal();
       dispatch(dashboardActions.getData({ startDate: '', endDate: '' }));
-      if (page !== 1) {
-        setPage(1);
-      } else {
+      if (page !== 1) setPage(1);
+      else {
         void load();
+        void loadSummary();
       }
     } finally {
       setSaving(false);
@@ -663,12 +767,11 @@ const InvoicesPage: React.FC = () => {
         ? 'Invoice permanently deleted'
         : isDeletedTab && isCustomer
           ? 'Invoice removed from Deleted'
-          : isAdmin
-            ? 'Invoice moved to Deleted'
-            : 'Invoice moved to Deleted',
+          : 'Invoice moved to Deleted',
     );
     void load();
     void loadDeletedCount();
+    void loadSummary();
     dispatch(dashboardActions.getData({ startDate: '', endDate: '' }));
   };
 
@@ -683,78 +786,83 @@ const InvoicesPage: React.FC = () => {
       message.error(res?.message || 'Could not restore');
       return;
     }
-    message.success(isAdmin ? 'Invoice restored to list' : 'Invoice restored');
+    message.success('Invoice restored');
     void load();
     void loadDeletedCount();
+    void loadSummary();
     dispatch(dashboardActions.getData({ startDate: '', endDate: '' }));
   };
 
   const columns: ColumnsType<InvoiceRow> = [
     {
-      title: 'Date',
-      key: 'createdAt',
-      dataIndex: 'createdAt',
-      width: 168,
+      title: 'Invoice No.',
+      key: 'invoiceNumber',
+      dataIndex: 'invoiceNumber',
+      width: 120,
       sorter: true,
-      sortOrder: invoiceColumnSortOrder(listSort, 'createdAt'),
-      render: (v: string) =>
-        v ? moment(v).utcOffset(600).format(dateTimeFormat) : '—',
+      sortOrder: invoiceColumnSortOrder(listSort, 'invoiceNumber'),
+      render: (_: unknown, r: InvoiceRow) => r.invoiceNumber || `INV-${r.id}`,
     },
     {
-      title: 'Sender',
-      key: 'sender',
-      width: 140,
-      ellipsis: true,
-      sorter: true,
-      sortOrder: invoiceColumnSortOrder(listSort, 'sender'),
-      render: (_: unknown, r: InvoiceRow) => invoiceSenderLabel(r),
-    },
-    ...(isAdmin
-      ? [
-          {
-            title: 'Company',
-            key: 'companyName',
-            dataIndex: 'companyName',
-            width: 160,
-            ellipsis: true,
-            sorter: true,
-            sortOrder: invoiceColumnSortOrder(listSort, 'companyName'),
-            render: (_: unknown, r: InvoiceRow) =>
-              r.companyName || r.customerName || '—',
-          },
-        ]
-      : []),
-    {
-      title: 'Title',
-      key: 'title',
-      dataIndex: 'title',
+      title: 'Customer',
+      key: 'companyName',
+      dataIndex: 'companyName',
       width: 180,
       ellipsis: true,
       sorter: true,
-      sortOrder: invoiceColumnSortOrder(listSort, 'title'),
+      sortOrder: invoiceColumnSortOrder(listSort, 'companyName'),
+      render: (_: unknown, r: InvoiceRow) => r.companyName || r.customerName || '—',
+    },
+    {
+      title: 'Due Date',
+      key: 'dueDate',
+      dataIndex: 'dueDate',
+      width: 110,
+      sorter: true,
+      sortOrder: invoiceColumnSortOrder(listSort, 'dueDate'),
+      render: (v: string) => (v ? moment(v).format(dateFormat) : '—'),
+    },
+    {
+      title: 'Amount',
+      key: 'totalInclGst',
+      dataIndex: 'totalInclGst',
+      width: 120,
+      align: 'right',
+      sorter: true,
+      sortOrder: invoiceColumnSortOrder(listSort, 'totalInclGst'),
+      render: (v: number) => moneyLabel(v),
+    },
+    {
+      title: 'Balance',
+      key: 'balance',
+      width: 120,
+      align: 'right',
+      render: (_: unknown, r: InvoiceRow) =>
+        moneyLabel(r.balance != null ? r.balance : money(r.totalInclGst) - money(r.amountPaid)),
+    },
+    {
+      title: 'Status',
+      key: 'status',
+      width: 110,
+      sorter: true,
+      sortOrder: invoiceColumnSortOrder(listSort, 'status'),
+      render: (_: unknown, r: InvoiceRow) => statusTag(r.displayStatus || r.status),
     },
     {
       title: 'Files',
       key: 'files',
-      width: 200,
-      sorter: true,
-      sortOrder: invoiceColumnSortOrder(listSort, 'files'),
+      width: 160,
       render: (_: unknown, r: InvoiceRow) => {
         const urls = parseFileUrls(r.attachFiles);
         if (!urls.length) return '—';
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {urls.map((url) => (
-              <a
-                key={url}
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-              >
+            {urls.slice(0, 2).map((url) => (
+              <a key={url} href={url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
                 <FileOutlined /> {fileLabel(url)}
               </a>
             ))}
+            {urls.length > 2 ? <span>+{urls.length - 2} more</span> : null}
           </div>
         );
       },
@@ -764,33 +872,83 @@ const InvoicesPage: React.FC = () => {
           {
             title: 'Action',
             key: 'action',
-            width: isDeletedTab ? 150 : isAdmin ? 160 : 120,
+            width: isDeletedTab ? 180 : isAdmin ? 200 : 160,
             fixed: 'right' as const,
-            render: (_: unknown, r: InvoiceRow) =>
-              renderInvoiceActions(r, {
-                onView: () => setViewRow(r),
-                onEdit: isAdmin ? () => openEdit(r) : undefined,
-                onDelete: () => onDelete(r.id),
-                onRestore: () => onRestore(r.id),
-                isDeletedTab,
-                isAdmin,
-              }),
+            render: (_: unknown, r: InvoiceRow) => {
+              return (
+              <div style={{ display: 'flex', gap: 2, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+                <Tooltip title="View">
+                  <Button type="link" icon={<EyeOutlined />} onClick={() => setViewRow(r)} />
+                </Tooltip>
+                {isAdmin && !isDeletedTab ? (
+                  <Tooltip title="Edit">
+                    <Button type="link" icon={<EditOutlined />} onClick={() => openEdit(r)} />
+                  </Tooltip>
+                ) : null}
+                <Tooltip title="Generate PDF">
+                  <Button
+                    type="link"
+                    icon={<FilePdfOutlined />}
+                    loading={pdfBusyId === +r.id}
+                    onClick={() => void handleOpenPdf(r)}
+                    aria-label="Generate PDF"
+                  >
+                    PDF
+                  </Button>
+                </Tooltip>
+                {isDeletedTab ? (
+                  <Popconfirm title="Restore this invoice?" okText="Restore" onConfirm={() => onRestore(r.id)}>
+                    <Button type="link" icon={<UndoOutlined />} />
+                  </Popconfirm>
+                ) : null}
+                <Popconfirm
+                  title={
+                    isDeletedTab && isAdmin
+                      ? 'Permanently delete this invoice?'
+                      : 'Move this invoice to Deleted?'
+                  }
+                  okText={isDeletedTab && isAdmin ? 'Delete permanently' : 'Move to Deleted'}
+                  onConfirm={() => onDelete(r.id)}
+                >
+                  <Button type="link" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              </div>
+              );
+            },
           },
         ]
       : []),
   ];
 
   const tableScrollX = columns.reduce(
-    (sum, col) => sum + (typeof col.width === 'number' ? col.width : 140),
+    (sum, col) => sum + (typeof col.width === 'number' ? col.width : 120),
     0,
   );
 
-  const metrics: [string, number | string, string][] = [
-    ['Showing', +count || 0, ''],
-    ...(showInvoiceDeletedTabs
-      ? ([['Deleted', deletedCount, 'blue']] as [string, number | string, string][])
-      : []),
+  const metrics: [string, string | number, string][] = [
+    ['Total Invoiced', moneyLabel(summary.totalInvoiced), ''],
+    ['Paid', moneyLabel(summary.paid), ''],
+    ['Outstanding', moneyLabel(summary.outstanding), 'amber'],
+    ['Overdue', moneyLabel(summary.overdue), 'red'],
+    ['Draft Invoices', summary.draftCount, 'blue'],
+    ['Due This Month', moneyLabel(summary.dueThisMonth), ''],
   ];
+
+  const exclWatch = Form.useWatch('amountExclGst', uploadForm);
+  const gstWatch = Form.useWatch('gstAmount', uploadForm);
+  const paidWatch = Form.useWatch('amountPaid', uploadForm);
+  const totalWatch = Form.useWatch('totalInclGst', uploadForm);
+  const outstandingPreview = Math.max(0, money(totalWatch) - money(paidWatch));
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const excl = money(exclWatch);
+    const gst = money(gstWatch);
+    const next = money(excl + gst);
+    if (money(uploadForm.getFieldValue('totalInclGst')) !== next) {
+      uploadForm.setFieldsValue({ totalInclGst: next });
+    }
+  }, [exclWatch, gstWatch, modalOpen, uploadForm]);
 
   return (
     <Layout title="Invoices">
@@ -798,15 +956,11 @@ const InvoicesPage: React.FC = () => {
         <header className="ast-heading">
           <div>
             <h1>Invoices</h1>
-            <p>
-              {isAdmin
-                ? 'Upload invoice PDFs and other files for each customer. Clients in the same organisation can access them from their dashboard.'
-                : 'View and download invoice files shared by Service360.'}
-            </p>
+            <p>Manage invoices, payments and customer billing records</p>
           </div>
           {isAdmin && !isDeletedTab ? (
             <button type="button" className="ast-primary" onClick={openCreate}>
-              <PlusOutlined /> Upload invoice
+              <PlusOutlined /> Add Invoice
             </button>
           ) : null}
         </header>
@@ -820,28 +974,25 @@ const InvoicesPage: React.FC = () => {
           ))}
         </section>
 
-        {showInvoiceDeletedTabs ? (
-          <nav className="ast-tabs" aria-label="Invoice sections">
+        <nav className="ast-tabs" aria-label="Invoice sections">
+          {STATUS_TABS.map((tab) => (
             <button
+              key={tab.key}
               type="button"
-              className={!isDeletedTab ? 'active' : ''}
-              onClick={() => setListTab('active')}
+              className={!isDeletedTab && listTab === tab.key ? 'active' : ''}
+              onClick={() => {
+                setRegisterListTab('active');
+                setListTab(tab.key);
+              }}
             >
-              <FileTextOutlined /> Invoices
+              <FileTextOutlined /> {tab.label}
             </button>
-            <button
-              type="button"
-              className={isDeletedTab ? 'active' : ''}
-              onClick={() => setListTab('deleted')}
-            >
-              <DeleteOutlined /> Deleted ({deletedCount})
-            </button>
-          </nav>
-        ) : null}
+          ))}
+        </nav>
 
         <section className="ast-panel">
           <div className="ast-toolbar">
-            <h2>{isDeletedTab ? 'Deleted' : 'Invoices'}</h2>
+            <h2>{isDeletedTab ? 'Deleted' : STATUS_TABS.find((t) => t.key === listTab)?.label || 'Invoices'}</h2>
             <div className="ast-tools">
               <label className="ast-search">
                 <SearchOutlined />
@@ -854,55 +1005,66 @@ const InvoicesPage: React.FC = () => {
                       handleSearch();
                     }
                   }}
-                  placeholder="Search title, company, sender..."
+                  placeholder="Search invoice..."
                 />
               </label>
+              {isAdmin ? (
+                <Select
+                  allowClear
+                  placeholder="All Companies"
+                  style={{ minWidth: 180 }}
+                  options={companyOptions}
+                  value={
+                    filters.companyName
+                      ? companyOptions.find((o) => o.label === filters.companyName)?.value
+                      : undefined
+                  }
+                  onChange={(value) => {
+                    const label = companyOptions.find((o) => o.value === value)?.label || '';
+                    setFilters((prev) => ({ ...prev, companyName: label }));
+                    setPage(1);
+                  }}
+                  showSearch
+                  optionFilterProp="label"
+                />
+              ) : null}
               <button type="button" onClick={handleSearch} disabled={loading}>
                 <SearchOutlined /> Search
               </button>
-              {isAdmin && !isDeletedTab ? (
-                <button type="button" className="ast-primary" onClick={openCreate}>
-                  <PlusOutlined /> Upload
-                </button>
-              ) : null}
             </div>
           </div>
 
+          {showInvoiceDeletedTabs ? (
+            <Tabs
+              activeKey={registerListTab}
+              onChange={(key) => setRegisterListTab(key as 'active' | 'deleted')}
+              style={{ marginBottom: 8 }}
+              items={[
+                { key: 'active', label: 'Invoices' },
+                { key: 'deleted', label: `Deleted (${deletedCount})` },
+              ]}
+            />
+          ) : null}
+
           <Form form={filterForm} layout="vertical" style={{ marginBottom: 12 }}>
-            <Row gutter={[12, 8]} align="bottom">
+            <Row gutter={[12, 8]}>
               {isMobilePortrait ? (
                 <>
                   <Col xs={12}>
                     <Form.Item name="startDate" label="Start date" style={{ marginBottom: 0 }}>
-                      <DatePicker
-                        style={{ width: '100%' }}
-                        format={dateFormat}
-                        inputReadOnly
-                        allowClear
-                        dropdownClassName="nr-mobile-range-calendar"
-                      />
+                      <DatePicker style={{ width: '100%' }} format={dateFormat} />
                     </Form.Item>
                   </Col>
                   <Col xs={12}>
                     <Form.Item name="endDate" label="End date" style={{ marginBottom: 0 }}>
-                      <DatePicker
-                        style={{ width: '100%' }}
-                        format={dateFormat}
-                        inputReadOnly
-                        allowClear
-                        dropdownClassName="nr-mobile-range-calendar"
-                      />
+                      <DatePicker style={{ width: '100%' }} format={dateFormat} />
                     </Form.Item>
                   </Col>
                 </>
               ) : (
                 <Col xs={24} sm={12} md={10} lg={8}>
-                  <Form.Item name="dateRange" label="Date" style={{ marginBottom: 0 }}>
-                    <RangePicker
-                      style={{ width: '100%' }}
-                      format={dateFormat}
-                      dropdownClassName="nr-mobile-range-calendar"
-                    />
+                  <Form.Item name="dateRange" label="Date range" style={{ marginBottom: 0 }}>
+                    <RangePicker style={{ width: '100%' }} format={dateFormat} />
                   </Form.Item>
                 </Col>
               )}
@@ -910,72 +1072,55 @@ const InvoicesPage: React.FC = () => {
           </Form>
 
           {isMobilePortrait ? (
-            <div className="invoices-mobile-list">
+            <div>
               {loading ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#8c8c8c' }}>Loading…</div>
+                <div style={{ padding: 24, textAlign: 'center' }}>Loading…</div>
               ) : !rows.length ? (
-                <Empty description="No data" style={{ margin: '32px 0' }} />
+                <Empty
+                  description={isDeletedTab ? 'No deleted invoices.' : 'No invoices found'}
+                  style={{ margin: '32px 0' }}
+                />
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {rows.map((r) => {
-                    const urls = parseFileUrls(r.attachFiles);
-                    return (
-                      <div
-                        key={r.id}
-                        className="invoices-mobile-card"
-                        style={{
-                          border: '1px solid #e8e8e8',
-                          borderRadius: 10,
-                          padding: '12px 14px',
-                          background: '#fff',
-                        }}
-                      >
-                        <div style={{ fontWeight: 600, marginBottom: 6, wordBreak: 'break-word' }}>
-                          {r.title || '—'}
-                        </div>
-                        <div style={{ fontSize: 13, color: '#595959', lineHeight: 1.5 }}>
-                          <div>
-                            <strong>Date:</strong>{' '}
-                            {r.createdAt
-                              ? moment(r.createdAt).utcOffset(600).format(dateTimeFormat)
-                              : '—'}
-                          </div>
-                          <div>
-                            <strong>Sender:</strong> {invoiceSenderLabel(r)}
-                          </div>
-                          {isAdmin ? (
-                            <div>
-                              <strong>Company:</strong> {r.companyName || r.customerName || '—'}
-                            </div>
-                          ) : null}
-                          <div>
-                            <strong>Files:</strong>{' '}
-                            {urls.length
-                              ? urls.map((url) => (
-                                  <div key={url} style={{ marginTop: 2 }}>
-                                    <a href={url} target="_blank" rel="noopener noreferrer">
-                                      <FileOutlined /> {fileLabel(url)}
-                                    </a>
-                                  </div>
-                                ))
-                              : '—'}
-                          </div>
-                        </div>
-                        {isAdmin || isCustomer ? (
-                          <div style={{ marginTop: 8, borderTop: '1px solid #f0f0f0', paddingTop: 4 }}>
-                            {renderInvoiceActions(r, {
-                              onView: () => setViewRow(r),
-                              onEdit: isAdmin ? () => openEdit(r) : undefined,
-                              onDelete: () => onDelete(r.id),
-                              onRestore: () => onRestore(r.id),
-                              isDeletedTab,
-                              isAdmin,
-                            })}
-                          </div>
-                        ) : null}
+                  {rows.map((r) => (
+                    <div
+                      key={r.id}
+                      style={{
+                        border: '1px solid #e8e8e8',
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                        background: '#fff',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                        {r.invoiceNumber || `INV-${r.id}`} · {r.title || '—'}
                       </div>
-                    );
-                  })}
+                      <div style={{ fontSize: 13, color: '#595959', lineHeight: 1.5 }}>
+                        <div>{r.companyName || r.customerName || '—'}</div>
+                        <div>Due: {r.dueDate ? moment(r.dueDate).format(dateFormat) : '—'}</div>
+                        <div>{moneyLabel(r.totalInclGst)} · Balance {moneyLabel(r.balance)}</div>
+                        <div style={{ marginTop: 4 }}>{statusTag(r.displayStatus || r.status)}</div>
+                      </div>
+                      <div style={{ marginTop: 8 }}>
+                        <Button type="link" icon={<EyeOutlined />} onClick={() => setViewRow(r)}>
+                          View
+                        </Button>
+                        {isAdmin && !isDeletedTab ? (
+                          <Button type="link" icon={<EditOutlined />} onClick={() => openEdit(r)}>
+                            Edit
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="link"
+                          icon={<FilePdfOutlined />}
+                          loading={pdfBusyId === +r.id}
+                          onClick={() => void handleOpenPdf(r)}
+                        >
+                          PDF
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
               <div style={{ marginTop: 16, textAlign: 'center' }}>
@@ -1002,11 +1147,19 @@ const InvoicesPage: React.FC = () => {
                 dataSource={rows}
                 onChange={onTableChange}
                 scroll={{ x: tableScrollX }}
+                locale={{
+                  emptyText: loading
+                    ? 'Loading invoices…'
+                    : isDeletedTab
+                      ? 'No deleted invoices.'
+                      : 'No invoices match your filters.',
+                }}
                 pagination={{
                   current: page,
                   pageSize: limit,
                   total: count,
                   showSizeChanger: true,
+                  showTotal: (t) => `${t} invoice${t === 1 ? '' : 's'}`,
                 }}
               />
             </div>
@@ -1019,29 +1172,48 @@ const InvoicesPage: React.FC = () => {
         open={!!viewRow}
         onCancel={() => setViewRow(null)}
         footer={
-          <Button type="primary" onClick={() => setViewRow(null)}>
-            Close
-          </Button>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            {viewRow ? (
+              <Button
+                icon={<FilePdfOutlined />}
+                loading={pdfBusyId === +viewRow.id}
+                onClick={() => void handleOpenPdf(viewRow)}
+              >
+                PDF
+              </Button>
+            ) : null}
+            <Button type="primary" onClick={() => setViewRow(null)}>
+              Close
+            </Button>
+          </div>
         }
-        width={560}
+        width={640}
       >
         {viewRow ? (
           <>
             <Descriptions column={1} size="small" bordered>
-              <Descriptions.Item label="Date">
-                {viewRow.createdAt
-                  ? moment(viewRow.createdAt).utcOffset(600).format(dateTimeFormat)
-                  : '—'}
+              <Descriptions.Item label="Invoice No.">
+                {viewRow.invoiceNumber || `INV-${viewRow.id}`}
               </Descriptions.Item>
-              {isAdmin ? (
-                <Descriptions.Item label="Company">
-                  {viewRow.companyName || viewRow.customerName || '—'}
-                </Descriptions.Item>
-              ) : null}
+              <Descriptions.Item label="Customer">
+                {viewRow.companyName || viewRow.customerName || '—'}
+              </Descriptions.Item>
               <Descriptions.Item label="Title">{viewRow.title || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Sender">
-                {invoiceSenderLabel(viewRow)}
+              <Descriptions.Item label="Invoice date">
+                {viewRow.invoiceDate ? moment(viewRow.invoiceDate).format(dateFormat) : '—'}
               </Descriptions.Item>
+              <Descriptions.Item label="Due date">
+                {viewRow.dueDate ? moment(viewRow.dueDate).format(dateFormat) : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Amount excl. GST">{moneyLabel(viewRow.amountExclGst)}</Descriptions.Item>
+              <Descriptions.Item label="GST">{moneyLabel(viewRow.gstAmount)}</Descriptions.Item>
+              <Descriptions.Item label="Total">{moneyLabel(viewRow.totalInclGst)}</Descriptions.Item>
+              <Descriptions.Item label="Paid">{moneyLabel(viewRow.amountPaid)}</Descriptions.Item>
+              <Descriptions.Item label="Balance">{moneyLabel(viewRow.balance)}</Descriptions.Item>
+              <Descriptions.Item label="Status">
+                {statusTag(viewRow.displayStatus || viewRow.status)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Sender">{invoiceSenderLabel(viewRow)}</Descriptions.Item>
               {viewRow.notes ? (
                 <Descriptions.Item label="Notes">{viewRow.notes}</Descriptions.Item>
               ) : null}
@@ -1049,20 +1221,13 @@ const InvoicesPage: React.FC = () => {
             <div style={{ marginTop: 16 }}>
               <strong>Files</strong>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                {parseFileUrls(viewRow.attachFiles).length ? (
-                  parseFileUrls(viewRow.attachFiles).map((url) => (
-                    <a
-                      key={url}
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <FileOutlined /> {fileLabel(url)}
-                    </a>
-                  ))
-                ) : (
-                  '—'
-                )}
+                {parseFileUrls(viewRow.attachFiles).length
+                  ? parseFileUrls(viewRow.attachFiles).map((url) => (
+                      <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                        <FileOutlined /> {fileLabel(url)}
+                      </a>
+                    ))
+                  : '—'}
               </div>
             </div>
           </>
@@ -1070,76 +1235,201 @@ const InvoicesPage: React.FC = () => {
       </Modal>
 
       <Modal
-        title={modalMode === 'edit' ? 'Edit invoice' : 'Upload invoice files'}
+        title={modalMode === 'edit' ? 'Edit invoice' : 'Add Invoice'}
         open={modalOpen}
         onCancel={closeInvoiceModal}
-        onOk={() => void onSave()}
-        confirmLoading={saving}
-        okText={modalMode === 'edit' ? 'Save changes' : 'Publish to client'}
-        width={560}
+        width={720}
         destroyOnClose
+        footer={[
+          <Button key="cancel" onClick={closeInvoiceModal}>
+            Cancel
+          </Button>,
+          <Button key="draft" loading={saving} onClick={() => void onSave(false)}>
+            Save Draft
+          </Button>,
+          <Button key="issue" type="primary" loading={saving} onClick={() => void onSave(true)}>
+            Save & Issue
+          </Button>,
+        ]}
       >
         <Form form={uploadForm} layout="vertical">
-          {modalMode === 'edit' ? (
-            <Form.Item label="Company">
-              <Input
-                disabled
-                value={editingRow?.companyName || editingRow?.customerName || '—'}
-              />
-            </Form.Item>
-          ) : (
-            <Form.Item
-              name="companyId"
-              label="Company"
-              rules={[{ required: true, message: 'Select a company' }]}
-            >
-              <Select
-                showSearch
-                placeholder="Select company"
-                options={companyOptions}
-                filterOption={(input, option) =>
-                  String(option?.label ?? '')
-                    .toLowerCase()
-                    .includes(input.toLowerCase())
-                }
-              />
-            </Form.Item>
-          )}
-          <Form.Item
-            name="title"
-            label="Title"
-            rules={[{ required: true, message: 'Enter a title' }]}
-          >
-            <Input placeholder="e.g. Invoice June 2026" maxLength={500} />
-          </Form.Item>
-          <Form.Item name="notes" label="Notes (optional)">
-            <Input.TextArea rows={2} maxLength={2000} />
-          </Form.Item>
-          <Form.Item label="Files" required>
-            <Upload
-              multiple
-              customRequest={uploadFile}
-              fileList={uploadList}
-              onChange={({ fileList }) => {
-                setUploadList(fileList);
-                const urls = fileList
-                  .filter((f) => f.status === 'done')
-                  .map((f) => String(f.url || f.response?.data || ''))
-                  .filter(Boolean);
-                setFileUrls(urls);
-              }}
-              onRemove={(file) => {
-                const url = String(file.url || file.response?.data || '');
-                if (url) {
-                  setFileUrls((prev) => prev.filter((item) => item !== url));
-                }
-                return true;
-              }}
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
-            >
-              <Button icon={<UploadOutlined />}>Select PDF or other files</Button>
-            </Upload>
-          </Form.Item>
+          <Row gutter={12}>
+            <Col xs={24} md={12}>
+              <Form.Item name="invoiceNumber" label="Invoice Number">
+                <Input placeholder="INV-2026-001" maxLength={64} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              {modalMode === 'edit' ? (
+                <Form.Item label="Company">
+                  <Input disabled value={editingRow?.companyName || editingRow?.customerName || '—'} />
+                </Form.Item>
+              ) : (
+                <Form.Item
+                  name="companyId"
+                  label="Customer Company"
+                  rules={[{ required: true, message: 'Select a company' }]}
+                >
+                  <Select
+                    showSearch
+                    placeholder="Select company"
+                    options={companyOptions}
+                    filterOption={(input, option) =>
+                      String(option?.label ?? '')
+                        .toLowerCase()
+                        .includes(input.toLowerCase())
+                    }
+                  />
+                </Form.Item>
+              )}
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="siteId" label="Job Site">
+                <Select
+                  allowClear
+                  showSearch
+                  placeholder="Select job site"
+                  optionFilterProp="label"
+                  options={sites.map((s: any) => ({
+                    value: +s.id,
+                    label: s.name || s.siteName || String(s.id),
+                  }))}
+                  onChange={(value) => {
+                    uploadForm.setFieldsValue({ serviceId: undefined });
+                    void loadServicesForSite(value);
+                  }}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="serviceId" label="Service">
+                <Select
+                  allowClear
+                  showSearch
+                  placeholder="Select service"
+                  optionFilterProp="label"
+                  options={services.map((s: any) => ({
+                    value: String(s.id),
+                    label: s.name || s.serviceName || String(s.id),
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="invoiceDate" label="Invoice Date" rules={[{ required: true }]}>
+                <DatePicker style={{ width: '100%' }} format={dateFormat} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="dueDate" label="Due Date" rules={[{ required: true }]}>
+                <DatePicker style={{ width: '100%' }} format={dateFormat} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="poNumber" label="Purchase Order Number">
+                <Input placeholder="Enter PO number" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="contractReference" label="Contract Reference">
+                <Input placeholder="Enter contract reference" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="servicePeriodFrom" label="Service Period From">
+                <DatePicker style={{ width: '100%' }} format={dateFormat} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="servicePeriodTo" label="Service Period To">
+                <DatePicker style={{ width: '100%' }} format={dateFormat} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item name="amountExclGst" label="Amount excluding GST">
+                <InputNumber style={{ width: '100%' }} min={0} step={0.01} onChange={recalcTotals} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item name="gstAmount" label="GST amount">
+                <InputNumber style={{ width: '100%' }} min={0} step={0.01} onChange={recalcTotals} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item name="totalInclGst" label="Total including GST">
+                <InputNumber style={{ width: '100%' }} min={0} step={0.01} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item name="amountPaid" label="Amount paid">
+                <InputNumber style={{ width: '100%' }} min={0} step={0.01} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item label="Outstanding balance">
+                <Input value={moneyLabel(outstandingPreview)} disabled />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item name="status" label="Status">
+                <Select
+                  options={[
+                    { value: 'draft', label: 'Draft' },
+                    { value: 'issued', label: 'Issued / Unpaid' },
+                    { value: 'partially_paid', label: 'Partially Paid' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'disputed', label: 'Disputed' },
+                    { value: 'credited', label: 'Credited' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item
+                name="title"
+                label="Description / Title"
+                rules={[{ required: true, message: 'Enter a title' }]}
+              >
+                <Input placeholder="e.g. Invoice June 2026" maxLength={500} />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item name="notes" label="Notes (optional)">
+                <Input.TextArea rows={2} maxLength={2000} />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item name="clientVisible" label="Make invoice visible to customer" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item label="Invoice documents">
+                <Upload
+                  multiple
+                  customRequest={uploadFile}
+                  fileList={uploadList}
+                  onChange={({ fileList }) => {
+                    setUploadList(fileList);
+                    const urls = fileList
+                      .filter((f) => f.status === 'done')
+                      .map((f) => String(f.url || f.response?.data || ''))
+                      .filter(Boolean);
+                    setFileUrls(urls);
+                  }}
+                  onRemove={(file) => {
+                    const url = String(file.url || file.response?.data || '');
+                    if (url) setFileUrls((prev) => prev.filter((item) => item !== url));
+                    return true;
+                  }}
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                >
+                  <Button icon={<UploadOutlined />}>Click or drag files to upload</Button>
+                </Upload>
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Modal>
     </Layout>

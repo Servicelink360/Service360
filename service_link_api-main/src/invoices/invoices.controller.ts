@@ -10,8 +10,11 @@ import {
   Res,
   UseGuards,
   Request,
+  Header,
+  HttpException,
   HttpStatus,
   ParseIntPipe,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { FastifyReply } from 'fastify';
@@ -58,6 +61,14 @@ export class InvoicesController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Get('summary')
+  async summary(@Res() res, @Query() body: GetInvoicesDto, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.invoicesService.summary(user, body));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Get('deleted/count')
   async deletedCount(@Res() res, @Query() body: GetInvoicesDto, @Request() req) {
     const user: IUserInfo = req.user;
@@ -95,6 +106,33 @@ export class InvoicesController {
       .header('Content-Type', result.contentType)
       .header('Content-Disposition', `attachment; filename="${safeName}"`)
       .send(result.buffer);
+  }
+
+  /** On-demand PDF form — generated from DB on click (not a stored attachment URL). */
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get(':id/pdf')
+  @Header('Cache-Control', 'no-store')
+  async downloadPdf(@Param('id') id: string, @Request() req): Promise<StreamableFile> {
+    const user: IUserInfo = req.user;
+    const result = await this.invoicesService.generatePdf(user, +id);
+    const raw = result?.data?.buffer;
+    const buf = raw
+      ? Buffer.isBuffer(raw)
+        ? raw
+        : Buffer.from(raw as any)
+      : null;
+    if (result?.code !== 1 || !buf?.length) {
+      throw new HttpException(
+        { code: result?.code ?? 0, message: result?.message || 'Could not generate PDF' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const fileName = result.data.fileName || `invoice-${id}.pdf`;
+    return new StreamableFile(buf, {
+      type: 'application/pdf',
+      disposition: `inline; filename="${fileName}"`,
+    });
   }
 
   @UseGuards(JwtAuthGuard)

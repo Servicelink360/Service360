@@ -42,10 +42,8 @@ const LEAF_ICONS: Record<string, string> = {
 	'new-reports': 'icon-report-new',
 	'safety-audits': 'icon-report-safety',
 	'report-faults': 'icon-report-fault',
-	'audit-report': 'icon-report-audit',
 	'monthly-report': 'icon-report-monthly',
 	'incident-report': 'icon-report-incident',
-	'ppe-report': 'icon-ppe',
 	'report-templates-menu': 'icon-report-templates',
 	'report-templates': 'icon-report-template',
 	'safety-audit-templates': 'icon-report-safety-template',
@@ -59,7 +57,6 @@ const LEAF_ICONS: Record<string, string> = {
 	roles: 'icon-master',
 	settings: 'icon-system',
 	'asset-register': 'icon-asset',
-	'asset-report': 'icon-asset',
 };
 
 /** Admin nav — same groups/order as Drafts/Service360_Navigation_With_Icons.html */
@@ -329,16 +326,8 @@ export const optionsStaff: option[] = [
 				label: 'sidebar.reportFaults',
 			},
 			{
-				key: 'audit-report',
-				label: 'sidebar.auditReport',
-			},
-			{
 				key: 'incident-report',
 				label: 'sidebar.incidentReport',
-			},
-			{
-				key: 'ppe-report',
-				label: 'sidebar.ppeReport',
 			},
 		]
 	},
@@ -419,16 +408,8 @@ export const optionsCustomer: option[] = [
 				label: 'sidebar.reportFaults',
 			},
 			{
-				key: 'audit-report',
-				label: 'sidebar.auditReport',
-			},
-			{
 				key: 'monthly-report',
 				label: 'sidebar.monthlyReport',
-			},
-			{
-				key: 'asset-report',
-				label: 'sidebar.assetReport',
 			},
 		]
 	},
@@ -540,24 +521,12 @@ const options: option[] = [
 				label: 'sidebar.reportFaults',
 			},
 			{
-				key: 'audit-report',
-				label: 'sidebar.auditReport',
-			},
-			{
 				key: 'monthly-report',
 				label: 'sidebar.monthlyReport',
 			},
 			{
 				key: 'incident-report',
 				label: 'sidebar.incidentReport',
-			},
-			{
-				key: 'ppe-report',
-				label: 'sidebar.ppeReport',
-			},
-			{
-				key: 'asset-report',
-				label: 'sidebar.assetReport',
 			},
 			{
 				key: 'report-templates-menu',
@@ -795,24 +764,12 @@ const hashOptions: hashOption[] = [
 		label: 'sidebar.reportFaults',
 	},
 	{
-		key: 'audit-report',
-		label: 'sidebar.auditReport',
-	},
-	{
 		key: 'incident-report',
 		label: 'sidebar.incidentReport',
 	},
 	{
 		key: 'action-plans',
 		label: 'sidebar.actionPlans',
-	},
-	{
-		key: 'ppe-report',
-		label: 'sidebar.ppeReport',
-	},
-	{
-		key: 'asset-report',
-		label: 'sidebar.assetReport',
 	},
 	{
 		key: 'tickets',

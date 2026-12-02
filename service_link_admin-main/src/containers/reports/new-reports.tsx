@@ -25,6 +25,7 @@ import { useColorModeOptional } from "@app/context/ColorModeContext";
 import { useDispatch } from "react-redux";
 import { useIntl } from "react-intl";
 import dashboardActions from "@app/redux/dashboard/actions";
+import "../assets/asset-register.css";
 import {
   dJobStatus,
   userType,
@@ -1775,6 +1776,47 @@ function filterReportRowsByKeyword(rows: any[], draft: string): any[] {
   });
 }
 
+type IncidentStats = {
+  total: number;
+  nearMiss: number;
+  injury: number;
+  propertyDamage: number;
+  highCritical: number;
+  investigation: number;
+};
+
+const EMPTY_INCIDENT_STATS: IncidentStats = {
+  total: 0,
+  nearMiss: 0,
+  injury: 0,
+  propertyDamage: 0,
+  highCritical: 0,
+  investigation: 0,
+};
+
+function incidentReportAnswer(row: any, fieldName: string): string {
+  const items = Array.isArray(row?.reports) ? row.reports : [];
+  const hit = items.find(
+    (r: any) => String(r?.name || "").trim().toLowerCase() === fieldName.toLowerCase(),
+  );
+  return String(hit?.value ?? "").trim();
+}
+
+function buildIncidentStats(list: any[]): IncidentStats {
+  const stats: IncidentStats = { ...EMPTY_INCIDENT_STATS, total: list.length };
+  for (const row of list) {
+    const type = incidentReportAnswer(row, "Incident type").toLowerCase();
+    const severity = incidentReportAnswer(row, "Severity").toLowerCase();
+    const investigate = incidentReportAnswer(row, "Further investigation required?").toUpperCase();
+    if (type.includes("near miss")) stats.nearMiss += 1;
+    else if (type.includes("injury") || type.includes("illness")) stats.injury += 1;
+    else if (type.includes("property")) stats.propertyDamage += 1;
+    if (severity === "high" || severity === "critical") stats.highCritical += 1;
+    if (investigate === "YES" || investigate === "Y") stats.investigation += 1;
+  }
+  return stats;
+}
+
 const NewReports: React.FC<{
   lockedTemplateCategory?: string;
   pageTitle?: string;
@@ -1860,6 +1902,7 @@ const NewReports: React.FC<{
   const [monthlyCompanies, setMonthlyCompanies] = useState<{ id: number; name: string }[]>([]);
   const [reportListTab, setReportListTab] = useState<ReportListTab>("active");
   const [deletedReportCount, setDeletedReportCount] = useState(0);
+  const [incidentStats, setIncidentStats] = useState<IncidentStats>(EMPTY_INCIDENT_STATS);
   const [listSort, setListSort] = useState({ orderBy: "submittedAt", orderValue: "DESC" });
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -2331,6 +2374,30 @@ const NewReports: React.FC<{
   useEffect(() => {
     if (showReportDeletedTabs) void loadDeletedReportCount();
   }, [showReportDeletedTabs, loadDeletedReportCount]);
+
+  const refreshIncidentStats = useCallback(async () => {
+    if (!isIncidentReportMode) {
+      setIncidentStats(EMPTY_INCIDENT_STATS);
+      return;
+    }
+    try {
+      const listed = await fetchCustomReportsList({
+        page: 1,
+        limit: 500,
+        tab: "active",
+        staffId: profileId && +profileType === userType.STAFF ? +profileId : undefined,
+        templateCategory: INCIDENT_REPORT_CATEGORY,
+      });
+      setIncidentStats(buildIncidentStats(listed.rows || []));
+    } catch {
+      setIncidentStats(EMPTY_INCIDENT_STATS);
+    }
+  }, [isIncidentReportMode, profileId, profileType]);
+
+  useEffect(() => {
+    if (!isIncidentReportMode || listLoading) return;
+    void refreshIncidentStats();
+  }, [isIncidentReportMode, listLoading, refreshIncidentStats, count]);
 
   useEffect(() => {
     const type = profile ? +profile.type : 0;
@@ -5519,6 +5586,16 @@ const NewReports: React.FC<{
 
   const fromMessages =
     new URLSearchParams(location.search).get("from") === "messages";
+  const useAssetsListChrome = isIncidentReportMode && !isMobilePortrait;
+  const canCreateReport = +profileType !== userType.CUSTOMER;
+  const incidentMetrics: [string, number, string][] = [
+    ["Total Incidents", incidentStats.total, ""],
+    ["Near Miss", incidentStats.nearMiss, "amber"],
+    ["Injury / Illness", incidentStats.injury, "red"],
+    ["Property Damage", incidentStats.propertyDamage, ""],
+    ["High / Critical", incidentStats.highCritical, "red"],
+    ["Needs Investigation", incidentStats.investigation, "blue"],
+  ];
 
   return (
     <Layout title={pageTitle}>
@@ -5558,14 +5635,72 @@ const NewReports: React.FC<{
             <span>Back to messages</span>
           </button>
         ) : null}
-        <div className="nr-list-page">
+        <div className={useAssetsListChrome ? "ast-page nr-list-page" : "nr-list-page"}>
+        {useAssetsListChrome ? (
+          <>
+            <header className="ast-heading">
+              <div>
+                <h1>Incident Report</h1>
+                <p>Record and review workplace incidents, injuries and near misses</p>
+              </div>
+              {canCreateReport && !isDeletedReportTab ? (
+                <button type="button" className="ast-primary" onClick={() => openCreate()}>
+                  <FileTextOutlined /> {newReportButtonLabel}
+                </button>
+              ) : null}
+            </header>
+            <section className="ast-metrics">
+              {incidentMetrics.map(([label, value, tone]) => (
+                <article key={label} className={`ast-metric ${tone}`.trim()}>
+                  <strong>{value}</strong>
+                  <span>{label}</span>
+                </article>
+              ))}
+            </section>
+            <nav className="ast-tabs" aria-label="Incident report sections">
+              <button type="button" className="active">
+                <FileTextOutlined /> Incident Report
+              </button>
+            </nav>
+          </>
+        ) : null}
         <div
-          className={`nr-list-chrome${mobileUiDark ? " nr-list-chrome--dark" : ""}${
-            isMobilePortrait ? " nr-list-chrome--mobile nr-app-chrome" : ""
-          }`}
+          className={
+            useAssetsListChrome
+              ? "ast-panel"
+              : `nr-list-chrome${mobileUiDark ? " nr-list-chrome--dark" : ""}${
+                  isMobilePortrait ? " nr-list-chrome--mobile nr-app-chrome" : ""
+                }`
+          }
         >
         <div className={isMobilePortrait ? "nr-app-top" : undefined}>
-        {showReportDeletedTabs ? (
+        {useAssetsListChrome ? (
+          <>
+            <div className="ast-toolbar">
+              <h2>{isDeletedReportTab ? "Deleted" : "Reports"}</h2>
+              <div className="ast-tools">
+                <button type="button" onClick={() => void onSearchList()} disabled={listLoading}>
+                  <SearchOutlined /> Search
+                </button>
+              </div>
+            </div>
+            {showReportDeletedTabs ? (
+              <Tabs
+                activeKey={reportListTab}
+                onChange={(k) => {
+                  setReportListTab(k as ReportListTab);
+                  setPage(1);
+                  setSelectedRowKeys([]);
+                }}
+                style={{ marginBottom: 8 }}
+                items={[
+                  { key: "active", label: "Reports" },
+                  { key: "deleted", label: `Deleted (${deletedReportCount})` },
+                ]}
+              />
+            ) : null}
+          </>
+        ) : showReportDeletedTabs ? (
           <div className={isMobilePortrait ? undefined : "nr-list-chrome-top"}>
             {!isMobilePortrait ? (
               <div>
@@ -5831,7 +5966,7 @@ const NewReports: React.FC<{
                 >
                   Search
                 </Button>
-                {+profileType !== userType.CUSTOMER ? (
+                {!useAssetsListChrome && +profileType !== userType.CUSTOMER ? (
                   <Button
                     className="nr-btn-new"
                     icon={<FileTextOutlined />}
@@ -6065,7 +6200,11 @@ const NewReports: React.FC<{
           </div>
         ) : null}
 
-        <div className={`nr-list-table-panel${showMobileCards ? " nr-list-table-panel--mobile" : ""}`}>
+        <div
+          className={`${
+            useAssetsListChrome ? "ast-scroll ast-register-table-panel " : ""
+          }nr-list-table-panel${showMobileCards ? " nr-list-table-panel--mobile" : ""}`}
+        >
         {showMobileCards ? (
           <Spin spinning={listLoading}>
             {!listLoading && displayRows.length === 0 ? (
@@ -6103,11 +6242,12 @@ const NewReports: React.FC<{
         ) : (
           <Table
             rowKey="id"
+            className={useAssetsListChrome ? "ast-register-table" : undefined}
             loading={listLoading}
             dataSource={displayRows}
             columns={columns as any}
             rowSelection={rowSelection}
-            bordered
+            bordered={!useAssetsListChrome}
             size="middle"
             showSorterTooltip={supportsTableSort}
             onChange={supportsTableSort ? onTableChange : undefined}
