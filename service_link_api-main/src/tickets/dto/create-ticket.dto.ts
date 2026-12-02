@@ -14,20 +14,22 @@ export class CreateTicketDto {
     @ApiProperty()
     companyName:string
 
-    @ApiProperty()
-    siteId: number
+    @ApiProperty({ required: false })
+    siteId?: number
 
+    @ApiProperty({ required: false })
+    isOtherSite?: boolean
 
     @ApiProperty()
     siteName: string
 
 
-    @ApiProperty()
-    serviceId: number
+    @ApiProperty({ required: false })
+    serviceId?: number
 
 
-    @ApiProperty()
-    serviceName: string
+    @ApiProperty({ required: false })
+    serviceName?: string
 
 
     @ApiProperty()

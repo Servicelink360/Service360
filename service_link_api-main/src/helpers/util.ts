@@ -638,7 +638,22 @@ function escapeAttr(unsafe: string): string {
 }
 
 function joinPublicUrl(base: string, relativePath: string): string {
-    const b = String(base || '').replace(/\/+$/, '');
+    let b = String(base || '').replace(/\/+$/, '');
+    // Never publish localhost PDF/file links — use APP_URL / internal upload host instead.
+    try {
+        if (b) {
+            const host = new URL(b).hostname.toLowerCase();
+            if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+                b = '';
+            }
+        }
+    } catch {
+        /* keep b */
+    }
+    if (!b) {
+        const app = String(config.APP_URL || '').replace(/\/+$/, '');
+        if (app) b = app;
+    }
     const p = String(relativePath || '').replace(/^\/+/g, '');
     if (!b) return p.startsWith('/') ? p : `/${p}`;
     return `${b}/${p}`;

@@ -715,7 +715,14 @@ export class ConsumablesService {
         qb.andWhere('c.isActive = true');
       }
       const rows = await qb.getMany();
-      return { ...errorCode.SUCCESS, data: { count: rows.length, rows } };
+      const deletedCount = await this.consumablesRepository
+        .createQueryBuilder('c')
+        .where('c.deletedAt IS NOT NULL')
+        .getCount();
+      return {
+        ...errorCode.SUCCESS,
+        data: { count: rows.length, rows, deletedCount },
+      };
     } catch (error) {
       this.logger.error(error);
       return errorCode.EXCEPTION;
@@ -1144,7 +1151,21 @@ export class ConsumablesService {
         qb.andWhere('s.isActive = true');
       }
       const rows = await qb.getMany();
-      return { ...errorCode.SUCCESS, data: { count: rows.length, rows } };
+      // Soft-deleted suppliers keep customer_companies rows; hide those from Order party "Client companies".
+      const deletedCompanyRows: Array<{ companyId: number | string | null }> =
+        await this.suppliersRepository
+          .createQueryBuilder('s')
+          .select('DISTINCT s.companyId', 'companyId')
+          .where('s.deletedAt IS NOT NULL')
+          .andWhere('s.companyId IS NOT NULL')
+          .getRawMany();
+      const excludedCompanyIds = deletedCompanyRows
+        .map((row) => Number(row.companyId))
+        .filter((id) => Number.isFinite(id) && id > 0);
+      return {
+        ...errorCode.SUCCESS,
+        data: { count: rows.length, rows, excludedCompanyIds },
+      };
     } catch (error) {
       this.logger.error(error);
       return errorCode.EXCEPTION;

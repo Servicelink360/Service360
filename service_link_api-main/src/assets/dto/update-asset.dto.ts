@@ -10,6 +10,21 @@ export class UpdateAssetDto {
   @ApiProperty({ required: false })
   category?: string | null;
 
+  @ApiProperty({
+    required: false,
+    description: 'internal | client | leased | hired | third_party',
+  })
+  ownershipType?: string;
+
+  @ApiProperty({ required: false })
+  clientVisible?: boolean;
+
+  @ApiProperty({ required: false })
+  ownerCompanyId?: number | null;
+
+  @ApiProperty({ required: false })
+  managingCompanyId?: number | null;
+
   @ApiProperty({ required: false })
   status?: string;
 

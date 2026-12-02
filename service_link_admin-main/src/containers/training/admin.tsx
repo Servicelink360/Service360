@@ -1,5 +1,3 @@
-import Layout from '@app/components/layout/Layout';
-import { UsersDiv } from '@app/components/common/container.style';
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -8,6 +6,7 @@ import {
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
+  SearchOutlined,
   SettingOutlined,
   UndoOutlined,
   UploadOutlined,
@@ -18,7 +17,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Switch,
@@ -30,29 +28,38 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import moment from 'moment';
-import React, { useCallback, useEffect, useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useHistory, useLocation } from 'react-router-dom';
 import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
 import { formatTrainingBody } from './formatTrainingBody';
+import { TrainingAdminShell } from './trainingAdminShell';
 import './training.css';
 import { resolveReportPdfHref } from '../reports/new-reports-display-utils';
 
 const TrainingAdminPage: React.FC = () => {
   const history = useHistory();
+  const location = useLocation();
   const [modules, setModules] = useState<any[]>([]);
   const [deletedModules, setDeletedModules] = useState<any[]>([]);
-  const [showDeleted, setShowDeleted] = useState(false);
+  const [modulesListTab, setModulesListTab] = useState<'active' | 'deleted'>('active');
   const [loading, setLoading] = useState(false);
   const [progressRows, setProgressRows] = useState<any[]>([]);
   const [progressSummary, setProgressSummary] = useState<any>({});
   const [siteOptions, setSiteOptions] = useState<{ label: string; value: number }[]>([]);
+  const [moduleQuery, setModuleQuery] = useState('');
 
   const [qModuleId, setQModuleId] = useState<number | null>(null);
   const [questions, setQuestions] = useState<any[]>([]);
   const [qSummary, setQSummary] = useState<any>({});
-  const [activeTab, setActiveTab] = useState('modules');
+  const sectionFromQuery =
+    new URLSearchParams(location.search).get('section') === 'progress' ? 'progress' : 'modules';
+  const [activeTab, setActiveTab] = useState<'modules' | 'progress'>(sectionFromQuery);
+
+  useEffect(() => {
+    setActiveTab(sectionFromQuery);
+  }, [sectionFromQuery]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editModule, setEditModule] = useState<any>(null);
@@ -322,35 +329,66 @@ const TrainingAdminPage: React.FC = () => {
     await reloadTopics(contentModule.id);
   };
 
-  const deleteModule = async (id: number) => {
-    const res = await callAPIAsync(
-      serviceType.COMMON,
-      `${endPoint.TRAINING}/admin/modules/${id}`,
-      'DELETE',
-      null,
-    );
-    if (res?.code !== 1) {
-      message.error(res?.message || 'Could not delete the module');
-      return;
-    }
-    message.success('Module moved to Deleted');
-    loadModules();
+  const deleteModule = (row: any) => {
+    const permanent = modulesListTab === 'deleted';
+    Modal.confirm({
+      title: permanent ? `Permanently delete ${row.title}?` : `Remove ${row.title}?`,
+      content: permanent
+        ? 'This cannot be undone.'
+        : 'You can restore it later from the Deleted tab.',
+      okText: permanent ? 'Delete permanently' : 'Move to Deleted',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        const res = await callAPIAsync(
+          serviceType.COMMON,
+          `${endPoint.TRAINING}/admin/modules/${row.id}`,
+          'DELETE',
+          null,
+        );
+        if (res?.code !== 1) {
+          message.error(res?.message || 'Could not delete the module');
+          return;
+        }
+        message.success(permanent ? 'Module permanently deleted' : 'Module moved to Deleted');
+        await loadModules();
+      },
+    });
   };
 
-  const restoreModule = async (id: number) => {
-    const res = await callAPIAsync(
-      serviceType.COMMON,
-      `${endPoint.TRAINING}/admin/modules/${id}/restore`,
-      'POST',
-      null,
-    );
-    if (res?.code !== 1) {
-      message.error(res?.message || 'Could not restore the module');
-      return;
-    }
-    message.success('Module restored');
-    loadModules();
+  const restoreModule = (row: any) => {
+    Modal.confirm({
+      title: `Restore ${row.title}?`,
+      content: 'This module will return to the Modules list.',
+      okText: 'Restore',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        const res = await callAPIAsync(
+          serviceType.COMMON,
+          `${endPoint.TRAINING}/admin/modules/${row.id}/restore`,
+          'POST',
+          null,
+        );
+        if (res?.code !== 1) {
+          message.error(res?.message || 'Could not restore the module');
+          return;
+        }
+        message.success('Module restored');
+        await loadModules();
+      },
+    });
   };
+
+  const filteredModules = useMemo(() => {
+    const source = modulesListTab === 'deleted' ? deletedModules : modules;
+    const q = moduleQuery.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter((row) =>
+      `${row.code || ''} ${row.title || ''} ${row.moduleKind || ''} ${row.siteName || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [deletedModules, moduleQuery, modules, modulesListTab]);
 
   const moduleCols: ColumnsType<any> = [
     { title: 'Code', dataIndex: 'code', width: 110 },
@@ -371,38 +409,42 @@ const TrainingAdminPage: React.FC = () => {
       width: 160,
       render: (v) => v || '—',
     },
-    {
-      title: 'Validity',
-      dataIndex: 'validityDays',
-      width: 100,
-      render: (v) => (v ? `${v}d` : 'Never'),
-    },
-    {
-      title: 'Length',
-      dataIndex: 'durationMins',
-      width: 90,
-      render: (v) => (v ? `${v} min` : '—'),
-    },
-    {
-      title: 'Questions',
-      width: 120,
-      render: (_, r) => {
-        const total = +r.questionTotal || 0;
-        const reviewed = +r.questionReviewed || 0;
-        const withAnswer = +r.questionWithAnswer || 0;
-        const thin = total > 0 && total < 8;
-        const gaps = withAnswer < total || reviewed < total;
-        return (
-          <Tag color={thin || gaps ? 'orange' : 'green'}>
-            {reviewed}/{total} reviewed
-          </Tag>
-        );
-      },
-    },
+    ...(modulesListTab === 'active'
+      ? ([
+          {
+            title: 'Validity',
+            dataIndex: 'validityDays',
+            width: 100,
+            render: (v: any) => (v ? `${v}d` : 'Never'),
+          },
+          {
+            title: 'Length',
+            dataIndex: 'durationMins',
+            width: 90,
+            render: (v: any) => (v ? `${v} min` : '—'),
+          },
+          {
+            title: 'Questions',
+            width: 120,
+            render: (_: any, r: any) => {
+              const total = +r.questionTotal || 0;
+              const reviewed = +r.questionReviewed || 0;
+              const withAnswer = +r.questionWithAnswer || 0;
+              const thin = total > 0 && total < 8;
+              const gaps = withAnswer < total || reviewed < total;
+              return (
+                <Tag color={thin || gaps ? 'orange' : 'green'}>
+                  {reviewed}/{total} reviewed
+                </Tag>
+              );
+            },
+          },
+        ] as ColumnsType<any>)
+      : []),
     {
       title: 'Action',
       key: 'actions',
-      width: 150,
+      width: modulesListTab === 'deleted' ? 100 : 150,
       align: 'right' as const,
       fixed: 'right' as const,
       render: (_, r) => (
@@ -411,56 +453,79 @@ const TrainingAdminPage: React.FC = () => {
           className="new-reports-row-actions"
           style={{ width: '100%', justifyContent: 'flex-end' }}
         >
-          <Button
-            type="link"
-            size="small"
-            icon={<EditOutlined />}
-            aria-label="Edit"
-            title="Edit"
-            onClick={() => void openContent(r)}
-          />
-          <Button
-            type="link"
-            size="small"
-            icon={<SettingOutlined />}
-            aria-label="Settings"
-            title="Settings"
-            onClick={() => {
-              setEditModule(r);
-              modForm.setFieldsValue({
-                title: r.title,
-                validityDays: r.validityDays,
-                passPercent: r.passPercent || 80,
-                moduleKind: r.moduleKind || 'TRAINING',
-                siteId: r.siteId || undefined,
-                siteName: r.siteName || undefined,
-              });
-            }}
-          />
-          <Button
-            type="link"
-            size="small"
-            icon={<CheckOutlined />}
-            aria-label="Answers"
-            title="Answers"
-            onClick={() => openQuestions(r.id)}
-          />
-          <Popconfirm
-            title="Move this module to Deleted? Staff will no longer see it."
-            okText="Move to Deleted"
-            okButtonProps={{ danger: true }}
-            cancelText="Cancel"
-            onConfirm={() => deleteModule(r.id)}
-          >
-            <Button
-              type="link"
-              danger
-              size="small"
-              icon={<DeleteOutlined />}
-              aria-label="Delete"
-              title="Delete"
-            />
-          </Popconfirm>
+          {modulesListTab === 'deleted' ? (
+            <>
+              <Button
+                type="link"
+                size="small"
+                className="ast-icon"
+                icon={<UndoOutlined />}
+                aria-label="Restore"
+                title="Restore"
+                onClick={() => restoreModule(r)}
+              />
+              <Button
+                type="link"
+                danger
+                size="small"
+                className="ast-icon"
+                icon={<DeleteOutlined />}
+                aria-label="Delete permanently"
+                title="Delete permanently"
+                onClick={() => deleteModule(r)}
+              />
+            </>
+          ) : (
+            <>
+              <Button
+                type="link"
+                size="small"
+                className="ast-icon"
+                icon={<EditOutlined />}
+                aria-label="Edit"
+                title="Edit"
+                onClick={() => void openContent(r)}
+              />
+              <Button
+                type="link"
+                size="small"
+                className="ast-icon"
+                icon={<SettingOutlined />}
+                aria-label="Settings"
+                title="Settings"
+                onClick={() => {
+                  setEditModule(r);
+                  modForm.setFieldsValue({
+                    title: r.title,
+                    validityDays: r.validityDays,
+                    passPercent: r.passPercent || 80,
+                    moduleKind: r.moduleKind || 'TRAINING',
+                    siteId: r.siteId || undefined,
+                    siteName: r.siteName || undefined,
+                  });
+                }}
+              />
+              <Button
+                type="link"
+                size="small"
+                className="ast-icon"
+                icon={<CheckOutlined />}
+                aria-label="Answers"
+                title="Answers"
+                onClick={() => openQuestions(r.id)}
+              />
+              <Button
+                type="link"
+                danger
+                size="small"
+                className="ast-icon"
+                icon={<DeleteOutlined />}
+                aria-label="Delete"
+                title="Delete"
+                onClick={() => deleteModule(r)}
+              />
+            </>
+          )}
         </Space>
       ),
     },
@@ -588,170 +653,144 @@ const TrainingAdminPage: React.FC = () => {
     },
   ];
 
-  return (
-    <Layout title="Training admin">
-      <UsersDiv>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, width: '100%' }}>
-          <div>
-            <strong>Training</strong>
-            <div style={{ color: '#6b7280', fontSize: 12, marginTop: 2 }}>
-              Modules are the courses. Staff is where you assign them.
-            </div>
-          </div>
-          <Space>
-            <Button icon={<ReloadOutlined />} onClick={refreshAll} loading={loading}>
-              Refresh
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                createForm.setFieldsValue({
-                  moduleKind: 'TRAINING',
-                  validityDays: 365,
-                  passPercent: 80,
-                });
-                setCreateOpen(true);
-              }}
-            >
-              New
-            </Button>
-          </Space>
-        </div>
+  const openNewModule = () => {
+    createForm.setFieldsValue({
+      moduleKind: 'TRAINING',
+      validityDays: 365,
+      passPercent: 80,
+    });
+    setCreateOpen(true);
+  };
 
-        <Tabs
-          style={{ width: '100%' }}
-          activeKey={activeTab}
-          onChange={(key) => {
-            if (key === 'staff') {
-              history.push('/training-admin/staff');
-              return;
-            }
-            if (key === 'certificates') {
-              history.push('/training-admin/certificates');
-              return;
-            }
-            setActiveTab(key);
-          }}
-          items={[
-            {
-              key: 'modules',
-              label: `Modules (${modules.length})`,
-              children: qModuleId ? (
-                <>
-                  <Space style={{ marginBottom: 12 }} wrap>
-                    <Button onClick={() => setQModuleId(null)}>Back to modules</Button>
-                    <strong>
-                      {modules.find((m) => +m.id === +qModuleId)?.title || 'Answers'}
-                    </strong>
-                    <Button onClick={markAllReviewed}>Mark all reviewed</Button>
-                    {qSummary?.total != null ? (
-                      <Tag>
-                        {qSummary.reviewed}/{qSummary.withAnswer} reviewed
-                      </Tag>
-                    ) : null}
-                  </Space>
+  const shellMetrics: [string, number, string][] = [
+    ['Total Modules', modules.length, ''],
+    ['Learners', progressSummary.learners || 0, ''],
+    ['Passed', progressSummary.passed || 0, ''],
+    ['In Progress', progressSummary.inProgress || 0, 'blue'],
+    ['Overdue', progressSummary.overdue || 0, 'amber'],
+    ['Expired', progressSummary.expired || 0, 'red'],
+  ];
+
+  return (
+    <TrainingAdminShell
+      active={activeTab}
+      primaryLabel="New Module"
+      onPrimary={openNewModule}
+      metrics={shellMetrics}
+    >
+        {activeTab === 'modules' ? (
+          <section className="ast-panel">
+            <div className="ast-toolbar">
+              <h2>{qModuleId ? 'Answers' : 'Modules'}</h2>
+              <div className="ast-tools">
+                {!qModuleId ? (
+                  <label className="ast-search">
+                    <SearchOutlined />
+                    <input
+                      value={moduleQuery}
+                      onChange={(event) => setModuleQuery(event.target.value)}
+                      placeholder="Search modules..."
+                    />
+                  </label>
+                ) : null}
+                <button type="button" onClick={() => void refreshAll()} disabled={loading}>
+                  <ReloadOutlined /> Refresh
+                </button>
+              </div>
+            </div>
+
+            {qModuleId ? (
+              <>
+                <Space style={{ marginBottom: 12 }} wrap>
+                  <Button onClick={() => setQModuleId(null)}>Back to modules</Button>
+                  <strong>
+                    {modules.find((m) => +m.id === +qModuleId)?.title || 'Answers'}
+                  </strong>
+                  <Button onClick={markAllReviewed}>Mark all reviewed</Button>
+                  {qSummary?.total != null ? (
+                    <Tag>
+                      {qSummary.reviewed}/{qSummary.withAnswer} reviewed
+                    </Tag>
+                  ) : null}
+                </Space>
+                <div className="ast-scroll ast-register-table-panel">
                   <Table
+                    className="ast-register-table"
                     rowKey="id"
                     columns={questionCols}
                     dataSource={questions}
                     pagination={{ pageSize: 15 }}
-                    size="small"
-                  />
-                </>
-              ) : (
-                <>
-                  <Space style={{ marginBottom: 12 }}>
-                    <Button type={showDeleted ? 'default' : 'primary'} onClick={() => setShowDeleted(false)}>
-                      Modules ({modules.length})
-                    </Button>
-                    <Button type={showDeleted ? 'primary' : 'default'} onClick={() => setShowDeleted(true)}>
-                      Deleted ({deletedModules.length})
-                    </Button>
-                  </Space>
-                  {showDeleted ? (
-                    <Table
-                      rowKey="id"
-                      loading={loading}
-                      dataSource={deletedModules}
-                      pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => `${total} records` }}
-                      size="middle"
-                      locale={{ emptyText: 'No deleted modules.' }}
-                      columns={[
-                        { title: 'Code', dataIndex: 'code', width: 110 },
-                        { title: 'Title', dataIndex: 'title' },
-                        {
-                          title: 'Action',
-                          key: 'actions',
-                          width: 80,
-                          align: 'right' as const,
-                          render: (_, r) => (
-                            <Space
-                              size={4}
-                              className="new-reports-row-actions"
-                              style={{ width: '100%', justifyContent: 'flex-end' }}
-                            >
-                              <Button
-                                type="link"
-                                size="small"
-                                icon={<UndoOutlined />}
-                                aria-label="Restore"
-                                title="Restore"
-                                onClick={() => restoreModule(r.id)}
-                              />
-                            </Space>
-                          ),
-                        },
-                      ]}
-                    />
-                  ) : (
-                    <Table
-                      rowKey="id"
-                      loading={loading}
-                      columns={moduleCols}
-                      dataSource={modules}
-                      pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => `${total} records` }}
-                      size="middle"
-                      scroll={{ x: 1100 }}
-                    />
-                  )}
-                </>
-              ),
-            },
-            {
-              key: 'staff',
-              label: 'Staff',
-              children: null,
-            },
-            {
-              key: 'progress',
-              label: `Progress (${progressSummary.learners || 0})`,
-              children: (
-                <>
-                  <Space style={{ marginBottom: 12 }} wrap>
-                    <Tag color="green">Passed {progressSummary.passed || 0}</Tag>
-                    <Tag color="orange">In progress {progressSummary.inProgress || 0}</Tag>
-                    <Tag color="red">Overdue {progressSummary.overdue || 0}</Tag>
-                    <Tag color="magenta">Expired {progressSummary.expired || 0}</Tag>
-                  </Space>
-                  <Table
-                    rowKey={(r) => `${r.moduleId}-${r.staffId}`}
-                    columns={progressCols}
-                    dataSource={progressRows}
-                    loading={loading}
-                    pagination={{ pageSize: 25 }}
                     size="middle"
                   />
-                </>
-              ),
-            },
-            {
-              key: 'certificates',
-              label: 'Certificates',
-              children: null,
-            },
-          ]}
-        />
+                </div>
+              </>
+            ) : (
+              <>
+                <Tabs
+                  activeKey={modulesListTab}
+                  onChange={(key) => setModulesListTab(key as 'active' | 'deleted')}
+                  items={[
+                    { key: 'active', label: 'Modules' },
+                    { key: 'deleted', label: `Deleted (${deletedModules.length})` },
+                  ]}
+                  style={{ marginBottom: 8 }}
+                />
+                <div className="ast-scroll ast-register-table-panel">
+                  <Table
+                    className="ast-register-table"
+                    rowKey="id"
+                    loading={loading}
+                    columns={moduleCols}
+                    dataSource={filteredModules}
+                    pagination={{
+                      pageSize: 20,
+                      showSizeChanger: true,
+                      showTotal: (total) => `${total} records`,
+                    }}
+                    size="middle"
+                    scroll={{ x: modulesListTab === 'active' ? 1100 : 700 }}
+                    locale={{
+                      emptyText:
+                        modulesListTab === 'deleted'
+                          ? 'No deleted modules.'
+                          : 'No modules match your search.',
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </section>
+        ) : null}
+
+        {activeTab === 'progress' ? (
+          <section className="ast-panel">
+            <div className="ast-toolbar">
+              <h2>Progress</h2>
+              <div className="ast-tools">
+                <button type="button" onClick={() => void refreshAll()} disabled={loading}>
+                  <ReloadOutlined /> Refresh
+                </button>
+              </div>
+            </div>
+            <Space style={{ marginBottom: 12 }} wrap>
+              <Tag color="green">Passed {progressSummary.passed || 0}</Tag>
+              <Tag color="orange">In progress {progressSummary.inProgress || 0}</Tag>
+              <Tag color="red">Overdue {progressSummary.overdue || 0}</Tag>
+              <Tag color="magenta">Expired {progressSummary.expired || 0}</Tag>
+            </Space>
+            <div className="ast-scroll ast-register-table-panel">
+              <Table
+                className="ast-register-table"
+                rowKey={(r) => `${r.moduleId}-${r.staffId}`}
+                columns={progressCols}
+                dataSource={progressRows}
+                loading={loading}
+                pagination={{ pageSize: 25 }}
+                size="middle"
+              />
+            </div>
+          </section>
+        ) : null}
 
         <Modal
           title="New module"
@@ -1116,8 +1155,7 @@ const TrainingAdminPage: React.FC = () => {
             </Form.Item>
           </Form>
         </Modal>
-      </UsersDiv>
-    </Layout>
+    </TrainingAdminShell>
   );
 };
 

@@ -29,4 +29,7 @@ export class ToolboxTalk {
   /** 1 = active, 0 = hidden */
   @Column({ type: 'smallint', default: 1 })
   status: number;
+
+  @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt?: Date | null;
 }

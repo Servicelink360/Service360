@@ -88,8 +88,20 @@ export class TicketsService {
     };
   }
 
+  private isOtherSiteTicket(body: CreateTicketDto | UpdateTicketDto): boolean {
+    return body.isOtherSite === true || body.siteId === -1 || body.siteId === 0;
+  }
+
   async create(userInfo: IUserInfo, body: CreateTicketDto) {
     try {
+      const otherSite = this.isOtherSiteTicket(body);
+      if (!otherSite && !body.siteId) {
+        return { ...errorCode.VALIDATION_ERROR, message: 'Site is required' };
+      }
+      if (otherSite && !body.siteName?.trim()) {
+        return { ...errorCode.VALIDATION_ERROR, message: 'Site name is required' };
+      }
+
       const ticket = new Ticket();
       ticket.message = body.message;
       if (+userInfo.type === userType.CUSTOMER) {
@@ -107,12 +119,12 @@ export class TicketsService {
           ticket.companyName = ticket.companyName?.trim() || display.companyName;
         }
       }
-      ticket.serviceId = body.serviceId;
-      ticket.serviceName = body.serviceName;
+      ticket.serviceId = body.serviceId != null && +body.serviceId > 0 ? +body.serviceId : null;
+      ticket.serviceName = body.serviceName?.trim() || '';
       ticket.attachFiles = body.attachFiles;
       ticket.priority = body.priority;
-      ticket.siteId = body.siteId;
-      ticket.siteName = body.siteName;
+      ticket.siteId = otherSite ? null : +body.siteId;
+      ticket.siteName = body.siteName?.trim() || '';
       ticket.subject = body.subject;
       ticket.status = ticketStatus.PENDING;
       ticket.createdBy = userInfo.userId;
@@ -246,13 +258,19 @@ export class TicketsService {
         data.customerName = body.customerName;
 
       if (body.serviceId !== undefined)
-        data.serviceId = body.serviceId;
+        data.serviceId = body.serviceId != null && +body.serviceId > 0 ? +body.serviceId : null;
       if (body.attachFiles !== undefined)
         data.attachFiles = body.attachFiles;
       if (body.priority !== undefined)
         data.priority = body.priority;
-      if (body.siteId !== undefined)
-        data.siteId = body.siteId;
+      if (body.siteId !== undefined || body.isOtherSite !== undefined) {
+        const otherSite = this.isOtherSiteTicket(body);
+        if (otherSite) {
+          data.siteId = null;
+        } else if (body.siteId !== undefined) {
+          data.siteId = +body.siteId;
+        }
+      }
       if (body.serviceName != undefined)
         data.serviceName = body.serviceName;
       if (body.siteName != undefined)

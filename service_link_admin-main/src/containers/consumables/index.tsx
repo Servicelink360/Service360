@@ -1,14 +1,18 @@
 import Layout from '@app/components/layout/Layout';
 import { dateTimeFormat } from '@app/config/data.config';
 import {
+  AppstoreOutlined,
   ArrowLeftOutlined,
   DeleteOutlined,
   DownOutlined,
   EditOutlined,
   EyeOutlined,
+  HistoryOutlined,
   MailOutlined,
   PlusOutlined,
   SendOutlined,
+  ShoppingCartOutlined,
+  TeamOutlined,
   UndoOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
@@ -17,6 +21,7 @@ import {
   Alert,
   AutoComplete,
   Button,
+  Checkbox,
   Divider,
   Empty,
   Form,
@@ -45,6 +50,18 @@ import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
 import EmailTemplateEditor from './EmailTemplateEditor';
 import './consumables.css';
 
+type ConsumablesMainTab = 'order' | 'history' | 'catalog' | 'supplies' | 'email';
+type ConsumablesTabIcon = React.ComponentType<{ style?: React.CSSProperties; className?: string }>;
+
+/** Main section tabs — same chrome pattern as PPE Management. */
+const CONSUMABLES_TABS: Array<{ key: ConsumablesMainTab; label: string; Icon: ConsumablesTabIcon }> = [
+  { key: 'order', label: 'Order consumables', Icon: ShoppingCartOutlined },
+  { key: 'catalog', label: 'Catalog', Icon: AppstoreOutlined },
+  { key: 'supplies', label: 'Suppliers', Icon: TeamOutlined },
+  { key: 'history', label: 'Order history', Icon: HistoryOutlined },
+  { key: 'email', label: 'Email template', Icon: MailOutlined },
+];
+
 type ConsumableRow = {
   id: number;
   name: string;
@@ -54,6 +71,240 @@ type ConsumableRow = {
   description?: string | null;
   isActive: boolean;
 };
+
+/** Starter category only — admins add more (e.g. Plumbing Products) via select-or-add. */
+const DEFAULT_CONSUMABLE_CATEGORIES = ['Cleaning Products'];
+const CONSUMABLE_CATEGORIES_KEY = 'consumable-categories-list';
+
+function mergeCategoryList(...lists: Array<Iterable<string> | string[] | undefined>) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const raw of list) {
+      const name = String(raw || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+  }
+  return out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
+
+function loadConsumableCategories(): string[] {
+  try {
+    const raw = localStorage.getItem(CONSUMABLE_CATEGORIES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return mergeCategoryList(DEFAULT_CONSUMABLE_CATEGORIES, parsed.map(String));
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return [...DEFAULT_CONSUMABLE_CATEGORIES];
+}
+
+function persistConsumableCategories(all: string[]) {
+  try {
+    localStorage.setItem(CONSUMABLE_CATEGORIES_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Form-compatible select-or-add category (same UX as Assets). */
+function ConsumableCategoryPicker({
+  value,
+  onChange,
+  options,
+  onAdd,
+  onRemove,
+  placeholder = 'Select or add category',
+  removing = false,
+  disabled = false,
+}: {
+  value?: string;
+  onChange?: (value: string | undefined) => void;
+  options: Array<{ value: string; label: string }>;
+  onAdd: (label: string) => void;
+  onRemove: (label: string) => void | Promise<void>;
+  placeholder?: string;
+  removing?: boolean;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const selected = String(value || '').trim();
+
+  const selectCategory = (label: string) => {
+    onChange?.(label);
+    setOpen(false);
+  };
+
+  const handleAdd = () => {
+    const label = String(newLabel || '').trim();
+    if (!label) {
+      message.warning('Enter a category name first');
+      return;
+    }
+    onAdd(label);
+    setNewLabel('');
+    selectCategory(label);
+  };
+
+  const panel = (
+    <div
+      className="consumables-category-panel"
+      style={{
+        background: '#fff',
+        borderRadius: 2,
+        boxShadow: '0 3px 6px -4px rgba(0,0,0,.12), 0 6px 16px 0 rgba(0,0,0,.08)',
+        width: 360,
+        maxWidth: '90vw',
+      }}
+    >
+      <div style={{ maxHeight: 280, overflowY: 'auto', padding: '4px 0' }}>
+        {options.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No categories yet" />
+        ) : (
+          options.map((opt) => (
+            <div
+              key={opt.value}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '8px 12px',
+                borderBottom: '1px solid #f0f0f0',
+                cursor: 'pointer',
+                background:
+                  selected.toLowerCase() === opt.value.toLowerCase() ? '#e6f4ff' : undefined,
+              }}
+              onClick={() => selectCategory(opt.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  selectCategory(opt.value);
+                }
+              }}
+              role="button"
+              tabIndex={0}
+            >
+              <span style={{ flex: 1, fontSize: 14, color: 'rgba(0, 0, 0, 0.88)' }}>
+                {opt.label}
+              </span>
+              <Button
+                type="text"
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                loading={removing}
+                aria-label={`Remove ${opt.label}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void onRemove(opt.value);
+                }}
+              />
+            </div>
+          ))
+        )}
+      </div>
+      <Divider style={{ margin: 0 }} />
+      <div style={{ padding: '8px 12px' }}>
+        <Space style={{ width: '100%' }}>
+          <Input
+            placeholder="New category name"
+            value={newLabel}
+            disabled={disabled || removing}
+            maxLength={64}
+            onChange={(event) => setNewLabel(event.target.value)}
+            onPressEnter={(event) => {
+              event.preventDefault();
+              handleAdd();
+            }}
+            onClick={(event) => event.stopPropagation()}
+          />
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            disabled={disabled || removing}
+            loading={removing}
+            onClick={(event) => {
+              event.stopPropagation();
+              handleAdd();
+            }}
+          >
+            Add
+          </Button>
+        </Space>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="consumables-category-field">
+      <Popover
+        content={panel}
+        trigger="click"
+        open={open && !disabled}
+        onOpenChange={(next) => {
+          if (!disabled) setOpen(next);
+          if (!next) setNewLabel('');
+        }}
+        placement="bottomLeft"
+        overlayStyle={{ padding: 0 }}
+        getPopupContainer={() => document.body}
+      >
+        <div
+          className="consumables-category-trigger ant-select ant-select-single ant-select-show-arrow"
+          style={{
+            width: '100%',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            opacity: disabled ? 0.6 : 1,
+          }}
+          role="button"
+          tabIndex={disabled ? -1 : 0}
+          onKeyDown={(event) => {
+            if (disabled) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setOpen((prev) => !prev);
+            }
+          }}
+        >
+          <div className="ant-select-selector">
+            <span
+              className={
+                selected ? 'ant-select-selection-item' : 'ant-select-selection-placeholder'
+              }
+              style={{
+                color: selected ? 'rgba(0, 0, 0, 0.88)' : 'rgba(0, 0, 0, 0.25)',
+                opacity: 1,
+              }}
+            >
+              {selected || placeholder}
+            </span>
+            <span className="ant-select-arrow" style={{ userSelect: 'none' }}>
+              <DownOutlined />
+            </span>
+          </div>
+        </div>
+      </Popover>
+      <style>{`
+        .consumables-category-trigger .ant-select-selector {
+          height: 32px;
+          align-items: center;
+          display: flex;
+        }
+      `}</style>
+    </div>
+  );
+}
 
 type SupplierRow = {
   id: number;
@@ -78,6 +329,7 @@ type CompanyOption = {
 type DeliveryItem = {
   consumableId?: number | null;
   name: string;
+  category?: string | null;
   stockCode?: string | null;
   unit: string;
   quantity: number;
@@ -131,6 +383,7 @@ type SiteOption = {
   id: number;
   name: string;
   customerIds: number[];
+  companyIds: number[];
 };
 
 type EmailSettings = {
@@ -218,29 +471,34 @@ export default function ConsumablesPage() {
   const isAdmin = +profile?.type === userType.ADMIN;
   const isCustomer = +profile?.type === userType.CUSTOMER;
 
-  const [tab, setTab] = useState('order');
+  const [tab, setTab] = useState<ConsumablesMainTab>('order');
   const [historyListTab, setHistoryListTab] = useState<'active' | 'deleted'>('active');
   const [loading, setLoading] = useState(false);
   const [catalog, setCatalog] = useState<ConsumableRow[]>([]);
+  /** Active (non-deleted) catalog for Order item picker — independent of Catalog tab/search. */
+  const [orderCatalog, setOrderCatalog] = useState<ConsumableRow[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
+  /** Companies linked only via soft-deleted suppliers — hide from Order party Client companies. */
+  const [excludedSupplierCompanyIds, setExcludedSupplierCompanyIds] = useState<number[]>([]);
   const [history, setHistory] = useState<DeliveryRow[]>([]);
   const [deletedCount, setDeletedCount] = useState(0);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [sites, setSites] = useState<SiteOption[]>([]);
+  const [partySiteNames, setPartySiteNames] = useState<string[]>([]);
+  const [sitesLoading, setSitesLoading] = useState(false);
   const [selectedPartyKey, setSelectedPartyKey] = useState<string | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [editing, setEditing] = useState<ConsumableRow | null>(null);
   const [catalogForm] = Form.useForm();
-  const [customCategories, setCustomCategories] = useState<string[]>([]);
-  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
-  const [supplierCategoryDropdownOpen, setSupplierCategoryDropdownOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categories, setCategories] = useState<string[]>(() => loadConsumableCategories());
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState('All categories');
+  const [orderCategoryFilter, setOrderCategoryFilter] = useState('All categories');
   const [categorySaving, setCategorySaving] = useState(false);
-  const watchedCategory = Form.useWatch('category', catalogForm);
+  const [categoryAddOpen, setCategoryAddOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<SupplierRow | null>(null);
   const [supplierForm] = Form.useForm();
-  const watchedSupplierCategory = Form.useWatch('category', supplierForm);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [contactOpen, setContactOpen] = useState(false);
   const [manageContactsOpen, setManageContactsOpen] = useState(false);
@@ -260,7 +518,7 @@ export default function ConsumablesPage() {
   const [contactForm] = Form.useForm();
   const [sendForm] = Form.useForm();
   const [lineItems, setLineItems] = useState<DeliveryItem[]>([]);
-  const [catalogPick, setCatalogPick] = useState<number | null>(null);
+  const [catalogPick, setCatalogPick] = useState<number[]>([]);
   const [catalogPickKey, setCatalogPickKey] = useState(0);
   const [sending, setSending] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -268,7 +526,14 @@ export default function ConsumablesPage() {
   const [catalogKeyword, setCatalogKeyword] = useState('');
   const [supplierKeyword, setSupplierKeyword] = useState('');
   const [historyKeyword, setHistoryKeyword] = useState('');
-  const [catalogShowDeleted, setCatalogShowDeleted] = useState(false);
+  const [historySelectedKeys, setHistorySelectedKeys] = useState<React.Key[]>([]);
+  const [historyBulkBusy, setHistoryBulkBusy] = useState(false);
+  const [catalogListTab, setCatalogListTab] = useState<'active' | 'deleted'>('active');
+  const [catalogDeletedCount, setCatalogDeletedCount] = useState(0);
+  const [catalogSelectedKeys, setCatalogSelectedKeys] = useState<React.Key[]>([]);
+  const [catalogBulkBusy, setCatalogBulkBusy] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const isCatalogDeletedTab = catalogListTab === 'deleted';
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   const [viewDelivery, setViewDelivery] = useState<DeliveryRow | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -279,16 +544,79 @@ export default function ConsumablesPage() {
   const [emailSaving, setEmailSaving] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
 
-  const loadCatalog = useCallback(async (opts?: { keyword?: string; includeDeleted?: boolean }) => {
+  const loadOrderCatalog = useCallback(async () => {
+    try {
+      const res = await callAPIAsync(serviceType.COMMON, endPoint.CONSUMABLES, 'GET', {});
+      if (res?.code === 1) {
+        const rows: ConsumableRow[] = Array.isArray(res.data?.rows) ? res.data.rows : [];
+        setOrderCatalog(rows.filter((row) => row.isActive !== false));
+        setCategories((prev) => {
+          const next = mergeCategoryList(
+            DEFAULT_CONSUMABLE_CATEGORIES,
+            prev,
+            rows.map((row) => String(row.category || '')),
+          );
+          if (
+            next.length === prev.length &&
+            next.every((name, index) => name === prev[index])
+          ) {
+            return prev;
+          }
+          persistConsumableCategories(next);
+          return next;
+        });
+      }
+    } catch {
+      /* keep previous order catalog */
+    }
+  }, []);
+
+  const loadCatalog = useCallback(async (opts?: {
+    keyword?: string;
+    listTab?: 'active' | 'deleted';
+  }) => {
     const keyword = opts?.keyword != null ? opts.keyword : catalogKeyword;
-    const includeDeleted = opts?.includeDeleted != null ? opts.includeDeleted : catalogShowDeleted;
-    const res = await callAPIAsync(serviceType.COMMON, endPoint.CONSUMABLES, 'GET', {
-      ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
-      ...(includeDeleted ? { includeDeleted: '1' } : {}),
-      ...(!includeDeleted ? { activeOnly: '0' } : {}),
-    });
-    if (res?.code === 1) setCatalog(res.data?.rows || []);
-  }, [catalogKeyword, catalogShowDeleted]);
+    const tabKey = opts?.listTab || catalogListTab;
+    setCatalogLoading(true);
+    try {
+      const res = await callAPIAsync(serviceType.COMMON, endPoint.CONSUMABLES, 'GET', {
+        ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
+        ...(tabKey === 'deleted' ? { includeDeleted: '1' } : {}),
+      });
+      if (res?.code === 1) {
+        const rows: ConsumableRow[] = Array.isArray(res.data?.rows) ? res.data.rows : [];
+        setCatalog(rows);
+        setCatalogDeletedCount(Number(res.data?.deletedCount || 0));
+        // Keep Order picker in sync when viewing active catalog (full list, not search slice).
+        if (tabKey === 'active' && !keyword.trim()) {
+          setOrderCatalog(rows.filter((row) => row.isActive !== false));
+        }
+        setCategories((prev) => {
+          const next = mergeCategoryList(
+            DEFAULT_CONSUMABLE_CATEGORIES,
+            prev,
+            rows.map((row) => String(row.category || '')),
+          );
+          if (
+            next.length === prev.length &&
+            next.every((name, index) => name === prev[index])
+          ) {
+            return prev;
+          }
+          persistConsumableCategories(next);
+          return next;
+        });
+      } else {
+        setCatalog([]);
+        message.error(res?.message || 'Could not load catalog');
+      }
+    } catch {
+      setCatalog([]);
+      message.error('Could not load catalog');
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, [catalogKeyword, catalogListTab]);
 
   const loadSuppliers = useCallback(async (opts?: { keyword?: string }) => {
     const keyword = opts?.keyword != null ? opts.keyword : supplierKeyword;
@@ -298,7 +626,31 @@ export default function ConsumablesPage() {
       'GET',
       keyword.trim() ? { keyword: keyword.trim() } : {},
     );
-    if (res?.code === 1) setSuppliers(res.data?.rows || []);
+    if (res?.code === 1) {
+      const rows: SupplierRow[] = res.data?.rows || [];
+      setSuppliers(rows);
+      const excluded = Array.isArray(res.data?.excludedCompanyIds)
+        ? (res.data.excludedCompanyIds as unknown[])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0)
+        : [];
+      setExcludedSupplierCompanyIds(excluded);
+      setCategories((prev) => {
+        const next = mergeCategoryList(
+          DEFAULT_CONSUMABLE_CATEGORIES,
+          prev,
+          rows.map((row) => String(row.category || '')),
+        );
+        if (
+          next.length === prev.length &&
+          next.every((name, index) => name === prev[index])
+        ) {
+          return prev;
+        }
+        persistConsumableCategories(next);
+        return next;
+      });
+    }
   }, [supplierKeyword]);
 
   const companyLabel = (c: CompanyOption) =>
@@ -330,22 +682,34 @@ export default function ConsumablesPage() {
   const loadHistory = useCallback(async (listTab?: 'active' | 'deleted', keywordOverride?: string) => {
     const tabKey = listTab || historyListTab;
     const keyword = keywordOverride != null ? keywordOverride : historyKeyword;
-    const res = await callAPIAsync(
-      serviceType.COMMON,
-      `${endPoint.CONSUMABLES}/deliveries/list`,
-      'GET',
-      {
-        limit: 100,
-        page: 1,
-        ...(tabKey === 'deleted' ? { deleted: '1' } : {}),
-        ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
-      },
-    );
-    if (res?.code === 1) {
-      setHistory(res.data?.rows || []);
-      setDeletedCount(Number(res.data?.deletedCount || 0));
+    setLoading(true);
+    try {
+      const res = await callAPIAsync(
+        serviceType.COMMON,
+        `${endPoint.CONSUMABLES}/deliveries/list`,
+        'GET',
+        {
+          limit: 100,
+          page: 1,
+          ...(tabKey === 'deleted' ? { deleted: '1' } : {}),
+          ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
+        },
+      );
+      if (res?.code === 1) {
+        setHistory(Array.isArray(res.data?.rows) ? res.data.rows : []);
+        setDeletedCount(Number(res.data?.deletedCount || 0));
+      } else {
+        setHistory([]);
+        message.error(res?.message || 'Could not load order history');
+      }
+      return res;
+    } catch {
+      setHistory([]);
+      message.error('Could not load order history');
+      return null;
+    } finally {
+      setLoading(false);
     }
-    return res;
   }, [historyListTab, historyKeyword]);
 
   const loadCustomers = useCallback(async () => {
@@ -385,19 +749,33 @@ export default function ConsumablesPage() {
   }, []);
 
   const loadSites = useCallback(async () => {
-    const res = await callAPIAsync(serviceType.COMMON, `${endPoint.JOB_SITES}/getSites`, 'GET', {});
-    const list = Array.isArray(res?.data) ? res.data : [];
-    setSites(
-      list
-        .map((s: any) => ({
-          id: +s.id,
-          name: sanitizeText(s.name || ''),
-          customerIds: Array.isArray(s.customerIds)
-            ? s.customerIds.map((id: unknown) => +id).filter((id: number) => id > 0)
-            : [],
-        }))
-        .filter((s: SiteOption) => s.id && s.name),
-    );
+    setSitesLoading(true);
+    try {
+      const res = await callAPIAsync(serviceType.COMMON, `${endPoint.JOB_SITES}/getSites`, 'GET');
+      const list = Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.data?.rows)
+          ? res.data.rows
+          : [];
+      setSites(
+        list
+          .map((s: any) => ({
+            id: +s.id,
+            name: sanitizeText(s.name || s.siteName || s.addressName || ''),
+            customerIds: Array.isArray(s.customerIds)
+              ? s.customerIds.map((id: unknown) => +id).filter((id: number) => id > 0)
+              : [],
+            companyIds: Array.isArray(s.companyIds)
+              ? s.companyIds.map((id: unknown) => +id).filter((id: number) => id > 0)
+              : [],
+          }))
+          .filter((s: SiteOption) => s.id && s.name),
+      );
+    } catch {
+      setSites([]);
+    } finally {
+      setSitesLoading(false);
+    }
   }, []);
 
   const stripEmailTokens = (html: string) =>
@@ -437,6 +815,7 @@ export default function ConsumablesPage() {
     setLoading(true);
     Promise.all([
       loadCatalog(),
+      loadOrderCatalog(),
       loadSuppliers(),
       loadCompanies(),
       loadHistory(),
@@ -448,6 +827,7 @@ export default function ConsumablesPage() {
     isAdmin,
     isCustomer,
     loadCatalog,
+    loadOrderCatalog,
     loadSuppliers,
     loadCompanies,
     loadHistory,
@@ -561,24 +941,102 @@ export default function ConsumablesPage() {
     return null;
   }, [selectedPartyKey, activeSuppliers]);
 
+  const partyCompanyName = useMemo(() => {
+    if (partyCompanyId) {
+      const match = companies.find((c) => +c.id === +partyCompanyId);
+      if (match) return companyLabel(match);
+    }
+    const key = selectedPartyKey || '';
+    if (key.startsWith('supplier:')) {
+      const id = +key.slice('supplier:'.length);
+      const supplier = activeSuppliers.find((s) => s.id === id);
+      return String(supplier?.name || '').trim();
+    }
+    return '';
+  }, [partyCompanyId, companies, selectedPartyKey, activeSuppliers]);
+
+  const normalizeSiteName = (raw: unknown) => {
+    const name = sanitizeText(raw);
+    if (!name || name === '-' || name.toLowerCase() === 'n/a') return '';
+    return name;
+  };
+
+  const loadPartySites = useCallback(
+    async (opts?: { companyId?: number | null; companyName?: string }) => {
+      const companyId = Number(opts?.companyId) || 0;
+      const companyName = String(opts?.companyName || '').trim();
+      if (!companyId && !companyName) {
+        setPartySiteNames([]);
+        return;
+      }
+      try {
+        const res = await callAPIAsync(
+          serviceType.COMMON,
+          `${endPoint.ASSETS}/site-options`,
+          'GET',
+          {
+            ...(companyId > 0 ? { companyId } : {}),
+            ...(companyName ? { companyName, customer: companyName } : {}),
+          },
+        );
+        const rows: unknown[] = Array.isArray(res?.data) ? res.data : [];
+        setPartySiteNames(rows.map((row) => normalizeSiteName(row)).filter(Boolean));
+      } catch {
+        setPartySiteNames([]);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void loadPartySites({
+      companyId: partyCompanyId,
+      companyName: partyCompanyName,
+    });
+  }, [isAdmin, partyCompanyId, partyCompanyName, loadPartySites]);
+
   const siteOptions = useMemo(() => {
-    const currentSite = String(watchedSiteName || '').trim();
+    const currentSite = normalizeSiteName(watchedSiteName);
     const partyCustomerIds = new Set(
       customers
         .filter((c) => partyCompanyId && c.companyId === partyCompanyId)
         .map((c) => c.id),
     );
-    let filtered = sites;
-    if (partyCompanyId && partyCustomerIds.size) {
-      filtered = sites.filter((s) => s.customerIds.some((id) => partyCustomerIds.has(id)));
-      if (!filtered.length) filtered = sites;
+
+    // Company match first when available; otherwise full job-site list.
+    // Never replace the list with a sparse party-only result (that broke Edit order).
+    let companyMatched: SiteOption[] = [];
+    if (partyCompanyId) {
+      companyMatched = sites.filter(
+        (s) =>
+          s.companyIds.includes(partyCompanyId) ||
+          s.customerIds.some((id) => partyCustomerIds.has(id)),
+      );
     }
-    const options = filtered.map((s) => ({ value: s.name, label: s.name }));
-    if (currentSite && !options.some((o) => o.value === currentSite)) {
-      options.unshift({ value: currentSite, label: currentSite });
+    const baseRows = companyMatched.length ? companyMatched : sites;
+
+    const seen = new Set<string>();
+    const options: Array<{ value: string; label: string }> = [];
+    const pushName = (raw: string, front = false) => {
+      const label = normalizeSiteName(raw);
+      if (!label) return;
+      const key = label.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (front) options.unshift({ value: label, label });
+      else options.push({ value: label, label });
+    };
+
+    for (const name of partySiteNames) pushName(name);
+    for (const row of baseRows) pushName(row.name);
+    // If company filter was too narrow, still append remaining job sites.
+    if (companyMatched.length) {
+      for (const row of sites) pushName(row.name);
     }
+    if (currentSite) pushName(currentSite, true);
     return options;
-  }, [sites, watchedSiteName, customers, partyCompanyId]);
+  }, [sites, partySiteNames, watchedSiteName, customers, partyCompanyId]);
 
   const supplierCompanyIds = useMemo(() => {
     const ids = new Set<number>();
@@ -589,12 +1047,16 @@ export default function ConsumablesPage() {
   }, [activeSuppliers]);
 
   const partyOptions = useMemo(() => {
+    const excludedCompanies = new Set<number>([
+      ...supplierCompanyIds,
+      ...excludedSupplierCompanyIds,
+    ]);
     const supplierOpts = activeSuppliers.map((row) => ({
       value: `supplier:${row.id}`,
       label: row.name,
     }));
     const clientOpts = companies
-      .filter((c) => !supplierCompanyIds.has(+c.id))
+      .filter((c) => !excludedCompanies.has(+c.id))
       .map((c) => ({
         value: `company:${c.id}`,
         label: companyLabel(c),
@@ -603,7 +1065,7 @@ export default function ConsumablesPage() {
     if (supplierOpts.length) groups.push({ label: 'Suppliers', options: supplierOpts });
     if (clientOpts.length) groups.push({ label: 'Client companies', options: clientOpts });
     return groups;
-  }, [activeSuppliers, companies, supplierCompanyIds]);
+  }, [activeSuppliers, companies, supplierCompanyIds, excludedSupplierCompanyIds]);
 
   const loadPartyContacts = useCallback(async (partyKey?: string | null) => {
     const key = partyKey != null ? partyKey : selectedPartyKey;
@@ -719,7 +1181,7 @@ export default function ConsumablesPage() {
           }
         : {
             name: '',
-            category: '',
+            category: DEFAULT_CONSUMABLE_CATEGORIES[0],
             stockCode: '',
             unit: 'each',
             description: '',
@@ -765,8 +1227,6 @@ export default function ConsumablesPage() {
             isActive: true,
           },
     );
-    setSupplierCategoryDropdownOpen(false);
-    setNewCategoryName('');
     setSupplierOpen(true);
   };
 
@@ -896,20 +1356,26 @@ export default function ConsumablesPage() {
     }
     message.success(editing ? 'Consumable updated' : 'Consumable created');
     setCatalogOpen(false);
-    loadCatalog();
+    void loadCatalog();
+    void loadOrderCatalog();
   };
 
-  const removeCatalog = async (id: number) => {
+  const removeCatalog = async (id: number, opts?: { silent?: boolean }) => {
     const res = await callAPIAsync(serviceType.COMMON, `${endPoint.CONSUMABLES}/${id}`, 'DELETE');
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not delete');
-      return;
+      if (!opts?.silent) message.error(res?.message || 'Could not delete');
+      return false;
     }
-    message.success(res?.message || 'Consumable removed');
-    loadCatalog();
+    if (!opts?.silent) {
+      message.success(res?.message || 'Moved to Deleted');
+      clearCatalogSelection();
+      await loadCatalog({ listTab: 'active' });
+      void loadOrderCatalog();
+    }
+    return true;
   };
 
-  const permanentDeleteCatalog = async (id: number) => {
+  const permanentDeleteCatalog = async (id: number, opts?: { silent?: boolean }) => {
     const res = await callAPIAsync(
       serviceType.COMMON,
       `${endPoint.CONSUMABLES}/${id}`,
@@ -917,11 +1383,15 @@ export default function ConsumablesPage() {
       { permanent: '1' },
     );
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not permanently delete');
-      return;
+      if (!opts?.silent) message.error(res?.message || 'Could not permanently delete');
+      return false;
     }
-    message.success(res?.message || 'Consumable permanently deleted');
-    await loadCatalog({ includeDeleted: true });
+    if (!opts?.silent) {
+      message.success(res?.message || 'Consumable permanently deleted');
+      clearCatalogSelection();
+      await loadCatalog({ listTab: 'deleted' });
+    }
+    return true;
   };
 
   const saveSupplier = async () => {
@@ -972,6 +1442,7 @@ export default function ConsumablesPage() {
   };
 
   const removeSupplier = async (id: number) => {
+    const removed = suppliers.find((row) => Number(row.id) === Number(id));
     const res = await callAPIAsync(
       serviceType.COMMON,
       `${endPoint.CONSUMABLES}/suppliers/${id}`,
@@ -982,32 +1453,64 @@ export default function ConsumablesPage() {
       return;
     }
     message.success('Supplier removed');
+    const companyId = Number(removed?.companyId);
+    if (Number.isFinite(companyId) && companyId > 0) {
+      setExcludedSupplierCompanyIds((prev) =>
+        prev.includes(companyId) ? prev : [...prev, companyId],
+      );
+      if (selectedPartyKey === `company:${companyId}` || selectedPartyKey === `supplier:${id}`) {
+        setSelectedPartyKey(null);
+        sendForm.setFieldsValue({ partyKey: undefined });
+      }
+    }
     loadSuppliers();
   };
 
-  const addLineFromCatalog = (consumableId: number) => {
-    const item = catalog.find((row) => row.id === consumableId);
-    if (!item) return;
+  const lineConsumableIds = useMemo(
+    () =>
+      lineItems
+        .map((row) => Number(row.consumableId))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    [lineItems],
+  );
+
+  const addLinesFromCatalog = (consumableIds: number[]) => {
+    const ids = consumableIds
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    if (!ids.length) return;
     setLineItems((current) => {
-      const existing = current.find((row) => row.consumableId === item.id);
-      if (existing) {
-        return current.map((row) =>
-          row.consumableId === item.id ? { ...row, quantity: row.quantity + 1 } : row,
-        );
+      let next = [...current];
+      for (const id of ids) {
+        if (next.some((row) => Number(row.consumableId) === id)) continue;
+        const item =
+          orderCatalog.find((row) => Number(row.id) === id) ||
+          catalog.find((row) => Number(row.id) === id);
+        if (!item) continue;
+        next = [
+          ...next,
+          {
+            consumableId: id,
+            name: item.name,
+            category: item.category || null,
+            stockCode: item.stockCode || null,
+            unit: item.unit,
+            quantity: 1,
+          },
+        ];
       }
-      return [
-        ...current,
-        {
-          consumableId: item.id,
-          name: item.name,
-          stockCode: item.stockCode || null,
-          unit: item.unit,
-          quantity: 1,
-        },
-      ];
+      return next;
     });
-    setCatalogPick(null);
-    setCatalogPickKey((key) => key + 1);
+  };
+
+  const removeLinesFromCatalog = (consumableIds: number[]) => {
+    const remove = new Set(
+      consumableIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0),
+    );
+    if (!remove.size) return;
+    setLineItems((current) =>
+      current.filter((row) => !remove.has(Number(row.consumableId))),
+    );
   };
 
   const clearOrderForm = () => {
@@ -1018,6 +1521,9 @@ export default function ConsumablesPage() {
     setSelectedPartyKey(null);
     setConfirmOpen(false);
     setConfirmPreview(null);
+    setOrderCategoryFilter('All categories');
+    setCatalogPick([]);
+    setCatalogPickKey((k) => k + 1);
   };
 
   const parsePartyKey = (key: string | null | undefined) => {
@@ -1302,6 +1808,10 @@ export default function ConsumablesPage() {
     setEditingOrderId(row.id);
     setViewDelivery(null);
     setLineItems(deliveryItems(row));
+    setOrderCategoryFilter('All categories');
+    setCatalogPick([]);
+    setCatalogPickKey((k) => k + 1);
+    void loadOrderCatalog();
     let partyKey: string | undefined;
     if (row.supplierId) partyKey = `supplier:${row.supplierId}`;
     else if (row.companyId) partyKey = `company:${row.companyId}`;
@@ -1339,15 +1849,27 @@ export default function ConsumablesPage() {
       .split(/[;,]+/)
       .map((e) => e.trim())
       .filter(Boolean);
+    const siteName = normalizeSiteName(row.siteName) || undefined;
     sendForm.setFieldsValue({
       partyKey,
-      siteName: row.siteName || undefined,
+      siteName,
       emailTo: emails,
       emailCc: ccEmails,
       subject: row.subject || '',
       notes: row.notes || '',
     });
     setTab('order');
+    // Ensure job sites are loaded when opening Edit (not just on first page mount).
+    void loadSites();
+    void loadPartySites({
+      companyId: partyKey?.startsWith('company:')
+        ? +partyKey.slice('company:'.length) || null
+        : partyKey?.startsWith('supplier:')
+          ? activeSuppliers.find((s) => s.id === +partyKey.slice('supplier:'.length))?.companyId ||
+            null
+          : null,
+      companyName: partyKey ? partyLabelFromKey(partyKey) : '',
+    });
     if (opts?.failedRetry || row.emailStatus === 'failed') {
       message.warning('Fix the email if needed, then send again');
     } else {
@@ -1366,24 +1888,28 @@ export default function ConsumablesPage() {
     if (res?.code === 1 && res.data) setViewDelivery(res.data);
   };
 
-  const softDeleteDelivery = async (id: number) => {
+  const softDeleteDelivery = async (id: number, opts?: { silent?: boolean }) => {
     const res = await callAPIAsync(
       serviceType.COMMON,
       `${endPoint.CONSUMABLES}/deliveries/${id}`,
       'DELETE',
     );
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not delete order');
-      return;
+      if (!opts?.silent) message.error(res?.message || 'Could not delete order');
+      return false;
     }
-    message.success(res?.message || 'Order moved to Deleted');
-    if (viewDelivery?.id === id) setViewDelivery(null);
-    setHistory((rows) => rows.filter((row) => row.id !== id));
-    setDeletedCount((n) => n + 1);
-    await loadHistory('active');
+    if (!opts?.silent) {
+      message.success(res?.message || 'Order moved to Deleted');
+      if (viewDelivery?.id === id) setViewDelivery(null);
+      clearHistorySelection();
+      await loadHistory('active');
+    } else if (viewDelivery?.id === id) {
+      setViewDelivery(null);
+    }
+    return true;
   };
 
-  const permanentDeleteDelivery = async (id: number) => {
+  const permanentDeleteDelivery = async (id: number, opts?: { silent?: boolean }) => {
     const res = await callAPIAsync(
       serviceType.COMMON,
       `${endPoint.CONSUMABLES}/deliveries/${id}`,
@@ -1391,17 +1917,21 @@ export default function ConsumablesPage() {
       { permanent: '1' },
     );
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not permanently delete order');
-      return;
+      if (!opts?.silent) message.error(res?.message || 'Could not permanently delete order');
+      return false;
     }
-    message.success(res?.message || 'Order permanently deleted');
-    if (viewDelivery?.id === id) setViewDelivery(null);
-    setHistory((rows) => rows.filter((row) => row.id !== id));
-    setDeletedCount((n) => Math.max(0, n - 1));
-    await loadHistory('deleted');
+    if (!opts?.silent) {
+      message.success(res?.message || 'Order permanently deleted');
+      if (viewDelivery?.id === id) setViewDelivery(null);
+      clearHistorySelection();
+      await loadHistory('deleted');
+    } else if (viewDelivery?.id === id) {
+      setViewDelivery(null);
+    }
+    return true;
   };
 
-  const restoreDelivery = async (id: number) => {
+  const restoreDelivery = async (id: number, opts?: { silent?: boolean }) => {
     const res = await callAPIAsync(
       serviceType.COMMON,
       `${endPoint.CONSUMABLES}/deliveries/${id}/restore`,
@@ -1409,15 +1939,231 @@ export default function ConsumablesPage() {
       {},
     );
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not restore order');
-      return;
+      if (!opts?.silent) message.error(res?.message || 'Could not restore order');
+      return false;
     }
-    message.success(res?.message || 'Order restored');
-    if (viewDelivery?.id === id) setViewDelivery(null);
-    setHistoryListTab('active');
-    setDeletedCount((n) => Math.max(0, n - 1));
-    await loadHistory('active');
+    if (!opts?.silent) {
+      message.success(res?.message || 'Order restored to Orders');
+      if (viewDelivery?.id === id) setViewDelivery(null);
+      clearHistorySelection();
+      // Stay on Deleted tab (same as New Reports) and refresh list + count.
+      await loadHistory('deleted');
+    } else if (viewDelivery?.id === id) {
+      setViewDelivery(null);
+    }
+    return true;
   };
+
+  const selectedHistoryIds = useMemo(
+    () =>
+      historySelectedKeys
+        .map((key) => Number(key))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    [historySelectedKeys],
+  );
+
+  const clearHistorySelection = () => setHistorySelectedKeys([]);
+
+  const bulkSoftDeleteHistory = async () => {
+    if (!selectedHistoryIds.length) return;
+    setHistoryBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of selectedHistoryIds) {
+        if (await softDeleteDelivery(id, { silent: true })) okCount += 1;
+      }
+      clearHistorySelection();
+      await loadHistory('active');
+      message.success(
+        okCount === 1 ? 'Order moved to Deleted' : `${okCount} orders moved to Deleted`,
+      );
+    } finally {
+      setHistoryBulkBusy(false);
+    }
+  };
+
+  const bulkRestoreHistory = async () => {
+    if (!selectedHistoryIds.length) return;
+    setHistoryBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of selectedHistoryIds) {
+        if (await restoreDelivery(id, { silent: true })) okCount += 1;
+      }
+      clearHistorySelection();
+      await loadHistory('deleted');
+      message.success(
+        okCount === 1 ? 'Order restored to Orders' : `${okCount} orders restored to Orders`,
+      );
+    } finally {
+      setHistoryBulkBusy(false);
+    }
+  };
+
+  const bulkPermanentDeleteHistory = async () => {
+    if (!selectedHistoryIds.length) return;
+    setHistoryBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of selectedHistoryIds) {
+        if (await permanentDeleteDelivery(id, { silent: true })) okCount += 1;
+      }
+      clearHistorySelection();
+      await loadHistory('deleted');
+      message.success(
+        okCount === 1
+          ? 'Order permanently deleted'
+          : `${okCount} orders permanently deleted`,
+      );
+    } finally {
+      setHistoryBulkBusy(false);
+    }
+  };
+
+  const deleteAllHistoryOnPage = () => {
+    if (!history.length || historyListTab !== 'deleted') return;
+    const ids = history.map((row) => row.id).filter((id) => Number.isFinite(id) && id > 0);
+    if (!ids.length) return;
+    Modal.confirm({
+      title: `Permanently delete all ${ids.length} order${ids.length === 1 ? '' : 's'} on this page?`,
+      content: 'This cannot be undone.',
+      okText: 'Delete all on page',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        setHistoryBulkBusy(true);
+        try {
+          let okCount = 0;
+          for (const id of ids) {
+            if (await permanentDeleteDelivery(id, { silent: true })) okCount += 1;
+          }
+          clearHistorySelection();
+          await loadHistory('deleted');
+          message.success(
+            okCount === 1
+              ? 'Order permanently deleted'
+              : `${okCount} orders permanently deleted`,
+          );
+        } finally {
+          setHistoryBulkBusy(false);
+        }
+      },
+    });
+  };
+
+  const historyRowSelection = {
+    selectedRowKeys: historySelectedKeys,
+    onChange: (keys: React.Key[]) => setHistorySelectedKeys(keys),
+    preserveSelectedRowKeys: false,
+    selections: [Table.SELECTION_ALL, Table.SELECTION_INVERT, Table.SELECTION_NONE],
+    getCheckboxProps: (record: DeliveryRow) => ({
+      disabled: !record?.id,
+    }),
+  };
+
+  const historyBulkBar = (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        marginBottom: 10,
+      }}
+    >
+      <span style={{ color: '#65756d', fontSize: 13 }}>
+        {selectedHistoryIds.length
+          ? `${selectedHistoryIds.length} selected`
+          : '0 selected · choose rows for bulk actions'}
+      </span>
+      <Space wrap>
+        {historyListTab === 'deleted' ? (
+          <>
+            <Popconfirm
+              title={`Restore ${selectedHistoryIds.length} selected order${selectedHistoryIds.length === 1 ? '' : 's'} to Orders?`}
+              okText="Restore"
+              cancelText="Cancel"
+              disabled={!selectedHistoryIds.length || historyBulkBusy}
+              onConfirm={() => void bulkRestoreHistory()}
+            >
+              <Button
+                icon={<UndoOutlined />}
+                disabled={!selectedHistoryIds.length || historyBulkBusy}
+                loading={historyBulkBusy}
+              >
+                Restore selected
+                {selectedHistoryIds.length ? ` (${selectedHistoryIds.length})` : ''}
+              </Button>
+            </Popconfirm>
+            <Popconfirm
+              title={
+                <span>
+                  Permanently delete {selectedHistoryIds.length} selected order
+                  {selectedHistoryIds.length === 1 ? '' : 's'}?
+                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                    This cannot be undone.
+                  </div>
+                </span>
+              }
+              okText="Delete permanently"
+              okButtonProps={{ danger: true }}
+              cancelText="Cancel"
+              disabled={!selectedHistoryIds.length || historyBulkBusy}
+              onConfirm={() => void bulkPermanentDeleteHistory()}
+            >
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                disabled={!selectedHistoryIds.length || historyBulkBusy}
+                loading={historyBulkBusy}
+              >
+                Delete permanently
+                {selectedHistoryIds.length ? ` (${selectedHistoryIds.length})` : ''}
+              </Button>
+            </Popconfirm>
+            {history.length ? (
+              <Button
+                danger
+                disabled={historyBulkBusy}
+                loading={historyBulkBusy}
+                onClick={deleteAllHistoryOnPage}
+              >
+                Delete all on page
+              </Button>
+            ) : null}
+          </>
+        ) : (
+          <Popconfirm
+            title={
+              <span>
+                Move {selectedHistoryIds.length} selected order
+                {selectedHistoryIds.length === 1 ? '' : 's'} to Deleted?
+                <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                  You can permanently delete them later from the Deleted tab.
+                </div>
+              </span>
+            }
+            okText="Move to Deleted"
+            okButtonProps={{ danger: true }}
+            cancelText="Cancel"
+            disabled={!selectedHistoryIds.length || historyBulkBusy}
+            onConfirm={() => void bulkSoftDeleteHistory()}
+          >
+            <Button
+              danger
+              icon={<DeleteOutlined />}
+              disabled={!selectedHistoryIds.length || historyBulkBusy}
+              loading={historyBulkBusy}
+            >
+              Move to Deleted
+              {selectedHistoryIds.length ? ` (${selectedHistoryIds.length})` : ''}
+            </Button>
+          </Popconfirm>
+        )}
+      </Space>
+    </div>
+  );
 
   const normalizeEmailList = (value: unknown) => {
     const raw = Array.isArray(value)
@@ -1453,7 +2199,7 @@ export default function ConsumablesPage() {
     const { emails, ccEmails } = splitToAndCc(values.emailTo, values.emailCc);
     setConfirmPreview({
       supplierLabel: partyLabelFromKey(values.partyKey),
-      siteName: String(values.siteName || '').trim() || '-',
+      siteName: normalizeSiteName(values.siteName) || '—',
       emailTo: emails.join(', '),
       emailCc: ccEmails.join(', '),
       subject: String(values.subject || '').trim() || 'Consumables order',
@@ -1480,7 +2226,7 @@ export default function ConsumablesPage() {
       companyName: label,
       customerName: contact?.label || label,
       contactName: contact?.label || undefined,
-      siteName: values.siteName || '',
+      siteName: normalizeSiteName(values.siteName),
       subject: values.subject || '',
       notes: values.notes || '',
       emailTo: emails.join(', '),
@@ -1588,7 +2334,7 @@ export default function ConsumablesPage() {
     loadHistory();
   };
 
-  const restoreCatalogItem = async (id: number) => {
+  const restoreCatalogItem = async (id: number, opts?: { silent?: boolean }) => {
     const res = await callAPIAsync(
       serviceType.COMMON,
       `${endPoint.CONSUMABLES}/${id}/restore`,
@@ -1596,13 +2342,233 @@ export default function ConsumablesPage() {
       {},
     );
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not restore');
-      return;
+      if (!opts?.silent) message.error(res?.message || 'Could not restore');
+      return false;
     }
-    message.success('Consumable restored');
-    setCatalogShowDeleted(false);
-    await loadCatalog({ includeDeleted: false });
+    if (!opts?.silent) {
+      message.success('Consumable restored to Catalog');
+      clearCatalogSelection();
+      // Stay on Deleted (New Reports style) and refresh list + count.
+      await loadCatalog({ listTab: 'deleted' });
+      void loadOrderCatalog();
+    }
+    return true;
   };
+
+  const selectedCatalogIds = useMemo(
+    () =>
+      catalogSelectedKeys
+        .map((key) => Number(key))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    [catalogSelectedKeys],
+  );
+
+  const clearCatalogSelection = () => setCatalogSelectedKeys([]);
+
+  const bulkRemoveCatalog = async () => {
+    if (!selectedCatalogIds.length) return;
+    setCatalogBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of selectedCatalogIds) {
+        if (await removeCatalog(id, { silent: true })) okCount += 1;
+      }
+      clearCatalogSelection();
+      await loadCatalog({ listTab: 'active' });
+      void loadOrderCatalog();
+      message.success(
+        okCount === 1 ? 'Moved to Deleted' : `${okCount} consumables moved to Deleted`,
+      );
+    } finally {
+      setCatalogBulkBusy(false);
+    }
+  };
+
+  const bulkRestoreCatalog = async () => {
+    if (!selectedCatalogIds.length) return;
+    setCatalogBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of selectedCatalogIds) {
+        if (await restoreCatalogItem(id, { silent: true })) okCount += 1;
+      }
+      clearCatalogSelection();
+      await loadCatalog({ listTab: 'deleted' });
+      void loadOrderCatalog();
+      message.success(
+        okCount === 1
+          ? 'Consumable restored to Catalog'
+          : `${okCount} consumables restored to Catalog`,
+      );
+    } finally {
+      setCatalogBulkBusy(false);
+    }
+  };
+
+  const bulkPermanentDeleteCatalog = async () => {
+    if (!selectedCatalogIds.length) return;
+    setCatalogBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of selectedCatalogIds) {
+        if (await permanentDeleteCatalog(id, { silent: true })) okCount += 1;
+      }
+      clearCatalogSelection();
+      await loadCatalog({ listTab: 'deleted' });
+      message.success(
+        okCount === 1
+          ? 'Consumable permanently deleted'
+          : `${okCount} consumables permanently deleted`,
+      );
+    } finally {
+      setCatalogBulkBusy(false);
+    }
+  };
+
+  const deleteAllCatalogOnPage = () => {
+    if (!catalog.length || !isCatalogDeletedTab) return;
+    const ids = catalog.map((row) => row.id).filter((id) => Number.isFinite(id) && id > 0);
+    if (!ids.length) return;
+    Modal.confirm({
+      title: `Permanently delete all ${ids.length} consumable${ids.length === 1 ? '' : 's'} on this page?`,
+      content: 'This cannot be undone.',
+      okText: 'Delete all on page',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        setCatalogBulkBusy(true);
+        try {
+          let okCount = 0;
+          for (const id of ids) {
+            if (await permanentDeleteCatalog(id, { silent: true })) okCount += 1;
+          }
+          clearCatalogSelection();
+          await loadCatalog({ listTab: 'deleted' });
+          message.success(
+            okCount === 1
+              ? 'Consumable permanently deleted'
+              : `${okCount} consumables permanently deleted`,
+          );
+        } finally {
+          setCatalogBulkBusy(false);
+        }
+      },
+    });
+  };
+
+  const catalogRowSelection = {
+    selectedRowKeys: catalogSelectedKeys,
+    onChange: (keys: React.Key[]) => setCatalogSelectedKeys(keys),
+    preserveSelectedRowKeys: false,
+    selections: [Table.SELECTION_ALL, Table.SELECTION_INVERT, Table.SELECTION_NONE],
+    getCheckboxProps: (record: ConsumableRow) => ({
+      disabled: !record?.id,
+    }),
+  };
+
+  const catalogBulkBar = (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        marginBottom: 10,
+      }}
+    >
+      <span style={{ color: '#65756d', fontSize: 13 }}>
+        {selectedCatalogIds.length
+          ? `${selectedCatalogIds.length} selected`
+          : '0 selected · choose rows for bulk actions'}
+      </span>
+      <Space wrap>
+        {isCatalogDeletedTab ? (
+          <>
+            <Popconfirm
+              title={`Restore ${selectedCatalogIds.length} selected consumable${selectedCatalogIds.length === 1 ? '' : 's'} to Catalog?`}
+              okText="Restore"
+              cancelText="Cancel"
+              disabled={!selectedCatalogIds.length || catalogBulkBusy}
+              onConfirm={() => void bulkRestoreCatalog()}
+            >
+              <Button
+                icon={<UndoOutlined />}
+                disabled={!selectedCatalogIds.length || catalogBulkBusy}
+                loading={catalogBulkBusy}
+              >
+                Restore selected
+                {selectedCatalogIds.length ? ` (${selectedCatalogIds.length})` : ''}
+              </Button>
+            </Popconfirm>
+            <Popconfirm
+              title={
+                <span>
+                  Permanently delete {selectedCatalogIds.length} selected consumable
+                  {selectedCatalogIds.length === 1 ? '' : 's'}?
+                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                    This cannot be undone.
+                  </div>
+                </span>
+              }
+              okText="Delete permanently"
+              okButtonProps={{ danger: true }}
+              cancelText="Cancel"
+              disabled={!selectedCatalogIds.length || catalogBulkBusy}
+              onConfirm={() => void bulkPermanentDeleteCatalog()}
+            >
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                disabled={!selectedCatalogIds.length || catalogBulkBusy}
+                loading={catalogBulkBusy}
+              >
+                Delete permanently
+                {selectedCatalogIds.length ? ` (${selectedCatalogIds.length})` : ''}
+              </Button>
+            </Popconfirm>
+            {catalog.length ? (
+              <Button
+                danger
+                disabled={catalogBulkBusy}
+                loading={catalogBulkBusy}
+                onClick={deleteAllCatalogOnPage}
+              >
+                Delete all on page
+              </Button>
+            ) : null}
+          </>
+        ) : (
+          <Popconfirm
+            title={
+              <span>
+                Move {selectedCatalogIds.length} selected consumable
+                {selectedCatalogIds.length === 1 ? '' : 's'} to Deleted?
+                <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                  You can restore or permanently delete them later from the Deleted tab.
+                </div>
+              </span>
+            }
+            okText="Move to Deleted"
+            okButtonProps={{ danger: true }}
+            cancelText="Cancel"
+            disabled={!selectedCatalogIds.length || catalogBulkBusy}
+            onConfirm={() => void bulkRemoveCatalog()}
+          >
+            <Button
+              danger
+              icon={<DeleteOutlined />}
+              disabled={!selectedCatalogIds.length || catalogBulkBusy}
+              loading={catalogBulkBusy}
+            >
+              Move to Deleted
+              {selectedCatalogIds.length ? ` (${selectedCatalogIds.length})` : ''}
+            </Button>
+          </Popconfirm>
+        )}
+      </Space>
+    </div>
+  );
 
   const catalogColumns: ColumnsType<ConsumableRow> = [
     {
@@ -1668,14 +2634,19 @@ export default function ConsumablesPage() {
     {
       title: '',
       key: 'actions',
-      width: 160,
+      width: isCatalogDeletedTab ? 120 : 120,
       render: (_, row) =>
-        catalogShowDeleted ? (
-          <Space>
-            <Popconfirm title="Restore this consumable?" onConfirm={() => restoreCatalogItem(row.id)}>
-              <Button size="small" icon={<UndoOutlined />}>
-                Restore
-              </Button>
+        isCatalogDeletedTab ? (
+          <Space size={0}>
+            <Popconfirm
+              title="Restore this consumable to Catalog?"
+              okText="Restore"
+              cancelText="Cancel"
+              onConfirm={() => void restoreCatalogItem(row.id)}
+            >
+              <Tooltip title="Restore">
+                <Button type="link" size="small" icon={<UndoOutlined />} />
+              </Tooltip>
             </Popconfirm>
             <Popconfirm
               title={
@@ -1689,18 +2660,40 @@ export default function ConsumablesPage() {
               okText="Delete permanently"
               okButtonProps={{ danger: true }}
               cancelText="Cancel"
-              onConfirm={() => permanentDeleteCatalog(row.id)}
+              onConfirm={() => void permanentDeleteCatalog(row.id)}
             >
               <Tooltip title="Delete permanently">
-                <Button size="small" danger icon={<DeleteOutlined />} />
+                <Button type="link" danger size="small" icon={<DeleteOutlined />} />
               </Tooltip>
             </Popconfirm>
           </Space>
         ) : (
-          <Space>
-            <Button size="small" icon={<EditOutlined />} onClick={() => openCatalogModal(row)} />
-            <Popconfirm title="Remove this consumable?" onConfirm={() => removeCatalog(row.id)}>
-              <Button size="small" danger icon={<DeleteOutlined />} />
+          <Space size={0}>
+            <Tooltip title="Edit">
+              <Button
+                type="link"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => openCatalogModal(row)}
+              />
+            </Tooltip>
+            <Popconfirm
+              title={
+                <span>
+                  Move this consumable to Deleted?
+                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                    You can restore or permanently delete it later from the Deleted tab.
+                  </div>
+                </span>
+              }
+              okText="Move to Deleted"
+              okButtonProps={{ danger: true }}
+              cancelText="Cancel"
+              onConfirm={() => void removeCatalog(row.id)}
+            >
+              <Tooltip title="Delete">
+                <Button type="link" danger size="small" icon={<DeleteOutlined />} />
+              </Tooltip>
             </Popconfirm>
           </Space>
         ),
@@ -1874,10 +2867,10 @@ export default function ConsumablesPage() {
           ) : (
             <>
               <Popconfirm
-                title="Restore this order to Order history?"
+                title="Restore this order to Orders?"
                 okText="Restore"
                 cancelText="Cancel"
-                onConfirm={() => restoreDelivery(row.id)}
+                onConfirm={() => void restoreDelivery(row.id)}
               >
                 <Tooltip title="Restore">
                   <Button type="link" size="small" icon={<UndoOutlined />} />
@@ -1908,95 +2901,174 @@ export default function ConsumablesPage() {
     },
   ];
 
-  const activeCatalog = useMemo(() => catalog.filter((row) => row.isActive !== false), [catalog]);
+  const activeCatalog = useMemo(() => {
+    const source = orderCatalog.length
+      ? orderCatalog
+      : catalog.filter((row) => {
+          // Catalog tab may be on Deleted — only use those rows as fallback when Order list empty.
+          return true;
+        });
+    return source.filter((row) => row.isActive !== false && row.id);
+  }, [orderCatalog, catalog]);
 
-  /** Existing catalog/supplier categories + ones added via + in this session. */
-  const catalogCategoryOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const opts: Array<{ value: string; label: string }> = [];
-    const add = (raw: string) => {
-      const cat = String(raw || '').trim();
-      if (!cat) return;
-      const key = cat.toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-      opts.push({ value: cat, label: cat });
-    };
-    for (const row of catalog) add(row.category || '');
-    for (const row of suppliers) add(row.category || '');
-    for (const c of customCategories) add(c);
-    return opts.sort((a, b) =>
-      a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }),
+  const catalogCategoryOptions = useMemo(
+    () => categories.map((cat) => ({ value: cat, label: cat })),
+    [categories],
+  );
+
+  const catalogFilterOptions = useMemo(() => {
+    const used = new Set(
+      catalog
+        .map((row) => String(row.category || '').trim())
+        .filter(Boolean)
+        .map((c) => c.toLowerCase()),
     );
-  }, [catalog, suppliers, customCategories]);
+    const hasUncategorized = catalog.some((row) => !String(row.category || '').trim());
+    const opts = [{ value: 'All categories', label: 'All categories' }];
+    for (const cat of categories) {
+      opts.push({ value: cat, label: cat });
+    }
+    if (hasUncategorized || used.size === 0) {
+      opts.push({ value: 'Uncategorized', label: 'Uncategorized' });
+    }
+    return opts;
+  }, [categories, catalog]);
 
-  const addCatalogCategory = (target: 'catalog' | 'supplier' = 'catalog') => {
-    const name = String(newCategoryName || '').trim();
-    if (!name) {
+  const filteredCatalog = useMemo(() => {
+    const filter = catalogCategoryFilter;
+    let rows = [...catalog];
+    if (filter === 'Uncategorized') {
+      rows = rows.filter((row) => !String(row.category || '').trim());
+    } else if (filter && filter !== 'All categories') {
+      rows = rows.filter(
+        (row) =>
+          String(row.category || '').trim().toLowerCase() === filter.toLowerCase(),
+      );
+    }
+    return rows.sort((a, b) => {
+      const ca = String(a.category || 'Uncategorized');
+      const cb = String(b.category || 'Uncategorized');
+      const byCat = ca.localeCompare(cb, undefined, { sensitivity: 'base' });
+      if (byCat) return byCat;
+      return String(a.name || '').localeCompare(String(b.name || ''), undefined, {
+        sensitivity: 'base',
+      });
+    });
+  }, [catalog, catalogCategoryFilter]);
+
+  const orderPickRows = useMemo(() => {
+    const filter = orderCategoryFilter;
+    let rows = [...activeCatalog];
+    if (filter === 'Uncategorized') {
+      rows = rows.filter((row) => !String(row.category || '').trim());
+    } else if (filter && filter !== 'All categories') {
+      rows = rows.filter(
+        (row) =>
+          String(row.category || '').trim().toLowerCase() === filter.toLowerCase(),
+      );
+    }
+    return rows.sort((a, b) => {
+      const ca = String(a.category || 'Uncategorized');
+      const cb = String(b.category || 'Uncategorized');
+      const byCat = ca.localeCompare(cb, undefined, { sensitivity: 'base' });
+      if (byCat) return byCat;
+      return String(a.name || '').localeCompare(String(b.name || ''), undefined, {
+        sensitivity: 'base',
+      });
+    });
+  }, [activeCatalog, orderCategoryFilter]);
+
+  const orderCategoryFilterOptions = useMemo(() => {
+    const opts = [{ value: 'All categories', label: 'All categories' }];
+    for (const cat of categories) {
+      opts.push({ value: cat, label: cat });
+    }
+    if (activeCatalog.some((row) => !String(row.category || '').trim())) {
+      opts.push({ value: 'Uncategorized', label: 'Uncategorized' });
+    }
+    return opts;
+  }, [categories, activeCatalog]);
+
+  const addCatalogCategoryLabel = (
+    name: string,
+    opts?: { selectFilter?: boolean; announce?: boolean },
+  ) => {
+    const label = String(name || '').trim();
+    if (!label) return false;
+    const exists = categories.some((c) => c.toLowerCase() === label.toLowerCase());
+    if (exists) {
+      if (opts?.announce) message.info(`Category already exists: ${label}`);
+      if (opts?.selectFilter) setCatalogCategoryFilter(label);
+      return false;
+    }
+    setCategories((prev) => {
+      const next = mergeCategoryList(DEFAULT_CONSUMABLE_CATEGORIES, prev, [label]);
+      persistConsumableCategories(next);
+      return next;
+    });
+    if (opts?.selectFilter) setCatalogCategoryFilter(label);
+    if (opts?.announce !== false) message.success(`Category added: ${label}`);
+    return true;
+  };
+
+  const submitNewCategory = () => {
+    const label = String(newCategoryName || '').trim();
+    if (!label) {
       message.warning('Enter a category name first');
       return;
     }
-    const exists = catalogCategoryOptions.some(
-      (o) => o.value.toLowerCase() === name.toLowerCase(),
-    );
-    if (!exists) {
-      setCustomCategories((prev) => [...prev, name]);
-    }
-    if (target === 'supplier') {
-      supplierForm.setFieldsValue({ category: name });
-      setSupplierCategoryDropdownOpen(false);
-    } else {
-      catalogForm.setFieldsValue({ category: name });
-      setCategoryDropdownOpen(false);
-    }
+    addCatalogCategoryLabel(label, { selectFilter: true, announce: true });
+    setCategoryAddOpen(false);
     setNewCategoryName('');
   };
 
   const removeCatalogCategory = async (name: string) => {
     const label = String(name || '').trim();
     if (!label) return;
+    const isDefault = DEFAULT_CONSUMABLE_CATEGORIES.some(
+      (c) => c.toLowerCase() === label.toLowerCase(),
+    );
     setCategorySaving(true);
     try {
       const affected = catalog.filter(
         (row) =>
           String(row.category || '').trim().toLowerCase() === label.toLowerCase(),
       );
-      for (const row of affected) {
-        const res = await callAPIAsync(
-          serviceType.COMMON,
-          `${endPoint.CONSUMABLES}/${row.id}`,
-          'PATCH',
-          { category: '' },
-        );
-        if (res?.code !== 1) {
-          message.error(res?.message || `Could not clear category on ${row.name}`);
-          return;
-        }
+      if (affected.length) {
+        message.error(`Cannot remove "${label}" — still used by catalog items`);
+        return;
       }
       const affectedSuppliers = suppliers.filter(
         (row) =>
           String(row.category || '').trim().toLowerCase() === label.toLowerCase(),
       );
-      for (const row of affectedSuppliers) {
-        const res = await callAPIAsync(
-          serviceType.COMMON,
-          `${endPoint.CONSUMABLES}/suppliers/${row.id}`,
-          'PATCH',
-          { category: '' },
-        );
-        if (res?.code !== 1) {
-          message.error(res?.message || `Could not clear category on ${row.name}`);
-          return;
-        }
+      if (affectedSuppliers.length) {
+        message.error(`Cannot remove "${label}" — still used by suppliers`);
+        return;
       }
-      setCustomCategories((prev) =>
-        prev.filter((c) => c.toLowerCase() !== label.toLowerCase()),
-      );
+      if (isDefault) {
+        message.warning(`"${label}" stays as a default category`);
+        return;
+      }
+      setCategories((prev) => {
+        const next = mergeCategoryList(
+          DEFAULT_CONSUMABLE_CATEGORIES,
+          prev.filter((c) => c.toLowerCase() !== label.toLowerCase()),
+        );
+        persistConsumableCategories(next);
+        return next;
+      });
+      if (catalogCategoryFilter.toLowerCase() === label.toLowerCase()) {
+        setCatalogCategoryFilter('All categories');
+      }
+      if (orderCategoryFilter.toLowerCase() === label.toLowerCase()) {
+        setOrderCategoryFilter('All categories');
+      }
       if (
         String(catalogForm.getFieldValue('category') || '').toLowerCase() ===
         label.toLowerCase()
       ) {
-        catalogForm.setFieldsValue({ category: undefined });
+        catalogForm.setFieldsValue({ category: DEFAULT_CONSUMABLE_CATEGORIES[0] });
       }
       if (
         String(supplierForm.getFieldValue('category') || '').toLowerCase() ===
@@ -2004,116 +3076,11 @@ export default function ConsumablesPage() {
       ) {
         supplierForm.setFieldsValue({ category: undefined });
       }
-      if (affected.length) {
-        await loadCatalog();
-      }
-      if (affectedSuppliers.length) {
-        await loadSuppliers();
-      }
       message.success(`Category removed: ${label}`);
     } finally {
       setCategorySaving(false);
     }
   };
-
-  const makeCategoryPanel = (target: 'catalog' | 'supplier') => {
-    const selected =
-      target === 'supplier' ? watchedSupplierCategory : watchedCategory;
-    const close = () => {
-      if (target === 'supplier') setSupplierCategoryDropdownOpen(false);
-      else setCategoryDropdownOpen(false);
-    };
-    const pick = (value: string) => {
-      if (target === 'supplier') supplierForm.setFieldsValue({ category: value });
-      else catalogForm.setFieldsValue({ category: value });
-      close();
-    };
-    return (
-      <div
-        className="consumables-category-panel"
-        style={{
-          background: '#fff',
-          borderRadius: 2,
-          boxShadow: '0 3px 6px -4px rgba(0,0,0,.12), 0 6px 16px 0 rgba(0,0,0,.08)',
-          width: 360,
-          maxWidth: '90vw',
-        }}
-      >
-        <div style={{ maxHeight: 280, overflowY: 'auto', padding: '4px 0' }}>
-          {catalogCategoryOptions.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No categories yet" />
-          ) : (
-            catalogCategoryOptions.map((opt) => (
-              <div
-                key={opt.value}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  padding: '8px 12px',
-                  borderBottom: '1px solid #f0f0f0',
-                  cursor: 'pointer',
-                  background:
-                    String(selected || '').toLowerCase() === opt.value.toLowerCase()
-                      ? '#e6f4ff'
-                      : undefined,
-                }}
-                onClick={() => pick(opt.value)}
-              >
-                <span style={{ flex: 1, fontSize: 14, color: 'rgba(0, 0, 0, 0.88)' }}>
-                  {opt.label}
-                </span>
-                <Button
-                  type="text"
-                  danger
-                  size="small"
-                  icon={<DeleteOutlined />}
-                  loading={categorySaving}
-                  aria-label={`Remove ${opt.label}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void removeCatalogCategory(opt.value);
-                  }}
-                />
-              </div>
-            ))
-          )}
-        </div>
-        <Divider style={{ margin: 0 }} />
-        <div style={{ padding: '8px 12px' }}>
-          <Space style={{ width: '100%' }}>
-            <Input
-              placeholder="New category name"
-              value={newCategoryName}
-              disabled={categorySaving}
-              maxLength={64}
-              onChange={(e) => setNewCategoryName(e.target.value)}
-              onPressEnter={(e) => {
-                e.preventDefault();
-                addCatalogCategory(target);
-              }}
-              onClick={(e) => e.stopPropagation()}
-            />
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              loading={categorySaving}
-              onClick={(e) => {
-                e.stopPropagation();
-                addCatalogCategory(target);
-              }}
-            >
-              Add
-            </Button>
-          </Space>
-        </div>
-      </div>
-    );
-  };
-
-  const categoryPanelContent = makeCategoryPanel('catalog');
-  const supplierCategoryPanelContent = makeCategoryPanel('supplier');
 
   if (isCustomer) {
     const isCustomerDeletedTab = historyListTab === 'deleted';
@@ -2239,7 +3206,9 @@ export default function ConsumablesPage() {
                   onChange={(key) => {
                     const next = key as 'active' | 'deleted';
                     setHistoryListTab(next);
-                    loadHistory(next);
+                    clearHistorySelection();
+                    setHistory([]);
+                    void loadHistory(next);
                   }}
                   items={[
                     { key: 'active', label: 'Orders' },
@@ -2249,15 +3218,17 @@ export default function ConsumablesPage() {
               </Space>
             </div>
             <div className="consumables-list-table-panel">
+              {historyBulkBar}
               <Table
                 rowKey="id"
                 loading={loading}
                 columns={customerHistoryColumns}
                 dataSource={history}
+                rowSelection={historyRowSelection}
                 pagination={{ pageSize: 20 }}
                 locale={{
                   emptyText: isCustomerDeletedTab
-                    ? 'No deleted consumables'
+                    ? 'No deleted orders'
                     : 'No consumables sent to your company yet',
                 }}
               />
@@ -2325,6 +3296,12 @@ export default function ConsumablesPage() {
                   dataSource={deliveryItems(viewDelivery)}
                   columns={[
                     { title: 'Item', dataIndex: 'name' },
+                    {
+                      title: 'Category',
+                      dataIndex: 'category',
+                      width: 140,
+                      render: (value) => value || '-',
+                    },
                     { title: 'Qty', dataIndex: 'quantity', width: 80 },
                     { title: 'Unit', dataIndex: 'unit', width: 90 },
                     {
@@ -2355,14 +3332,65 @@ export default function ConsumablesPage() {
     <Layout title="Consumables">
       <div className="consumables-page">
       {backToMessagesButton}
-      <Tabs
-        activeKey={tab}
-        onChange={setTab}
-        items={[
-          {
-            key: 'order',
-            label: 'Order consumables',
-            children: (
+      <header className="consumables-heading">
+        <div className="consumables-title">
+          <span className="consumables-emblem">
+            <ShoppingCartOutlined />
+          </span>
+          <div>
+            <h1>Consumables</h1>
+            <p>Order supplies, manage catalog and suppliers</p>
+          </div>
+        </div>
+        {tab === 'catalog' ? (
+          <button
+            type="button"
+            className="consumables-primary"
+            onClick={() => openCatalogModal()}
+          >
+            <PlusOutlined /> Add consumable
+          </button>
+        ) : tab === 'supplies' ? (
+          <button
+            type="button"
+            className="consumables-primary"
+            onClick={() => openSupplierModal()}
+          >
+            <PlusOutlined /> Add supplier
+          </button>
+        ) : tab === 'order' && !editingOrderId ? (
+          <button
+            type="button"
+            className="consumables-primary"
+            onClick={() => {
+              clearOrderForm();
+              setTab('order');
+            }}
+          >
+            <PlusOutlined /> New order
+          </button>
+        ) : null}
+      </header>
+
+      <nav className="consumables-tabs" aria-label="Consumables sections">
+        {CONSUMABLES_TABS.map(({ key, label, Icon }) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'active' : ''}
+            onClick={() => {
+              setTab(key);
+              if (key === 'order') void loadOrderCatalog();
+            }}
+          >
+            <Icon />
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <section className="consumables-panel">
+          {tab === 'order' ? (
               <div className="consumables-order">
                 {sendError ? (
                   <Alert
@@ -2419,7 +3447,8 @@ export default function ConsumablesPage() {
                               const key = value ? String(value) : null;
                               setSelectedPartyKey(key);
                               setManageContactsOpen(false);
-                              sendForm.setFieldsValue({ emailTo: [], emailCc: [] });
+                              sendForm.setFieldsValue({ emailTo: [], emailCc: [], siteName: undefined });
+                              setPartySiteNames([]);
                               const label = partyLabelFromKey(key);
                               if (!sendForm.getFieldValue('subject') && label && label !== '-') {
                                 sendForm.setFieldsValue({
@@ -2432,15 +3461,25 @@ export default function ConsumablesPage() {
                         <Form.Item
                           name="siteName"
                           label="Site"
-                          extra="Pick a job site (optional)"
+                          extra={
+                            sitesLoading
+                              ? 'Loading job sites…'
+                              : siteOptions.length
+                                ? 'Pick a job site (optional)'
+                                : 'No job sites found — add sites under Job sites, or leave blank'
+                          }
                         >
                           <Select
                             allowClear
                             showSearch
                             size="large"
-                            placeholder="Select site"
+                            placeholder={sitesLoading ? 'Loading sites…' : 'Select site'}
                             optionFilterProp="label"
                             options={siteOptions}
+                            loading={sitesLoading}
+                            notFoundContent={
+                              sitesLoading ? 'Loading sites…' : 'No sites found'
+                            }
                           />
                         </Form.Item>
                         <Form.Item
@@ -2559,30 +3598,68 @@ export default function ConsumablesPage() {
                   <div className="consumables-card__body">
                     <div className="consumables-items-toolbar">
                       <Select
+                        size="large"
+                        style={{ minWidth: 160 }}
+                        value={orderCategoryFilter}
+                        options={orderCategoryFilterOptions}
+                        onChange={(value) => {
+                          setOrderCategoryFilter(String(value));
+                          setCatalogPick([]);
+                          setCatalogPickKey((k) => k + 1);
+                        }}
+                        placeholder="Category"
+                      />
+                      <Select
                         key={catalogPickKey}
+                        className="consumables-items-pick"
+                        mode="multiple"
                         size="large"
                         placeholder="Add item from catalog"
                         showSearch
                         allowClear
-                        optionFilterProp="label"
-                        value={catalogPick ?? undefined}
-                        options={activeCatalog.map((row) => ({
-                          value: row.id,
-                          label: row.stockCode
-                            ? `${row.stockCode} - ${row.name} (${row.unit})`
-                            : `${row.name} (${row.unit})`,
-                        }))}
-                        onChange={(value) => {
-                          if (value == null) {
-                            setCatalogPick(null);
-                            return;
-                          }
-                          addLineFromCatalog(+value);
+                        showArrow
+                        maxTagCount={0}
+                        maxTagPlaceholder={() => null}
+                        optionLabelProp="label"
+                        style={{ minWidth: 280, flex: 1, maxWidth: 480 }}
+                        value={lineConsumableIds}
+                        filterOption={(input, option) =>
+                          String(option?.label ?? '')
+                            .toLowerCase()
+                            .includes(String(input || '').toLowerCase())
+                        }
+                        onDropdownVisibleChange={(open) => {
+                          if (open) void loadOrderCatalog();
                         }}
-                      />
-                      <Button icon={<PlusOutlined />} onClick={() => { setTab('catalog'); openCatalogModal(); }}>
-                        New item
-                      </Button>
+                        onChange={(value) => {
+                          const next = (value || []).map((id) => Number(id));
+                          const prev = lineConsumableIds;
+                          const added = next.filter((id) => !prev.includes(id));
+                          const removed = prev.filter((id) => !next.includes(id));
+                          // Check → add to Items table; uncheck → remove from table.
+                          if (added.length) addLinesFromCatalog(added);
+                          if (removed.length) removeLinesFromCatalog(removed);
+                        }}
+                        getPopupContainer={() => document.body}
+                        dropdownStyle={{ zIndex: 1200 }}
+                      >
+                        {orderPickRows.map((row) => {
+                          const label = row.stockCode
+                            ? `${row.stockCode} - ${row.name} (${row.unit})`
+                            : `${row.name} (${row.unit})`;
+                          const id = Number(row.id);
+                          const checked = lineConsumableIds.includes(id);
+                          return (
+                            <Select.Option key={id} value={id} label={label}>
+                              <Checkbox
+                                checked={checked}
+                                style={{ pointerEvents: 'none', marginRight: 8 }}
+                              />
+                              {label}
+                            </Select.Option>
+                          );
+                        })}
+                      </Select>
                     </div>
 
                     {lineItems.length ? (
@@ -2593,6 +3670,12 @@ export default function ConsumablesPage() {
                         dataSource={lineItems}
                         columns={[
                           { title: 'Item', dataIndex: 'name' },
+                          {
+                            title: 'Category',
+                            dataIndex: 'category',
+                            width: 160,
+                            render: (value) => value || '-',
+                          },
                           {
                             title: 'Qty',
                             dataIndex: 'quantity',
@@ -2663,12 +3746,9 @@ export default function ConsumablesPage() {
                   </div>
                 </section>
               </div>
-            ),
-          },
-          {
-            key: 'history',
-            label: 'Order history',
-            children: (
+          ) : null}
+
+          {tab === 'history' ? (
               <div className="consumables-list-chrome">
                 <div className="consumables-list-chrome-top">
                   <div>
@@ -2695,7 +3775,9 @@ export default function ConsumablesPage() {
                       onChange={(key) => {
                         const next = key as 'active' | 'deleted';
                         setHistoryListTab(next);
-                        loadHistory(next);
+                        clearHistorySelection();
+                        setHistory([]);
+                        void loadHistory(next);
                       }}
                       items={[
                         { key: 'active', label: 'Orders' },
@@ -2705,11 +3787,13 @@ export default function ConsumablesPage() {
                   </Space>
                 </div>
                 <div className="consumables-list-table-panel">
+                  {historyBulkBar}
                   <Table
                     rowKey="id"
                     loading={loading}
                     columns={historyColumns}
                     dataSource={history}
+                    rowSelection={historyRowSelection}
                     pagination={{ pageSize: 20 }}
                     scroll={{ x: 1100 }}
                     locale={{
@@ -2720,22 +3804,17 @@ export default function ConsumablesPage() {
                   />
                 </div>
               </div>
-            ),
-          },
-          {
-            key: 'catalog',
-            label: 'Catalog',
-            children: (
-              <>
-                <div
-                  style={{
-                    marginBottom: 12,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                  }}
-                >
+          ) : null}
+
+          {tab === 'catalog' ? (
+              <div className="consumables-list-chrome">
+                <div className="consumables-list-chrome-top">
+                  <div>
+                    <h2 className="consumables-list-chrome-title">Catalog</h2>
+                    <p className="consumables-list-chrome-sub">
+                      Consumable items available to order
+                    </p>
+                  </div>
                   <Space wrap>
                     <Input.Search
                       allowClear
@@ -2748,41 +3827,111 @@ export default function ConsumablesPage() {
                         void loadCatalog({ keyword: value });
                       }}
                     />
-                    <Button
-                      type={catalogShowDeleted ? 'primary' : 'default'}
-                      ghost={catalogShowDeleted}
-                      onClick={() => {
-                        const next = !catalogShowDeleted;
-                        setCatalogShowDeleted(next);
-                        void loadCatalog({ includeDeleted: next });
+                    <Select
+                      style={{ minWidth: 180 }}
+                      value={catalogCategoryFilter}
+                      options={catalogFilterOptions}
+                      onChange={(value) => setCatalogCategoryFilter(String(value))}
+                      placeholder="Category"
+                    />
+                    <Tabs
+                      className="consumables-list-chrome-tabs"
+                      activeKey={catalogListTab}
+                      onChange={(key) => {
+                        const next = key as 'active' | 'deleted';
+                        setCatalogListTab(next);
+                        clearCatalogSelection();
+                        setCatalog([]);
+                        void loadCatalog({ listTab: next });
                       }}
-                    >
-                      {catalogShowDeleted ? 'Showing removed' : 'Show removed'}
+                      items={[
+                        { key: 'active', label: 'Catalog' },
+                        { key: 'deleted', label: `Deleted (${catalogDeletedCount})` },
+                      ]}
+                    />
+                    {!isCatalogDeletedTab ? (
+                      <>
+                        <Button
+                          icon={<PlusOutlined />}
+                          onClick={() => {
+                            setNewCategoryName('');
+                            setCategoryAddOpen(true);
+                          }}
+                        >
+                          Add category
+                        </Button>
+                        <Button
+                          type="primary"
+                          icon={<PlusOutlined />}
+                          onClick={() => openCatalogModal()}
+                        >
+                          Add consumable
+                        </Button>
+                      </>
+                    ) : null}
+                  </Space>
+                </div>
+                <div className="consumables-list-table-panel">
+                  {catalogBulkBar}
+                  <Table
+                    rowKey="id"
+                    loading={catalogLoading}
+                    columns={catalogColumns}
+                    dataSource={filteredCatalog}
+                    rowSelection={catalogRowSelection}
+                    pagination={{ pageSize: 20 }}
+                    locale={{
+                      emptyText: isCatalogDeletedTab
+                        ? 'No deleted catalog items'
+                        : catalogCategoryFilter !== 'All categories'
+                          ? `No items in ${catalogCategoryFilter}`
+                          : 'No catalog items yet',
+                    }}
+                  />
+                </div>
+              </div>
+          ) : null}
+
+          {tab === 'supplies' ? (
+              <div className="consumables-list-chrome">
+                <div className="consumables-list-chrome-top">
+                  <div>
+                    <h2 className="consumables-list-chrome-title">Suppliers</h2>
+                    <p className="consumables-list-chrome-sub">
+                      Supply companies for consumables orders
+                    </p>
+                  </div>
+                  <Space wrap>
+                    <Input.Search
+                      allowClear
+                      placeholder="Search suppliers"
+                      style={{ width: 220 }}
+                      value={supplierKeyword}
+                      onChange={(e) => setSupplierKeyword(e.target.value)}
+                      onSearch={(value) => {
+                        setSupplierKeyword(value);
+                        void loadSuppliers({ keyword: value });
+                      }}
+                    />
+                    <Button type="primary" icon={<PlusOutlined />} onClick={() => openSupplierModal()}>
+                      Add supplier
                     </Button>
                   </Space>
-                  {!catalogShowDeleted ? (
-                    <Button type="primary" icon={<PlusOutlined />} onClick={() => openCatalogModal()}>
-                      Add consumable
-                    </Button>
-                  ) : null}
                 </div>
-                <Table
-                  rowKey="id"
-                  loading={loading}
-                  columns={catalogColumns}
-                  dataSource={catalog}
-                  pagination={{ pageSize: 20 }}
-                  locale={{
-                    emptyText: catalogShowDeleted ? 'No removed items' : 'No catalog items yet',
-                  }}
-                />
-              </>
-            ),
-          },
-          {
-            key: 'email',
-            label: 'Edit email template',
-            children: (
+                <div className="consumables-list-table-panel">
+                  <Table
+                    rowKey="id"
+                    loading={loading}
+                    columns={supplierColumns}
+                    dataSource={suppliers}
+                    pagination={{ pageSize: 20 }}
+                    locale={{ emptyText: 'No suppliers yet' }}
+                  />
+                </div>
+              </div>
+          ) : null}
+
+          {tab === 'email' ? (
               <EmailTemplateEditor
                 emailForm={emailForm}
                 emailSaving={emailSaving}
@@ -2791,50 +3940,35 @@ export default function ConsumablesPage() {
                 onRemoveLogo={() => void removeEmailLogo()}
                 logoUploadRequest={logoUploadRequest}
               />
-            ),
-          },
-          {
-            key: 'supplies',
-            label: 'Suppliers',
-            children: (
-              <>
-                <div
-                  style={{
-                    marginBottom: 12,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <Input.Search
-                    allowClear
-                    placeholder="Search suppliers"
-                    style={{ width: 220 }}
-                    value={supplierKeyword}
-                    onChange={(e) => setSupplierKeyword(e.target.value)}
-                    onSearch={(value) => {
-                      setSupplierKeyword(value);
-                      void loadSuppliers({ keyword: value });
-                    }}
-                  />
-                  <Button type="primary" icon={<PlusOutlined />} onClick={() => openSupplierModal()}>
-                    Add supplier
-                  </Button>
-                </div>
-                <Table
-                  rowKey="id"
-                  loading={loading}
-                  columns={supplierColumns}
-                  dataSource={suppliers}
-                  pagination={{ pageSize: 20 }}
-                  locale={{ emptyText: 'No suppliers yet' }}
-                />
-              </>
-            ),
-          },
-        ]}
-      />
+          ) : null}
+      </section>
+
+      <Modal
+        title="Add category"
+        open={categoryAddOpen}
+        onCancel={() => {
+          setCategoryAddOpen(false);
+          setNewCategoryName('');
+        }}
+        onOk={submitNewCategory}
+        okText="Add"
+        destroyOnClose
+      >
+        <p style={{ marginBottom: 12, color: '#65756d' }}>
+          Categories group catalog items (e.g. Cleaning Products, Plumbing Products).
+        </p>
+        <Input
+          autoFocus
+          placeholder="e.g. Plumbing Products"
+          value={newCategoryName}
+          maxLength={64}
+          onChange={(e) => setNewCategoryName(e.target.value)}
+          onPressEnter={(e) => {
+            e.preventDefault();
+            submitNewCategory();
+          }}
+        />
+      </Modal>
 
       <Modal
         title="Confirm send"
@@ -2886,11 +4020,10 @@ export default function ConsumablesPage() {
         open={catalogOpen}
         onCancel={() => {
           setCatalogOpen(false);
-          setCategoryDropdownOpen(false);
-          setNewCategoryName('');
         }}
         onOk={saveCatalog}
         okText="Save"
+        destroyOnClose
       >
         <Form form={catalogForm} layout="vertical">
           <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required' }]}>
@@ -2898,67 +4031,16 @@ export default function ConsumablesPage() {
           </Form.Item>
           <Form.Item
             name="category"
-            hidden
+            label="Category"
             rules={[{ required: true, message: 'Category is required' }]}
           >
-            <Input />
-          </Form.Item>
-          <Form.Item label="Category" required>
-            <div className="consumables-category-field">
-              <Popover
-                content={categoryPanelContent}
-                trigger="click"
-                open={categoryDropdownOpen}
-                onOpenChange={(open) => {
-                  setCategoryDropdownOpen(open);
-                  if (!open) setNewCategoryName('');
-                }}
-                placement="bottomLeft"
-                overlayStyle={{ padding: 0 }}
-                getPopupContainer={(trigger) => trigger.parentElement || document.body}
-              >
-                <div
-                  className="consumables-category-trigger ant-select ant-select-single ant-select-show-arrow"
-                  style={{ width: '100%', cursor: 'pointer' }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setCategoryDropdownOpen((open) => !open);
-                    }
-                  }}
-                >
-                  <div className="ant-select-selector">
-                    <span
-                      className={
-                        watchedCategory
-                          ? 'ant-select-selection-item'
-                          : 'ant-select-selection-placeholder'
-                      }
-                      style={{
-                        color: watchedCategory
-                          ? 'rgba(0, 0, 0, 0.88)'
-                          : 'rgba(0, 0, 0, 0.25)',
-                        opacity: 1,
-                      }}
-                    >
-                      {watchedCategory || 'Select or add category'}
-                    </span>
-                    <span className="ant-select-arrow" style={{ userSelect: 'none' }}>
-                      <DownOutlined />
-                    </span>
-                  </div>
-                </div>
-              </Popover>
-              <style>{`
-                .consumables-category-trigger .ant-select-selector {
-                  height: 32px;
-                  align-items: center;
-                  display: flex;
-                }
-              `}</style>
-            </div>
+            <ConsumableCategoryPicker
+              options={catalogCategoryOptions}
+              onAdd={addCatalogCategoryLabel}
+              onRemove={removeCatalogCategory}
+              removing={categorySaving}
+              placeholder="Select or add category"
+            />
           </Form.Item>
           <Form.Item name="stockCode" label="Stock code">
             <Input placeholder="e.g. BL-001" />
@@ -2980,12 +4062,11 @@ export default function ConsumablesPage() {
         open={supplierOpen}
         onCancel={() => {
           setSupplierOpen(false);
-          setSupplierCategoryDropdownOpen(false);
-          setNewCategoryName('');
         }}
         onOk={saveSupplier}
         okText="Save"
         width={560}
+        destroyOnClose
       >
         <Form form={supplierForm} layout="vertical">
           <Form.Item name="companyId" hidden>
@@ -3040,65 +4121,14 @@ export default function ConsumablesPage() {
           <Form.Item name="notes" label="Notes">
             <Input.TextArea rows={3} />
           </Form.Item>
-          <Form.Item name="category" hidden>
-            <Input />
-          </Form.Item>
-          <Form.Item label="Category">
-            <div className="consumables-category-field">
-              <Popover
-                content={supplierCategoryPanelContent}
-                trigger="click"
-                open={supplierCategoryDropdownOpen}
-                onOpenChange={(open) => {
-                  setSupplierCategoryDropdownOpen(open);
-                  if (!open) setNewCategoryName('');
-                }}
-                placement="bottomLeft"
-                overlayStyle={{ padding: 0 }}
-                getPopupContainer={(trigger) => trigger.parentElement || document.body}
-              >
-                <div
-                  className="consumables-category-trigger ant-select ant-select-single ant-select-show-arrow"
-                  style={{ width: '100%', cursor: 'pointer' }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setSupplierCategoryDropdownOpen((open) => !open);
-                    }
-                  }}
-                >
-                  <div className="ant-select-selector">
-                    <span
-                      className={
-                        watchedSupplierCategory
-                          ? 'ant-select-selection-item'
-                          : 'ant-select-selection-placeholder'
-                      }
-                      style={{
-                        color: watchedSupplierCategory
-                          ? 'rgba(0, 0, 0, 0.88)'
-                          : 'rgba(0, 0, 0, 0.25)',
-                        opacity: 1,
-                      }}
-                    >
-                      {watchedSupplierCategory || 'Select or add category (optional)'}
-                    </span>
-                    <span className="ant-select-arrow" style={{ userSelect: 'none' }}>
-                      <DownOutlined />
-                    </span>
-                  </div>
-                </div>
-              </Popover>
-              <style>{`
-                .consumables-category-trigger .ant-select-selector {
-                  height: 32px;
-                  align-items: center;
-                  display: flex;
-                }
-              `}</style>
-            </div>
+          <Form.Item name="category" label="Category">
+            <ConsumableCategoryPicker
+              options={catalogCategoryOptions}
+              onAdd={addCatalogCategoryLabel}
+              onRemove={removeCatalogCategory}
+              removing={categorySaving}
+              placeholder="Select or add category (optional)"
+            />
           </Form.Item>
           <Form.Item name="isActive" label="Active" valuePropName="checked">
             <Switch />
@@ -3420,6 +4450,12 @@ export default function ConsumablesPage() {
               dataSource={deliveryItems(viewDelivery)}
               columns={[
                 { title: 'Item', dataIndex: 'name' },
+                {
+                  title: 'Category',
+                  dataIndex: 'category',
+                  width: 140,
+                  render: (value) => value || '-',
+                },
                 { title: 'Qty', dataIndex: 'quantity', width: 80 },
                 { title: 'Unit', dataIndex: 'unit', width: 90 },
                 {

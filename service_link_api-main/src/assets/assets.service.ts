@@ -1,30 +1,51 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Not, Repository } from 'typeorm';
+import { IsNull, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import { errorCode } from '../constants/errorCode';
 import { userType } from '../constants/user';
 import { IUserInfo } from '../interfaces/IUserInfo';
 import { CustomerCompany } from '../users/entities/customer-company.entity';
 import { Asset } from './entities/asset.entity';
+import { AssetCategory } from './entities/asset-category.entity';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { UpdateAssetDto } from './dto/update-asset.dto';
 import { GetAssetsDto } from './dto/get-assets.dto';
 
 const ASSET_STATUSES = new Set(['active', 'maintenance', 'retired', 'disposed']);
-const CONDITIONS = new Set(['good', 'fair', 'poor', 'critical']);
+const CONDITIONS = new Set(['good', 'fair', 'poor', 'critical', 'excellent', 'unserviceable']);
+const OWNERSHIP_TYPES = new Set(['internal', 'client', 'leased', 'hired', 'third_party']);
 
 @Injectable()
 export class AssetsService {
   constructor(
     @InjectRepository(Asset)
     private readonly assetsRepository: Repository<Asset>,
+    @InjectRepository(AssetCategory)
+    private readonly categoryRepository: Repository<AssetCategory>,
     @InjectRepository(CustomerCompany)
     private readonly companyRepository: Repository<CustomerCompany>,
     @Inject('winston') private readonly logger: Logger,
   ) {}
 
-  private assertAdmin(userInfo: IUserInfo) {
-    return +userInfo.type === userType.ADMIN;
+  private isAdmin(user: IUserInfo) {
+    return +user.type === userType.ADMIN;
+  }
+
+  private isCustomer(user: IUserInfo) {
+    return +user.type === userType.CUSTOMER;
+  }
+
+  /** Staff are intentionally excluded from Asset Management. */
+  private canViewAssets(user: IUserInfo) {
+    return this.isAdmin(user) || this.isCustomer(user);
+  }
+
+  private canMutateAssets(user: IUserInfo) {
+    return this.isAdmin(user);
+  }
+
+  private customerCompanyId(user: IUserInfo): number {
+    return Number(user.companyId) || 0;
   }
 
   private listDeletedTab(body: GetAssetsDto): boolean {
@@ -42,6 +63,12 @@ export class AssetsService {
     return CONDITIONS.has(s) ? s : String(raw).trim();
   }
 
+  private normalizeOwnership(raw?: string | null): string {
+    const s = String(raw || 'client').trim().toLowerCase().replace(/\s+/g, '_');
+    if (s === 'third-party') return 'third_party';
+    return OWNERSHIP_TYPES.has(s) ? s : 'client';
+  }
+
   private async resolveCompany(companyId: number, fallbackName?: string) {
     const company = await this.companyRepository.findOne({ where: { id: +companyId } });
     if (!company) return null;
@@ -51,8 +78,27 @@ export class AssetsService {
     };
   }
 
-  private buildListQuery(body: GetAssetsDto) {
-    const listDeleted = this.listDeletedTab(body);
+  /** Customer may only see client-visible assets for their company. */
+  private applyAccessScope(query: SelectQueryBuilder<Asset>, user: IUserInfo) {
+    if (this.isAdmin(user)) return;
+    const companyId = this.customerCompanyId(user);
+    query.andWhere('assets.company_id = :customerCompanyId', { customerCompanyId: companyId });
+    query.andWhere('assets.client_visible = true');
+    query.andWhere('assets.deleted_at IS NULL');
+  }
+
+  private async assertCanReadAsset(user: IUserInfo, asset: Asset | null) {
+    if (!asset) return errorCode.NOT_FOUND;
+    if (this.isAdmin(user)) return null;
+    if (!this.isCustomer(user)) return errorCode.FORBIDDEN;
+    if (asset.deletedAt) return errorCode.NOT_FOUND;
+    if (!asset.clientVisible) return errorCode.FORBIDDEN;
+    if (+asset.companyId !== this.customerCompanyId(user)) return errorCode.FORBIDDEN;
+    return null;
+  }
+
+  private buildListQuery(body: GetAssetsDto, user: IUserInfo) {
+    const listDeleted = this.isAdmin(user) && this.listDeletedTab(body);
     const query = this.assetsRepository
       .createQueryBuilder('assets')
       .leftJoin('assets.createdUser', 'createdUser')
@@ -63,6 +109,8 @@ export class AssetsService {
     } else {
       query.andWhere('assets.deleted_at IS NULL');
     }
+
+    this.applyAccessScope(query, user);
 
     if (body.keyword) {
       query.andWhere(
@@ -78,7 +126,7 @@ export class AssetsService {
       );
     }
 
-    if (body.companyId) {
+    if (this.isAdmin(user) && body.companyId) {
       query.andWhere('assets.company_id = :companyId', { companyId: +body.companyId });
     }
 
@@ -94,6 +142,30 @@ export class AssetsService {
       });
     }
 
+    if (body.condition) {
+      query.andWhere('LOWER(assets.condition) = :condition', {
+        condition: String(body.condition).trim().toLowerCase(),
+      });
+    }
+
+    if (body.siteId) {
+      query.andWhere('assets.site_id = :siteId', { siteId: +body.siteId });
+    }
+
+    if (this.isAdmin(user)) {
+      const scope = String(body.ownershipScope || 'all').trim().toLowerCase();
+      if (scope === 'internal') {
+        query.andWhere('assets.ownership_type = :ownershipType', { ownershipType: 'internal' });
+      } else if (scope === 'client') {
+        query.andWhere('assets.ownership_type <> :ownershipType', { ownershipType: 'internal' });
+      }
+      if (body.ownershipType) {
+        query.andWhere('assets.ownership_type = :ownershipTypeExact', {
+          ownershipTypeExact: this.normalizeOwnership(body.ownershipType),
+        });
+      }
+    }
+
     const orderDir = body.orderValue === 'ASC' ? 'ASC' : 'DESC';
     const orderBy = body.orderBy || 'createdAt';
     const orderMap: Record<string, string> = {
@@ -106,6 +178,7 @@ export class AssetsService {
       siteName: 'assets.siteName',
       condition: 'assets.condition',
       updatedAt: 'assets.updatedAt',
+      ownershipType: 'assets.ownershipType',
     };
     query.orderBy(orderMap[orderBy] || orderMap.createdAt, orderDir);
     return query;
@@ -113,13 +186,28 @@ export class AssetsService {
 
   async findAll(userInfo: IUserInfo, body: GetAssetsDto) {
     try {
-      if (!this.assertAdmin(userInfo)) return errorCode.CAN_NOT_DELETE;
-      const query = this.buildListQuery(body);
+      if (!this.canViewAssets(userInfo)) return errorCode.FORBIDDEN;
+      const query = this.buildListQuery(body, userInfo);
       if (+body.limit) {
         query.take(+body.limit).skip((+body.page - 1) * +body.limit);
       }
       const [rows, count] = await query.getManyAndCount();
-      return { ...errorCode.SUCCESS, data: { count, rows } };
+
+      let scopeCounts: { all: number; internal: number; client: number } | undefined;
+      if (this.isAdmin(userInfo) && !this.listDeletedTab(body)) {
+        const base = this.assetsRepository
+          .createQueryBuilder('assets')
+          .where('assets.deleted_at IS NULL');
+        const all = await base.getCount();
+        const internal = await this.assetsRepository
+          .createQueryBuilder('assets')
+          .where('assets.deleted_at IS NULL')
+          .andWhere('assets.ownership_type = :t', { t: 'internal' })
+          .getCount();
+        scopeCounts = { all, internal, client: Math.max(0, all - internal) };
+      }
+
+      return { ...errorCode.SUCCESS, data: { count, rows, scopeCounts } };
     } catch (error) {
       this.logger.error(error);
       return errorCode.EXCEPTION;
@@ -128,7 +216,7 @@ export class AssetsService {
 
   async countDeletedTab(userInfo: IUserInfo) {
     try {
-      if (!this.assertAdmin(userInfo)) return { ...errorCode.SUCCESS, data: 0 };
+      if (!this.isAdmin(userInfo)) return { ...errorCode.SUCCESS, data: 0 };
       const count = await this.assetsRepository.count({
         where: { deletedAt: Not(IsNull()) },
       });
@@ -141,9 +229,10 @@ export class AssetsService {
 
   async findOne(userInfo: IUserInfo, id: number) {
     try {
-      if (!this.assertAdmin(userInfo)) return errorCode.CAN_NOT_DELETE;
+      if (!this.canViewAssets(userInfo)) return errorCode.FORBIDDEN;
       const asset = await this.assetsRepository.findOne({ where: { id: +id } });
-      if (!asset) return errorCode.NOT_FOUND;
+      const denied = await this.assertCanReadAsset(userInfo, asset);
+      if (denied) return denied;
       return { ...errorCode.SUCCESS, data: asset };
     } catch (error) {
       this.logger.error(error);
@@ -153,17 +242,27 @@ export class AssetsService {
 
   async create(userInfo: IUserInfo, body: CreateAssetDto) {
     try {
-      if (!this.assertAdmin(userInfo)) return errorCode.CAN_NOT_DELETE;
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
       if (!body.companyId || !String(body.name || '').trim()) {
         return errorCode.VALIDATION_ERROR;
       }
       const company = await this.resolveCompany(+body.companyId, body.companyName);
       if (!company) return errorCode.NOT_FOUND;
 
+      const ownershipType = this.normalizeOwnership(body.ownershipType);
+      // Independent of ownership: only default client-owned assets to visible.
+      // Hired / leased / third_party / internal default hidden unless explicitly set.
+      const clientVisible =
+        body.clientVisible == null ? ownershipType === 'client' : Boolean(body.clientVisible);
+
       const asset = this.assetsRepository.create({
         name: String(body.name).trim(),
         assetTag: body.assetTag?.trim() || null,
         category: body.category?.trim() || null,
+        ownershipType,
+        clientVisible,
+        ownerCompanyId: body.ownerCompanyId ? +body.ownerCompanyId : company.companyId,
+        managingCompanyId: body.managingCompanyId ? +body.managingCompanyId : null,
         status: this.normalizeStatus(body.status),
         companyId: company.companyId,
         companyName: company.companyName,
@@ -195,7 +294,7 @@ export class AssetsService {
 
   async update(userInfo: IUserInfo, id: number, body: UpdateAssetDto) {
     try {
-      if (!this.assertAdmin(userInfo)) return errorCode.CAN_NOT_DELETE;
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
       const asset = await this.assetsRepository.findOne({ where: { id: +id } });
       if (!asset || asset.deletedAt) return errorCode.NOT_FOUND;
 
@@ -211,6 +310,16 @@ export class AssetsService {
       if (body.name !== undefined) asset.name = String(body.name).trim();
       if (body.assetTag !== undefined) asset.assetTag = body.assetTag?.trim() || null;
       if (body.category !== undefined) asset.category = body.category?.trim() || null;
+      if (body.ownershipType !== undefined) {
+        asset.ownershipType = this.normalizeOwnership(body.ownershipType);
+      }
+      if (body.clientVisible !== undefined) asset.clientVisible = Boolean(body.clientVisible);
+      if (body.ownerCompanyId !== undefined) {
+        asset.ownerCompanyId = body.ownerCompanyId ? +body.ownerCompanyId : null;
+      }
+      if (body.managingCompanyId !== undefined) {
+        asset.managingCompanyId = body.managingCompanyId ? +body.managingCompanyId : null;
+      }
       if (body.status !== undefined) asset.status = this.normalizeStatus(body.status);
       if (body.siteId !== undefined) asset.siteId = body.siteId ? +body.siteId : null;
       if (body.siteName !== undefined) asset.siteName = body.siteName?.trim() || null;
@@ -249,7 +358,7 @@ export class AssetsService {
 
   async remove(userInfo: IUserInfo, id: number) {
     try {
-      if (!this.assertAdmin(userInfo)) return errorCode.CAN_NOT_DELETE;
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
       const asset = await this.assetsRepository.findOne({ where: { id: +id } });
       if (!asset) return errorCode.NOT_FOUND;
 
@@ -271,13 +380,167 @@ export class AssetsService {
 
   async restore(userInfo: IUserInfo, id: number) {
     try {
-      if (!this.assertAdmin(userInfo)) return errorCode.CAN_NOT_DELETE;
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
       const asset = await this.assetsRepository.findOne({ where: { id: +id } });
       if (!asset?.deletedAt) return errorCode.NOT_FOUND;
       asset.deletedAt = null;
       asset.updatedBy = +userInfo.userId;
       asset.updatedAt = new Date();
       await this.assetsRepository.save(asset);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async listCategories(userInfo: IUserInfo, query?: { companyId?: string }) {
+    try {
+      if (!this.canViewAssets(userInfo)) return errorCode.FORBIDDEN;
+      const companyId = Number(query?.companyId) || 0;
+      const qb = this.categoryRepository
+        .createQueryBuilder('c')
+        .where('c.deletedAt IS NULL')
+        .andWhere('c.isActive = true')
+        .orderBy('c.name', 'ASC');
+      if (companyId > 0) {
+        qb.andWhere('(c.companyId IS NULL OR c.companyId = :companyId)', { companyId });
+      } else {
+        qb.andWhere('c.companyId IS NULL');
+      }
+      const rows = await qb.getMany();
+      return {
+        ...errorCode.SUCCESS,
+        data: {
+          count: rows.length,
+          rows,
+          names: rows.map((row) => row.name),
+        },
+      };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async createCategory(
+    userInfo: IUserInfo,
+    body: { name?: string; description?: string; iconKey?: string; companyId?: number | null },
+  ) {
+    try {
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
+      const name = String(body?.name || '').trim();
+      if (!name) return errorCode.VALIDATION_ERROR;
+      const companyId =
+        body?.companyId != null && Number(body.companyId) > 0 ? +body.companyId : null;
+      const existing = await this.categoryRepository
+        .createQueryBuilder('c')
+        .where('c.deletedAt IS NULL')
+        .andWhere('LOWER(c.name) = LOWER(:name)', { name })
+        .andWhere(
+          companyId ? 'c.companyId = :companyId' : 'c.companyId IS NULL',
+          companyId ? { companyId } : {},
+        )
+        .getOne();
+      if (existing) return errorCode.NAME_EXIST;
+      const row = this.categoryRepository.create({
+        name,
+        description: String(body?.description || '').trim() || null,
+        iconKey: String(body?.iconKey || '').trim() || null,
+        companyId,
+        organisationId: null,
+        isActive: true,
+        deletedAt: null,
+        createdBy: +userInfo.userId,
+        updatedBy: +userInfo.userId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      const saved = await this.categoryRepository.save(row);
+      return { ...errorCode.SUCCESS, data: saved };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async updateCategory(
+    userInfo: IUserInfo,
+    id: number,
+    body: { name?: string; description?: string; iconKey?: string; isActive?: boolean },
+  ) {
+    try {
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
+      const row = await this.categoryRepository.findOne({
+        where: { id: +id, deletedAt: IsNull() },
+      });
+      if (!row) return errorCode.NOT_FOUND;
+      const prevName = row.name;
+      if (body?.name != null) {
+        const name = String(body.name || '').trim();
+        if (!name) return errorCode.VALIDATION_ERROR;
+        const clash = await this.categoryRepository
+          .createQueryBuilder('c')
+          .where('c.deletedAt IS NULL')
+          .andWhere('c.id <> :id', { id: +id })
+          .andWhere('LOWER(c.name) = LOWER(:name)', { name })
+          .andWhere(
+            row.companyId != null ? 'c.companyId = :companyId' : 'c.companyId IS NULL',
+            row.companyId != null ? { companyId: row.companyId } : {},
+          )
+          .getOne();
+        if (clash) return errorCode.NAME_EXIST;
+        row.name = name;
+      }
+      if (body?.description !== undefined) {
+        row.description = String(body.description || '').trim() || null;
+      }
+      if (body?.iconKey !== undefined) {
+        row.iconKey = String(body.iconKey || '').trim() || null;
+      }
+      if (body?.isActive !== undefined) row.isActive = !!body.isActive;
+      row.updatedBy = +userInfo.userId;
+      row.updatedAt = new Date();
+      const saved = await this.categoryRepository.save(row);
+      if (prevName !== saved.name) {
+        await this.assetsRepository
+          .createQueryBuilder()
+          .update(Asset)
+          .set({ category: saved.name, updatedBy: +userInfo.userId, updatedAt: new Date() })
+          .where('category_id = :id OR LOWER(TRIM(category)) = LOWER(:prev)', {
+            id: saved.id,
+            prev: prevName,
+          })
+          .execute();
+      }
+      return { ...errorCode.SUCCESS, data: saved };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async removeCategory(userInfo: IUserInfo, id: number) {
+    try {
+      if (!this.canMutateAssets(userInfo)) return errorCode.FORBIDDEN;
+      const row = await this.categoryRepository.findOne({
+        where: { id: +id, deletedAt: IsNull() },
+      });
+      if (!row) return errorCode.NOT_FOUND;
+      const inUse = await this.assetsRepository
+        .createQueryBuilder('a')
+        .where('a.deletedAt IS NULL')
+        .andWhere('(a.categoryId = :id OR LOWER(TRIM(a.category)) = LOWER(:name))', {
+          id: +id,
+          name: row.name,
+        })
+        .getCount();
+      if (inUse > 0) return errorCode.CAN_NOT_DELETED;
+      row.deletedAt = new Date();
+      row.isActive = false;
+      row.updatedBy = +userInfo.userId;
+      row.updatedAt = new Date();
+      await this.categoryRepository.save(row);
       return errorCode.SUCCESS;
     } catch (error) {
       this.logger.error(error);

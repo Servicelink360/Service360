@@ -13,4 +13,18 @@ export class GetAssetsDto extends BaseRequest {
 
   @ApiProperty({ required: false })
   category?: string;
+
+  /** all | internal | client — admin filter for ownership bucket */
+  @ApiProperty({ required: false })
+  ownershipScope?: string;
+
+  /** internal | client | leased | hired | third_party */
+  @ApiProperty({ required: false })
+  ownershipType?: string;
+
+  @ApiProperty({ required: false })
+  siteId?: number;
+
+  @ApiProperty({ required: false })
+  condition?: string;
 }

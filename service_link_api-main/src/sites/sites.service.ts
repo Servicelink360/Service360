@@ -1737,6 +1737,13 @@ export class SitesService {
               .filter((id) => Number.isFinite(id) && id > 0),
           ),
         );
+        const companyIds = Array.from(
+          new Set(
+            (r.items || [])
+              .map((item) => Number((item as { companyId?: number | null }).companyId))
+              .filter((id) => Number.isFinite(id) && id > 0),
+          ),
+        );
         return {
           id: r.id,
           name: r.name,
@@ -1744,6 +1751,7 @@ export class SitesService {
           addressName: r.addressName,
           dropdownSortOrder: r.dropdownSortOrder ?? null,
           customerIds,
+          companyIds,
         };
       });
       if (userInfo.type === userType.STAFF) {

@@ -1,17 +1,18 @@
 import {
+  BarChartOutlined,
   SearchOutlined,
   DownloadOutlined,
   EditOutlined,
   DeleteOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
-import { ActionBtn, Fieldset, TableWrapper } from '@app/components/common/Common.styles';
+import { Fieldset, TableWrapper } from '@app/components/common/Common.styles';
 import Layout from '@app/components/layout/Layout';
 import { notification } from '@app/components';
 import { dateServerFormat, dateTimeFormat, pageData } from '@app/config/data.config';
 import { Col, Form, Row, DatePicker, Checkbox, Popconfirm, Modal } from 'antd';
 import moment from 'moment';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ButtonDiv, InformationDiv, StatusRow, UsersDiv } from '@app/components/common/container.style';
 import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { callAPIAsync } from '../../library/helpers/api';
@@ -26,6 +27,8 @@ import {
   auDatePickerToISO,
 } from '@app/library/helpers/australianDatetime';
 import { formatHoursBetween, formatTotalSeconds } from '@app/library/helpers/duration';
+import '../assets/asset-register.css';
+import AttendanceReportsPanel from './AttendanceReportsPanel';
 import './staff-attendance.css';
 
 const { RangePicker } = DatePicker;
@@ -173,6 +176,7 @@ const StaffAttendance: React.FC = () => {
   const [editRow, setEditRow] = useState<AttendanceItem | null>(null);
   const [editForm] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<'attendance' | 'reports'>('attendance');
 
   const getFilter = async (): Promise<any[]> => {
     const res = await callAPIAsync(serviceType.COMMON, `${endPoint.JOB_SITES}/getSites`, 'GET');
@@ -474,12 +478,101 @@ const StaffAttendance: React.FC = () => {
     return staffGroups.slice(start, start + limit).map((g) => ({ ...g, key: g.userId }));
   }, [staffGroups, page, limit]);
 
+  const punchCount = useMemo(
+    () => staffGroups.reduce((sum, g) => sum + g.items.length, 0),
+    [staffGroups],
+  );
+  const openCount = useMemo(
+    () =>
+      staffGroups.reduce(
+        (sum, g) => sum + g.items.filter((item) => item.checkIn && !item.checkOut).length,
+        0,
+      ),
+    [staffGroups],
+  );
+  const closedCount = punchCount - openCount;
+  const siteCount = useMemo(() => {
+    const names = new Set<string>();
+    staffGroups.forEach((g) => g.items.forEach((item) => names.add(item.siteName)));
+    return names.size;
+  }, [staffGroups]);
+  const clientHoursLabel = useMemo(() => {
+    let totalMs = 0;
+    staffGroups.forEach((g) => {
+      g.items.forEach((item) => {
+        if (!item.checkIn || !item.checkOut) return;
+        const a = moment(item.checkIn);
+        const b = moment(item.checkOut);
+        if (a.isValid() && b.isValid() && b.valueOf() > a.valueOf()) {
+          totalMs += b.valueOf() - a.valueOf();
+        }
+      });
+    });
+    return totalMs > 0 ? formatTotalSeconds(Math.floor(totalMs / 1000)) : '—';
+  }, [staffGroups]);
+
+  const metrics: [string, number | string, string][] = [
+    ['Staff', staffGroups.length, ''],
+    ['Sign-ins', punchCount, ''],
+    ['Sites', siteCount, 'blue'],
+    ['Completed', closedCount, ''],
+    ['Open shifts', openCount, 'amber'],
+    ['Total hours', totalHoursLabel || clientHoursLabel, ''],
+  ];
+
   return (
-    <Layout title="sidebar.staffAttendance" subtitle="staffAttendance.subtitle">
-      <UsersDiv>
-        <Form form={form} style={{ width: '100%' }} layout="vertical">
-          <StatusRow>
-            <Col md={18} sm={18} xs={24}>
+    <Layout title="Staff Attendance">
+      <div className="ast-page">
+        <header className="ast-heading">
+          <div>
+            <h1>Staff Attendance</h1>
+            <p>Track sign-in / sign-out records, hours and attendance reports</p>
+          </div>
+          {tab === 'attendance' ? (
+            <button type="button" className="ast-primary" onClick={exportExcel}>
+              <DownloadOutlined /> Export Excel
+            </button>
+          ) : null}
+        </header>
+
+        <section className="ast-metrics">
+          {metrics.map(([label, value, tone]) => (
+            <article key={label} className={`ast-metric ${tone}`.trim()}>
+              <strong>{value}</strong>
+              <span>{label}</span>
+            </article>
+          ))}
+        </section>
+
+        <nav className="ast-tabs" aria-label="Staff attendance sections">
+          <button
+            type="button"
+            className={tab === 'attendance' ? 'active' : ''}
+            onClick={() => setTab('attendance')}
+          >
+            <TeamOutlined /> Attendance
+          </button>
+          <button
+            type="button"
+            className={tab === 'reports' ? 'active' : ''}
+            onClick={() => setTab('reports')}
+          >
+            <BarChartOutlined /> Reports
+          </button>
+        </nav>
+
+        {tab === 'attendance' ? (
+          <section className="ast-panel">
+            <div className="ast-toolbar">
+              <h2>Attendance</h2>
+              <div className="ast-tools">
+                <button type="button" onClick={() => void handleSearch()} disabled={listLoading}>
+                  <SearchOutlined /> Search
+                </button>
+              </div>
+            </div>
+
+            <Form form={form} layout="vertical" style={{ marginBottom: 12 }}>
               <Row gutter={[12, 8]}>
                 <Col md={5} xs={24}>
                   <Fieldset>
@@ -509,14 +602,14 @@ const StaffAttendance: React.FC = () => {
                     />
                   </Fieldset>
                 </Col>
-                <Col md={6} xs={24}>
+                <Col md={7} xs={24}>
                   <Fieldset>
                     <Form.Item name="startDateEndDate" label="Start Date - End Date">
                       <RangePicker style={{ width: '100%' }} />
                     </Form.Item>
                   </Fieldset>
                 </Col>
-                <Col md={4} xs={24}>
+                <Col md={5} xs={24}>
                   <Fieldset>
                     <Form.Item
                       name="calculateTotalHours"
@@ -535,55 +628,42 @@ const StaffAttendance: React.FC = () => {
                   </Fieldset>
                 </Col>
               </Row>
-            </Col>
-            <Col
-              md={6}
-              xs={24}
-              style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end' }}
-            >
-              <ButtonDiv>
-                <ActionBtn
-                  type="primary"
-                  onClick={handleSearch}
-                  loading={listLoading}
-                  icon={<SearchOutlined />}
-                >
-                  {intl.formatMessage({ id: 'sidebar.users.search' })}
-                </ActionBtn>
-                <ActionBtn type="primary" onClick={exportExcel} icon={<DownloadOutlined />}>
-                  Excel
-                </ActionBtn>
-              </ButtonDiv>
-            </Col>
-          </StatusRow>
-        </Form>
+            </Form>
 
-        {totalHoursLabel ? (
-          <p className="staff-attendance-total-hours">Total hours (all staff): {totalHoursLabel}</p>
-        ) : null}
+            {totalHoursLabel ? (
+              <p className="staff-attendance-total-hours">
+                Total hours (all staff): {totalHoursLabel}
+              </p>
+            ) : null}
 
-        <InformationDiv>
-          <TableComponent
-            heightTable="auto"
-            pagination
-            tableClassName="staff-attendance-main"
-            columns={parentColumns}
-            onTableChange={onTableChange}
-            keys="userId"
-            page={page}
-            count={staffGroups.length}
-            limit={limit}
-            data={pagedGroups}
-            loading={listLoading}
-            expandedRowRender={expandedRowRender}
-            expandable
-            defaultExpandAllRows={false}
-            expandRowByClick={false}
-            rowExpandable={(record: StaffGroupRow) => record.items.length > 0}
-            totalUnit="staff"
-          />
-        </InformationDiv>
-      </UsersDiv>
+            <div className="ast-scroll ast-register-table-panel">
+              <TableComponent
+                heightTable="auto"
+                pagination
+                tableClassName="staff-attendance-main ast-register-table"
+                columns={parentColumns}
+                onTableChange={onTableChange}
+                keys="userId"
+                page={page}
+                count={staffGroups.length}
+                limit={limit}
+                data={pagedGroups}
+                loading={listLoading}
+                expandedRowRender={expandedRowRender}
+                expandable
+                defaultExpandAllRows={false}
+                expandRowByClick={false}
+                rowExpandable={(record: StaffGroupRow) => record.items.length > 0}
+                totalUnit="staff"
+              />
+            </div>
+          </section>
+        ) : (
+          <section className="ast-panel">
+            <AttendanceReportsPanel sites={sites} staffs={staffs} />
+          </section>
+        )}
+      </div>
 
       <Modal
         title="Edit sign in / sign out"

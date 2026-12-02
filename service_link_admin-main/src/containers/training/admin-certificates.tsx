@@ -1,5 +1,3 @@
-import Layout from '@app/components/layout/Layout';
-import { UsersDiv } from '@app/components/common/container.style';
 import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
 import { Button, Form, Input, Modal, Popconfirm, Space, Table, Tabs, Upload, message } from 'antd';
 import moment from 'moment';
@@ -13,7 +11,7 @@ import {
   CertificatePreview,
   defaultCertificateLayout,
 } from './certificatePreview';
-import { TrainingAdminChromeStyles } from './trainingAdminChrome';
+import { TrainingAdminShell } from './trainingAdminShell';
 
 const TrainingCertificatesPage: React.FC = () => {
   const history = useHistory();
@@ -369,23 +367,21 @@ const TrainingCertificatesPage: React.FC = () => {
 
   if (editing) {
     return (
-      <Layout title={isNew ? 'New certificate' : 'Edit certificate'}>
-        <TrainingAdminChromeStyles />
-        <UsersDiv>
-          <div className="ta-list-page">
-            <div className="ta-list-chrome">
-              <div className="ta-list-chrome-top">
-                <div>
-                  <h2 className="ta-list-chrome-title">{isNew ? 'New certificate' : 'Edit certificate'}</h2>
-                  <p className="ta-list-chrome-sub">
-                    Use {'{staff}'}, {'{title}'}, {'{modules}'}, {'{date}'}, {'{score}'}, {'{module}'}, {'{valid}'} and {'{code}'}. Each one is filled in when the certificate is issued.
-                  </p>
-                </div>
-                <Button icon={<ArrowLeftOutlined />} onClick={() => history.push('/training-admin/certificates')}>
-                  Back
-                </Button>
-              </div>
+      <TrainingAdminShell active="certificates">
+        <section className="ast-panel">
+          <div className="ast-toolbar">
+            <div>
+              <h2>{isNew ? 'New certificate' : 'Edit certificate'}</h2>
+              <p style={{ color: '#65756d', marginTop: 4, fontSize: 13 }}>
+                Use {'{staff}'}, {'{title}'}, {'{modules}'}, {'{date}'}, {'{score}'}, {'{module}'}, {'{valid}'} and {'{code}'}.
+              </p>
             </div>
+            <div className="ast-tools">
+              <button type="button" onClick={() => history.push('/training-admin/certificates')}>
+                <ArrowLeftOutlined /> Back
+              </button>
+            </div>
+          </div>
             <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
               <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                 <div style={{ flex: '1 1 420px', maxWidth: 560, background: '#fff', padding: 16, borderRadius: 12, border: '1px solid #e5e7eb' }}>
@@ -618,9 +614,8 @@ const TrainingCertificatesPage: React.FC = () => {
                 </div>
               )}
             </Modal>
-          </div>
-        </UsersDiv>
-      </Layout>
+        </section>
+      </TrainingAdminShell>
     );
   }
 
@@ -630,113 +625,96 @@ const TrainingCertificatesPage: React.FC = () => {
   });
 
   return (
-    <Layout title="Certificates">
-      <TrainingAdminChromeStyles />
-      <UsersDiv>
-        <div className="ta-list-page">
-          <div className="ta-list-chrome">
-            <div className="ta-list-chrome-top">
-              <div>
-                <h2 className="ta-list-chrome-title">Certificates</h2>
-                <p className="ta-list-chrome-sub">
-                  {certTab === 'issued'
-                    ? 'Staff and the certificates awarded to them.'
-                    : certTab === 'deleted'
-                      ? 'Certificates removed from the list. Restore them, or delete them permanently.'
-                      : 'Saved certificates. Assignments pick one of these.'}
-                </p>
-              </div>
-              <Space>
-                <Button icon={<ArrowLeftOutlined />} onClick={() => history.push('/training-admin')}>
-                  Back
-                </Button>
-                <Button
-                  icon={<ReloadOutlined />}
-                  onClick={() => {
-                    void load();
-                    void loadIssued();
-                    void loadDeleted();
-                  }}
-                  loading={loading || issuedLoading}
-                >
-                  Refresh
-                </Button>
-                {certTab === 'definitions' ? (
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => history.push('/training-admin/certificates/new')}
-                  >
-                    New
-                  </Button>
-                ) : null}
-              </Space>
-            </div>
+    <TrainingAdminShell
+      active="certificates"
+      primaryLabel="New Certificate"
+      onPrimary={() => history.push('/training-admin/certificates/new')}
+    >
+      <section className="ast-panel">
+        <div className="ast-toolbar">
+          <h2>Certificates</h2>
+          <div className="ast-tools">
+            <button
+              type="button"
+              onClick={() => {
+                void load();
+                void loadIssued();
+                void loadDeleted();
+              }}
+              disabled={loading || issuedLoading}
+            >
+              <ReloadOutlined /> Refresh
+            </button>
           </div>
-          <Tabs
-            activeKey={certTab}
-            onChange={setCertTab}
-            style={{ marginTop: 12 }}
-            items={[
-              { key: 'definitions', label: `Certificates (${rows.length})` },
-              { key: 'issued', label: `Awarded certificates (${issuedRows.length})` },
-              { key: 'deleted', label: `Deleted (${deletedRows.length})` },
-            ]}
-          />
-          {certTab === 'issued' ? (
-            <div className="ta-table-panel ta-cert-table">
-              <Table
-                rowKey="id"
-                loading={issuedLoading}
-                dataSource={issuedRows}
-                pagination={{ pageSize: 20 }}
-                locale={{ emptyText: 'No certificates have been awarded yet.' }}
-                columns={[
-                  { title: 'Staff', dataIndex: 'staffName', render: (value) => value || '-' },
-                  { title: 'Certificate', dataIndex: 'title' },
-                  { title: 'Code', dataIndex: 'code', width: 220, render: (value) => value || '-' },
-                  {
-                    title: 'Issued',
-                    dataIndex: 'issuedAt',
-                    width: 170,
-                    render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
-                  },
-                  {
-                    title: 'Action',
-                    key: 'actions',
-                    width: 110,
-                    align: 'right',
-                    render: (_, row) => (
-                      <Space
-                        size={4}
-                        className="new-reports-row-actions"
-                        style={{ width: '100%', justifyContent: 'flex-end' }}
-                      >
-                        <Button
-                          type="link"
-                          size="small"
-                          icon={<EyeOutlined />}
-                          aria-label="View"
-                          title="View"
-                          onClick={() => setViewRow({ ...row, issuedView: true })}
-                        />
-                        <Button
-                          type="link"
-                          size="small"
-                          icon={<PrinterOutlined />}
-                          aria-label="Print"
-                          title="Print"
-                          onClick={() => printIssued(row)}
-                        />
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          ) : certTab === 'deleted' ? (
-          <div className="ta-table-panel ta-cert-table">
+        </div>
+        <Tabs
+          activeKey={certTab}
+          onChange={setCertTab}
+          style={{ marginBottom: 8 }}
+          items={[
+            { key: 'definitions', label: `Certificates (${rows.length})` },
+            { key: 'issued', label: `Awarded (${issuedRows.length})` },
+            { key: 'deleted', label: `Deleted (${deletedRows.length})` },
+          ]}
+        />
+        {certTab === 'issued' ? (
+          <div className="ast-scroll ast-register-table-panel">
             <Table
+              className="ast-register-table"
+              rowKey="id"
+              loading={issuedLoading}
+              dataSource={issuedRows}
+              pagination={{ pageSize: 20 }}
+              locale={{ emptyText: 'No certificates have been awarded yet.' }}
+              columns={[
+                { title: 'Staff', dataIndex: 'staffName', render: (value) => value || '-' },
+                { title: 'Certificate', dataIndex: 'title' },
+                { title: 'Code', dataIndex: 'code', width: 220, render: (value) => value || '-' },
+                {
+                  title: 'Issued',
+                  dataIndex: 'issuedAt',
+                  width: 170,
+                  render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
+                },
+                {
+                  title: 'Action',
+                  key: 'actions',
+                  width: 110,
+                  align: 'right' as const,
+                  render: (_, row) => (
+                    <Space
+                      size={4}
+                      className="new-reports-row-actions"
+                      style={{ width: '100%', justifyContent: 'flex-end' }}
+                    >
+                      <Button
+                        type="link"
+                        size="small"
+                        className="ast-icon"
+                        icon={<EyeOutlined />}
+                        aria-label="View"
+                        title="View"
+                        onClick={() => setViewRow({ ...row, issuedView: true })}
+                      />
+                      <Button
+                        type="link"
+                        size="small"
+                        className="ast-icon"
+                        icon={<PrinterOutlined />}
+                        aria-label="Print"
+                        title="Print"
+                        onClick={() => printIssued(row)}
+                      />
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          </div>
+        ) : certTab === 'deleted' ? (
+          <div className="ast-scroll ast-register-table-panel">
+            <Table
+              className="ast-register-table"
               rowKey="id"
               loading={loading}
               dataSource={deletedRows}
@@ -760,12 +738,13 @@ const TrainingCertificatesPage: React.FC = () => {
                   title: 'Action',
                   key: 'actions',
                   width: 140,
-                  align: 'right',
+                  align: 'right' as const,
                   render: (_, row) => (
                     <Space size={4} style={{ width: '100%', justifyContent: 'flex-end' }}>
                       <Button
                         type="link"
                         size="small"
+                        className="ast-icon"
                         icon={<EyeOutlined />}
                         aria-label="View"
                         title="View"
@@ -777,7 +756,14 @@ const TrainingCertificatesPage: React.FC = () => {
                         cancelText="Cancel"
                         onConfirm={() => void restore(row.id)}
                       >
-                        <Button type="link" size="small" icon={<UndoOutlined />} aria-label="Restore" title="Restore" />
+                        <Button
+                          type="link"
+                          size="small"
+                          className="ast-icon"
+                          icon={<UndoOutlined />}
+                          aria-label="Restore"
+                          title="Restore"
+                        />
                       </Popconfirm>
                       <Popconfirm
                         title={
@@ -797,6 +783,7 @@ const TrainingCertificatesPage: React.FC = () => {
                           type="link"
                           danger
                           size="small"
+                          className="ast-icon"
                           icon={<DeleteOutlined />}
                           aria-label="Delete permanently"
                           title="Delete permanently"
@@ -808,9 +795,10 @@ const TrainingCertificatesPage: React.FC = () => {
               ]}
             />
           </div>
-          ) : (
-          <div className="ta-table-panel ta-cert-table">
+        ) : (
+          <div className="ast-scroll ast-register-table-panel">
             <Table
+              className="ast-register-table"
               rowKey="id"
               loading={loading}
               dataSource={rows}
@@ -828,7 +816,7 @@ const TrainingCertificatesPage: React.FC = () => {
                   title: 'Template',
                   dataIndex: 'templateKey',
                   width: 140,
-                  render: (_, row) => row.layout?.imageUrl ? 'Uploaded' : (row.templateKey || '—'),
+                  render: (_, row) => (row.layout?.imageUrl ? 'Uploaded' : row.templateKey || '—'),
                 },
                 {
                   title: 'Created at',
@@ -840,7 +828,7 @@ const TrainingCertificatesPage: React.FC = () => {
                   title: 'Action',
                   key: 'actions',
                   width: 140,
-                  align: 'right',
+                  align: 'right' as const,
                   render: (_, row) => (
                     <Space
                       size={4}
@@ -851,6 +839,7 @@ const TrainingCertificatesPage: React.FC = () => {
                       <Button
                         type="link"
                         size="small"
+                        className="ast-icon"
                         icon={<EditOutlined />}
                         aria-label="Edit"
                         title="Edit"
@@ -859,6 +848,7 @@ const TrainingCertificatesPage: React.FC = () => {
                       <Button
                         type="link"
                         size="small"
+                        className="ast-icon"
                         icon={<EyeOutlined />}
                         aria-label="View"
                         title="View"
@@ -882,6 +872,7 @@ const TrainingCertificatesPage: React.FC = () => {
                           type="link"
                           danger
                           size="small"
+                          className="ast-icon"
                           icon={<DeleteOutlined />}
                           aria-label="Delete"
                           title="Delete"
@@ -893,47 +884,46 @@ const TrainingCertificatesPage: React.FC = () => {
               ]}
             />
           </div>
-          )}
-        </div>
-        <Modal
-          title={viewRow?.title || 'Certificate'}
-          open={!!viewRow}
-          footer={null}
-          centered
-          wrapClassName="cert-view-modal"
-          onCancel={() => setViewRow(null)}
-          width={800}
-          style={{ top: 12, paddingBottom: 0 }}
-          bodyStyle={{ overflow: 'hidden', padding: '8px 16px 12px' }}
-          destroyOnClose
-        >
-          {viewRow ? (
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
-              <CertificatePreview
-                full
-                sample={!viewRow.issuedView}
-                title={viewRow.title}
-                layout={previewLayout(viewRow)}
-                values={
-                  viewRow.issuedView
-                    ? {
-                        staff: viewRow.staffName,
-                        title: viewRow.title,
-                        modules: viewRow.modules,
-                        date: viewRow.date,
-                        code: viewRow.code,
-                        score: viewRow.score,
-                        module: viewRow.moduleCode,
-                        valid: viewRow.valid,
-                      }
-                    : undefined
-                }
-              />
-            </div>
-          ) : null}
-        </Modal>
-      </UsersDiv>
-    </Layout>
+        )}
+      </section>
+      <Modal
+        title={viewRow?.title || 'Certificate'}
+        open={!!viewRow}
+        footer={null}
+        centered
+        wrapClassName="cert-view-modal"
+        onCancel={() => setViewRow(null)}
+        width={800}
+        style={{ top: 12, paddingBottom: 0 }}
+        bodyStyle={{ overflow: 'hidden', padding: '8px 16px 12px' }}
+        destroyOnClose
+      >
+        {viewRow ? (
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <CertificatePreview
+              full
+              sample={!viewRow.issuedView}
+              title={viewRow.title}
+              layout={previewLayout(viewRow)}
+              values={
+                viewRow.issuedView
+                  ? {
+                      staff: viewRow.staffName,
+                      title: viewRow.title,
+                      modules: viewRow.modules,
+                      date: viewRow.date,
+                      code: viewRow.code,
+                      score: viewRow.score,
+                      module: viewRow.moduleCode,
+                      valid: viewRow.valid,
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        ) : null}
+      </Modal>
+    </TrainingAdminShell>
   );
 };
 

@@ -54,7 +54,8 @@ const routes = [
 	{ path: 'team-meeting', component: asyncComponent(() => import('@app/containers/meetings/start')), exact: true },
 	{ path: 'meeting-history', component: asyncComponent(() => import('@app/containers/meetings/history')), exact: true },
 	{ path: 'meetings/:meetingId', component: asyncComponent(() => import('@app/containers/meetings')), exact: true },
-	{ path: 'ppe-report', component: asyncComponent(() => import('@app/containers/blank')) },
+	{ path: 'ppe-report', component: asyncComponent(() => import('@app/containers/reports/ppe-report')) },
+	{ path: 'asset-report', component: asyncComponent(() => import('@app/containers/reports/asset-report')) },
 	{ path: 'action-plans', component: asyncComponent(() => import('@app/containers/blank')) },
 	{ path: 'incident-report', component: asyncComponent(() => import('@app/containers/reports/incident-report')) },
 	{ path: 'my-certificates', component: asyncComponent(() => import('@app/containers/training/my-certificates')), exact: true },
@@ -70,7 +71,9 @@ const routes = [
 	{ path: 'induction', component: asyncComponent(() => import('@app/containers/training/induction')) },
 	{ path: 'asset-register', component: asyncComponent(() => import('@app/containers/assets')) },
 	{ path: 'assets', component: asyncComponent(() => import('@app/containers/assets')) },
-	{ path: 'manageme-PPE', component: asyncComponent(() => import('@app/containers/blank')) },
+	{ path: 'ppe-management', component: asyncComponent(() => import('@app/containers/ppe-management')) },
+	/** Legacy Management PPE URL → PPE Management */
+	{ path: 'manageme-PPE', component: asyncComponent(() => import('@app/containers/ppe-management')) },
 
 
 	{ path: 'tickets', component: asyncComponent(() => import('@app/containers/tickets')) },

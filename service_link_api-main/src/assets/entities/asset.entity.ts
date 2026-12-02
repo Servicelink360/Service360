@@ -10,14 +10,37 @@ export class Asset extends BaseEntity {
   @Column({ name: 'asset_tag', type: 'varchar', length: 120, nullable: true })
   assetTag?: string | null;
 
-  /** Free-text category (admin-defined). */
+  /** Free-text category (kept for display / migration; prefer category_id). */
   @Column({ type: 'varchar', length: 255, nullable: true })
   category?: string | null;
+
+  @Column({ name: 'category_id', type: 'int', nullable: true })
+  categoryId?: number | null;
+
+  /**
+   * Ownership: internal | client | leased | hired | third_party
+   * internal = subscriber/operator-owned; client = customer company asset.
+   */
+  @Column({ name: 'ownership_type', type: 'varchar', length: 40, default: 'client' })
+  ownershipType: string;
+
+  /** When true, customers of company_id may view this asset (read-only by default). */
+  @Column({ name: 'client_visible', type: 'boolean', default: true })
+  clientVisible: boolean;
+
+  /** Legal owner company (optional; defaults to company_id for client assets). */
+  @Column({ name: 'owner_company_id', type: 'int', nullable: true })
+  ownerCompanyId?: number | null;
+
+  /** Managing service provider company (optional). */
+  @Column({ name: 'managing_company_id', type: 'int', nullable: true })
+  managingCompanyId?: number | null;
 
   /** active | maintenance | retired | disposed */
   @Column({ type: 'varchar', length: 40, default: 'active' })
   status: string;
 
+  /** Associated client / customer company (customer_companies.id). */
   @Column({ name: 'company_id' })
   companyId: number;
 

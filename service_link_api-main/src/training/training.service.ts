@@ -1898,9 +1898,17 @@ export class TrainingService {
     if (!this.isAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Admin only' };
     const module = await this.modulesRepo.findOne({ where: { id } });
     if (!module) return { ...errorCode.NOT_FOUND, message: 'Module not found' };
+    if (module.deletedAt) {
+      const manager = this.modulesRepo.manager;
+      await manager.query(`DELETE FROM training_quiz_attempts WHERE module_id = $1`, [id]);
+      await manager.query(`DELETE FROM training_progress WHERE module_id = $1`, [id]);
+      await manager.query(`DELETE FROM training_assignments WHERE module_id = $1`, [id]);
+      await this.modulesRepo.delete(id);
+      return { ...errorCode.SUCCESS, data: true, message: 'Module permanently deleted' };
+    }
     module.deletedAt = new Date();
     await this.modulesRepo.save(module);
-    return { ...errorCode.SUCCESS, data: true };
+    return { ...errorCode.SUCCESS, data: true, message: 'Module moved to Deleted' };
   }
 
   async adminRestoreModule(user: IUserInfo, id: number) {

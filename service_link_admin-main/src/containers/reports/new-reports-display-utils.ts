@@ -5,12 +5,46 @@ import moment from "moment";
 import { userType } from "../../constants/statusUser";
 import { EM_DASH } from "./new-reports-field-utils";
 
-/** PDF URLs from the API are usually absolute; older rows may store `public/pdf/...` only — resolve against the API origin so links work from the admin SPA. */
+function isLocalHost(hostname: string) {
+  const h = String(hostname || "").toLowerCase();
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
+}
+
+/**
+ * Public file base for PDF links — never prefer localhost.
+ * Absolute non-local URLs (S3 / BASE_UPLOAD_URL) pass through unchanged.
+ */
+function publicFileBase(): string {
+  const api = String(urlConfig.orderApiURL || "").trim();
+  try {
+    if (api) {
+      const u = new URL(api);
+      if (!isLocalHost(u.hostname)) return api.replace(/\/+$/, "");
+    }
+  } catch {
+    /* ignore */
+  }
+  // Same public upload host New Reports / API use when S3 is off.
+  return "http://3.104.215.45:8001";
+}
+
+/** PDF URLs from the API are usually absolute; older rows may store `public/pdf/...` only. */
 export function resolveReportPdfHref(raw: unknown): string {
   const s = typeof raw === "string" ? raw.trim() : "";
   if (!s) return "";
-  if (/^https?:\/\//i.test(s)) return s;
-  const base = String(urlConfig.orderApiURL || "").replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      if (!isLocalHost(u.hostname)) return s;
+      // Rewrite localhost PDF links to the internal public host (same idea as New Reports S3/public URLs).
+      const base = publicFileBase();
+      const baseUrl = new URL(base.endsWith("/") ? base : `${base}/`);
+      return `${baseUrl.origin}${u.pathname}${u.search}${u.hash}`;
+    } catch {
+      return s;
+    }
+  }
+  const base = publicFileBase();
   const path = s.replace(/^\/+/, "");
   return path ? `${base}/${path}` : "";
 }
@@ -245,4 +279,56 @@ export function getCustomReportFieldValue(row: any, fieldName: string): string {
 
 export function formatIncidentType(row: any): string {
   return getCustomReportFieldValue(row, "Incident type") || EM_DASH;
+}
+
+/** Template name for PPE / Asset report lists. */
+export function formatReportTemplateName(row: any): string {
+  const tpl = String(row?.reportTemplate?.name || "").trim();
+  if (tpl) return tpl;
+  const task = String(row?.taskName || "").trim();
+  if (task) {
+    const cleaned = task.replace(/^\[Sample\]\s*/i, "").split(/[—\-–]/)[0].trim();
+    if (cleaned) return cleaned;
+  }
+  return EM_DASH;
+}
+
+export function formatPpeItem(row: any): string {
+  return (
+    getCustomReportFieldValue(row, "PPE item / type") ||
+    getCustomReportFieldValue(row, "PPE item") ||
+    getCustomReportFieldValue(row, "Required PPE") ||
+    EM_DASH
+  );
+}
+
+export function formatPpeResult(row: any): string {
+  return (
+    getCustomReportFieldValue(row, "Result") ||
+    getCustomReportFieldValue(row, "Compliance result") ||
+    getCustomReportFieldValue(row, "Condition") ||
+    EM_DASH
+  );
+}
+
+export function formatAssetName(row: any): string {
+  return getCustomReportFieldValue(row, "Asset name") || EM_DASH;
+}
+
+export function formatAssetCondition(row: any): string {
+  return (
+    getCustomReportFieldValue(row, "Condition") ||
+    getCustomReportFieldValue(row, "Fault severity") ||
+    getCustomReportFieldValue(row, "Status") ||
+    EM_DASH
+  );
+}
+
+export function formatAssetStatus(row: any): string {
+  return (
+    getCustomReportFieldValue(row, "Status") ||
+    getCustomReportFieldValue(row, "Result") ||
+    getCustomReportFieldValue(row, "Is the asset still in service?") ||
+    EM_DASH
+  );
 }

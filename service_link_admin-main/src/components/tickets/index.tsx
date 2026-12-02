@@ -13,13 +13,19 @@ import { BodyModalWrap } from '@app/components/common/modal.style'
 import { dateTimeFormat } from '@app/config/data.config'
 import { getBase64, sprintf } from '@app/lib/helpers/utility'
 import actions from '@app/redux/tickets/actions'
+import { notificationComponent } from '@app/components/common/Notification/index'
 import { Col, Form, Modal, Row, Upload, Image } from 'antd'
 import moment from 'moment'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useDispatch } from 'react-redux'
 import endPoint from '../../constants/endPoint'
 import serviceType from '../../constants/serviceType'
+import {
+    isOtherSiteId,
+    OTHER_SITE_ID,
+    OTHER_SITE_OPTION,
+} from '../../constants/reportFaultSites'
 import { callAPIAsync } from '../../library/helpers/api'
 import FormSelect from "@app/components/common/FormItem/Select";
 import SvCheckBox from '../common/FormItem/Checkbox'
@@ -55,11 +61,24 @@ const Index = (props: IProps) => {
     const [previewImage, setPreviewImage] = useState('');
     const [fileList, setFileList] = useState<any>(tmpFileList)
     const [files, setFiles] = useState(data && data.attachFiles ? JSON.parse(data.attachFiles) : [])
+    const [isOtherSite, setIsOtherSite] = useState(false)
     const profileRaw = localStorage.getItem('profile');
     let profile = null;
     if (profileRaw) {
         profile = JSON.parse(profileRaw)
     }
+    const watchedSiteId = Form.useWatch('siteId', form)
+    const siteOptionsWithOther = useMemo(() => {
+        let base = sites || [];
+        if (data?.siteId != null && !isOtherSiteId(data.siteId)) {
+            const siteId = Number(data.siteId);
+            if (Number.isFinite(siteId) && siteId > 0 && !base.some((s: any) => Number(s.id) === siteId)) {
+                base = [{ id: siteId, name: data.siteName || `Site #${siteId}` }, ...base];
+            }
+        }
+        return [...base, OTHER_SITE_OPTION];
+    }, [sites, data])
+
     const handlePreview = async (file) => {
         if (!file.url && !file.preview) {
             file.preview = await getBase64(file.originFileObj);
@@ -72,6 +91,7 @@ const Index = (props: IProps) => {
     useEffect(() => {
         if (isSuccess) {
             form.resetFields();
+            setIsOtherSite(false);
         }
     }, [isSuccess, form])
 
@@ -107,22 +127,35 @@ const Index = (props: IProps) => {
             onError?.(error);
         }
     };
-    const siteId = data?.siteId;
-    const getService = useCallback(async () => {
-        if (siteId == null) return;
-        const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getServicesBySite", 'GET', { siteId });
+
+    const loadServicesForSite = useCallback(async (siteId?: number | null) => {
+        const params =
+            siteId != null && Number(siteId) > 0 ? { siteId: Number(siteId) } : {};
+        const res = await callAPIAsync(
+            serviceType.COMMON,
+            endPoint.JOB_SITES + "/getServicesBySite",
+            'GET',
+            params,
+        );
         if (res && res.data) {
             setServices(res.data)
+        } else {
+            setServices([])
         }
-    }, [siteId])
-    useEffect(() => {
-        if (data) {
-            form.setFieldsValue({ ...data })
-            form.setFieldsValue({ priority: +data.priority === 1 ? true : false })
-            getService()
+    }, [])
 
-        }
-    }, [data, form, getService])
+    useEffect(() => {
+        if (!data) return;
+        const other = data.siteId == null || isOtherSiteId(data.siteId);
+        setIsOtherSite(other);
+        form.setFieldsValue({
+            ...data,
+            siteId: other ? OTHER_SITE_ID : data.siteId,
+            otherSiteName: other ? (data.siteName || '') : undefined,
+            priority: +data.priority === 1,
+        })
+        void loadServicesForSite(other ? null : data.siteId)
+    }, [data, form, loadServicesForSite])
 
     const validateMessages = {
         required: intl.formatMessage({ id: 'form.error.Required' }),
@@ -131,7 +164,14 @@ const Index = (props: IProps) => {
 
     const onFinishSave = async (closeable: boolean = true) => {
         const values = await form.validateFields();
-        let tmp = { ...values }
+        const otherSite = isOtherSiteId(values.siteId);
+        const otherSiteName = values.otherSiteName?.trim() ?? '';
+        if (otherSite && !otherSiteName) {
+            notificationComponent('error', 3, 'Site name is required', '');
+            return;
+        }
+
+        let tmp: any = { ...values }
         if (values.priority === true) {
             tmp.priority = 1;
         } else {
@@ -141,11 +181,18 @@ const Index = (props: IProps) => {
         if (Service) {
             tmp.serviceName = Service.name
         }
-        const site = sites.find(c => c.id === values.siteId);
-        if (site) {
-            tmp.siteName = site.name
+        if (otherSite) {
+            tmp.siteId = OTHER_SITE_ID;
+            tmp.isOtherSite = true;
+            tmp.siteName = otherSiteName;
+        } else {
+            const site = siteOptionsWithOther.find(c => Number(c.id) === Number(values.siteId));
+            if (site) {
+                tmp.siteName = site.name
+            }
+            tmp.isOtherSite = false;
         }
-
+        delete tmp.otherSiteName;
 
         if (profile && +profile.type === 1) {
             tmp.customerName = profile.fullName || profile.customerName || ''
@@ -223,25 +270,45 @@ const Index = (props: IProps) => {
                                     name='siteId'
                                     allowClear={true}
                                     label={"Sites"}
-                                    options={sites}
+                                    options={siteOptionsWithOther}
                                     className="break-line"
                                     optionValue={'id'}
                                     optionLabel={'name'}
                                     isRequired={true}
                                     onChange={async (value) => {
-                                        // getStaff(data.id, form.getFieldValue('serviceId'), form.getFieldValue('customerId'));
-                                        form.setFieldsValue({ staffId: null });
-                                        form.setFieldsValue({ serviceId: null });
-
-                                        const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getServicesBySite", 'GET', { siteId: value.id });
-                                        if (res && res.data) {
-                                            setServices(res.data)
+                                        form.setFieldsValue({ staffId: null, serviceId: null });
+                                        if (value == null) {
+                                            setIsOtherSite(false);
+                                            form.setFieldsValue({ otherSiteName: undefined });
+                                            setServices([]);
+                                            return;
                                         }
+                                        if (isOtherSiteId(value.id)) {
+                                            setIsOtherSite(true);
+                                            form.setFieldsValue({
+                                                siteId: OTHER_SITE_ID,
+                                                otherSiteName: undefined,
+                                            });
+                                            await loadServicesForSite(null);
+                                            return;
+                                        }
+                                        setIsOtherSite(false);
+                                        form.setFieldsValue({ otherSiteName: undefined });
+                                        await loadServicesForSite(value.id);
                                     }}
                                 />
+                                {isOtherSite ? (
+                                    <InputForm
+                                        className="break-line"
+                                        name="otherSiteName"
+                                        label="Site name"
+                                        isRequired={true}
+                                        Max={200}
+                                    />
+                                ) : null}
                             </Fieldset>
                         </Col>
-                        {form.getFieldValue('siteId') || data?.serviceId ? <Col md={12} sm={12} xs={24} className="padding-media-max-576">
+                        {watchedSiteId || data?.serviceId ? <Col md={12} sm={12} xs={24} className="padding-media-max-576">
                             <Fieldset>
                                 <FormSelect
                                     name='serviceId'
@@ -252,13 +319,9 @@ const Index = (props: IProps) => {
                                     optionValue={'id'}
                                     optionLabel={'name'}
                                     isRequired={true}
-                                    onChange={async (value) => {
+                                    onChange={async () => {
                                         form.setFieldsValue({ staffId: null });
                                         form.setFieldsValue({ customerId: null });
-                                        // const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getCustomersBySite", 'GET', { siteId: form.getFieldValue('siteId'), serviceId: value.id });
-                                        // if (res && res.data) {
-                                        //     setCustomers(res.data)
-                                        // }
                                     }}
 
                                 />

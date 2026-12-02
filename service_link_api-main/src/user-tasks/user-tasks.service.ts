@@ -122,7 +122,7 @@ export class UserTasksService {
     return row.type === 'CUSTOM' && +row.staffId === userId && +row.createdBy === userId;
   }
 
-  /** Exclude INCIDENT / SAFETY_AUDIT from general CUSTOM lists (own sidebar pages). */
+  /** Exclude own-page categories from general CUSTOM lists (own sidebar pages). */
   private applyOwnPageCustomCategoryExclude(
     query: import('typeorm').SelectQueryBuilder<UserTask>,
     templateCategory?: string,
@@ -132,7 +132,7 @@ export class UserTasksService {
       `NOT EXISTS (
         SELECT 1 FROM report_templates rt_own
         WHERE rt_own.id = usertasks.report_template_id
-          AND UPPER(TRIM(COALESCE(rt_own.category, ''))) IN ('INCIDENT', 'SAFETY_AUDIT')
+          AND UPPER(TRIM(COALESCE(rt_own.category, ''))) IN ('INCIDENT', 'SAFETY_AUDIT', 'PPE', 'ASSET')
       )`,
     );
   }
@@ -1305,6 +1305,9 @@ export class UserTasksService {
         .leftJoin('usertasks.createdUser', 'createdUser')
         .addSelect(['createdUser.fullName', 'createdUser.username', 'createdUser.type'])
       query.leftJoinAndSelect('usertasks.reports', 'reports')
+      if (body.type === 'CUSTOM') {
+        query.leftJoinAndSelect('usertasks.reportTemplate', 'reportTemplate');
+      }
       const orderDir = body.orderValue === 'ASC' ? 'ASC' : 'DESC';
       if (body.orderBy === 'staffFullName') {
         query.orderBy('staff.fullName', orderDir).addOrderBy('usertasks.id', 'DESC');

@@ -25,7 +25,15 @@ import { useColorModeOptional } from "@app/context/ColorModeContext";
 import { useDispatch } from "react-redux";
 import { useIntl } from "react-intl";
 import dashboardActions from "@app/redux/dashboard/actions";
-import { dJobStatus, userType, INCIDENT_REPORT_CATEGORY, SAFETY_AUDIT_CATEGORY, NEW_REPORTS_OWN_PAGE_CATEGORIES } from "../../constants/statusUser";
+import {
+  dJobStatus,
+  userType,
+  INCIDENT_REPORT_CATEGORY,
+  SAFETY_AUDIT_CATEGORY,
+  PPE_REPORT_CATEGORY,
+  ASSET_REPORT_CATEGORY,
+  NEW_REPORTS_OWN_PAGE_CATEGORIES,
+} from "../../constants/statusUser";
 import { fixTextEncoding } from "@app/library/report-templates/templateItemUtils";
 import {
   EM_DASH,
@@ -88,10 +96,16 @@ import {
   REPORT_LIST_SEP,
   REPORT_TIME_PICKER_FORMAT,
   buildReportDisplayTitle,
+  formatAssetCondition,
+  formatAssetName,
+  formatAssetStatus,
   formatCustomerDisplayName,
   formatIncidentType,
   formatMobileReportCardTitle,
+  formatPpeItem,
+  formatPpeResult,
   formatReportSubmittedAt,
+  formatReportTemplateName,
   formatReportViewDate,
   formatReportViewTime,
   formatSubmittedByRow,
@@ -1745,6 +1759,10 @@ const NewReports: React.FC<{
     String(lockedTemplateCategory || "").toUpperCase() === INCIDENT_REPORT_CATEGORY;
   const isSafetyAuditMode =
     String(lockedTemplateCategory || "").toUpperCase() === SAFETY_AUDIT_CATEGORY;
+  const isPpeReportMode =
+    String(lockedTemplateCategory || "").toUpperCase() === PPE_REPORT_CATEGORY;
+  const isAssetReportMode =
+    String(lockedTemplateCategory || "").toUpperCase() === ASSET_REPORT_CATEGORY;
   const dispatch = useDispatch();
   const refreshDashboard = useCallback(() => {
     dispatch(dashboardActions.getData({ startDate: "", endDate: "" }));
@@ -2635,12 +2653,24 @@ const NewReports: React.FC<{
   const formReportKindLabel = useMemo(() => {
     if (isIncidentReportMode) return "Incident Report";
     if (isSafetyAuditMode) return "Safety Audit";
+    if (isPpeReportMode) {
+      return String(activeFormTemplate?.name || "").trim() || "PPE Report";
+    }
+    if (isAssetReportMode) {
+      return String(activeFormTemplate?.name || "").trim() || "Asset Report";
+    }
     const cat = String(activeFormTemplate?.category || "").toUpperCase();
     if (cat === INCIDENT_REPORT_CATEGORY) return "Incident Report";
     if (cat === SAFETY_AUDIT_CATEGORY) return "Safety Audit";
+    if (cat === PPE_REPORT_CATEGORY) {
+      return String(activeFormTemplate?.name || "").trim() || "PPE Report";
+    }
+    if (cat === ASSET_REPORT_CATEGORY) {
+      return String(activeFormTemplate?.name || "").trim() || "Asset Report";
+    }
     const name = String(activeFormTemplate?.name || "").trim();
     return name || "";
-  }, [isIncidentReportMode, isSafetyAuditMode, activeFormTemplate]);
+  }, [isIncidentReportMode, isSafetyAuditMode, isPpeReportMode, isAssetReportMode, activeFormTemplate]);
 
   const formModalTitle = editing
     ? +editing.status === dJobStatus.INPROGRESS
@@ -2658,7 +2688,11 @@ const NewReports: React.FC<{
     ? "New Incident Report"
     : isSafetyAuditMode
       ? "New Safety Audit"
-      : "New";
+      : isPpeReportMode
+        ? "New PPE Report"
+        : isAssetReportMode
+          ? "New Asset Report"
+          : "New";
 
   /** Form copy for incident fields even when opened from New Reports. */
   const isIncidentForm =
@@ -4548,7 +4582,15 @@ const NewReports: React.FC<{
 
       const siteDept = isIncidentReportMode
         ? String(r.siteName || "").trim() || "—"
-        : [r.siteName, r.serviceName].filter(Boolean).join(REPORT_LIST_SEP) || "—";
+        : isPpeReportMode
+          ? [r.siteName, formatPpeItem(r) !== EM_DASH ? formatPpeItem(r) : formatReportTemplateName(r)]
+              .filter((part) => part && part !== EM_DASH)
+              .join(REPORT_LIST_SEP) || "—"
+          : isAssetReportMode
+            ? [r.siteName, formatAssetName(r) !== EM_DASH ? formatAssetName(r) : formatReportTemplateName(r)]
+                .filter((part) => part && part !== EM_DASH)
+                .join(REPORT_LIST_SEP) || "—"
+            : [r.siteName, r.serviceName].filter(Boolean).join(REPORT_LIST_SEP) || "—";
 
       return (
         <MobileReportCardShell key={r.id} $dark={mobileUiDark} $highlight={highlighted}>
@@ -4597,7 +4639,11 @@ const NewReports: React.FC<{
                     $dark={mobileUiDark}
                     className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
                   >
-                    {isIncidentReportMode ? "Reported by" : "Submitted by"}
+                    {isIncidentReportMode
+                      ? "Reported by"
+                      : isPpeReportMode || isAssetReportMode
+                        ? "Inspected by"
+                        : "Submitted by"}
                   </MobileReportCardLabel>
                   <MobileReportCardValue
                     $dark={mobileUiDark}
@@ -4622,7 +4668,99 @@ const NewReports: React.FC<{
                   </MobileReportCardValue>
                 </MobileReportCardDetailRow>
                 ) : null}
-                {!isIncidentReportMode ? (
+                {isPpeReportMode ? (
+                  <>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Report type
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatReportTemplateName(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        PPE item
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatPpeItem(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Result
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatPpeResult(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                  </>
+                ) : null}
+                {isAssetReportMode ? (
+                  <>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Report type
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatReportTemplateName(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Asset
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatAssetName(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Condition
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatAssetCondition(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                  </>
+                ) : null}
+                {!isIncidentReportMode && !isPpeReportMode && !isAssetReportMode ? (
                 <MobileReportCardDetailRow>
                   <MobileReportCardLabel
                     $dark={mobileUiDark}
@@ -4646,7 +4784,11 @@ const NewReports: React.FC<{
                     $dark={mobileUiDark}
                     className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
                   >
-                    {isIncidentReportMode ? "Reported by" : "Submitted by"}
+                    {isIncidentReportMode
+                      ? "Reported by"
+                      : isPpeReportMode || isAssetReportMode
+                        ? "Inspected by"
+                        : "Submitted by"}
                   </MobileReportCardLabel>
                   <MobileReportCardValue
                     $dark={mobileUiDark}
@@ -4670,6 +4812,70 @@ const NewReports: React.FC<{
                     {formatIncidentType(r)}
                   </MobileReportCardValue>
                 </MobileReportCardDetailRow>
+                ) : null}
+                {isPpeReportMode ? (
+                  <>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        PPE item
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatPpeItem(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Result
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatPpeResult(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                  </>
+                ) : null}
+                {isAssetReportMode ? (
+                  <>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Asset
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatAssetName(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                    <MobileReportCardDetailRow>
+                      <MobileReportCardLabel
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-label" : undefined}
+                      >
+                        Condition
+                      </MobileReportCardLabel>
+                      <MobileReportCardValue
+                        $dark={mobileUiDark}
+                        className={mobileUiDark ? "nr-mobile-report-meta-value" : undefined}
+                      >
+                        {formatAssetCondition(r)}
+                      </MobileReportCardValue>
+                    </MobileReportCardDetailRow>
+                  </>
                 ) : null}
               </>
             ) : null}
@@ -4740,136 +4946,78 @@ const NewReports: React.FC<{
       mobileDarkBtnDefaultStyle,
       handleOpenReportPdf,
       isIncidentReportMode,
+      isPpeReportMode,
+      isAssetReportMode,
       pendingPdfIds,
     ],
   );
 
-  const columns = [
-    ...(Number(profileType) !== userType.CUSTOMER
-      ? [
-          {
-            title: isIncidentReportMode
-              ? "Reported by"
-              : +profileType === userType.ADMIN
-                ? "Submitted by"
-                : "Staff",
-            key: "staffFullName",
-            dataIndex: "staffFullName",
-            width: 150,
-            ellipsis: true,
-            ...(+profileType === userType.ADMIN ? tableSorter : {}),
-            sortOrder: +profileType === userType.ADMIN ? sortOrderFor("staffFullName") : undefined,
-            render: (_: unknown, r: any) => formatSubmittedByRow(r),
-          },
-        ]
-      : []),
-    {
-      title: "Job Site",
-      dataIndex: "siteName",
-      width: 280,
-      ...tableSorter,
-      sortOrder: sortOrderFor("siteName"),
-      render: (_: unknown, r: any) => renderClamp2(r.siteName),
-    },
-    ...(isIncidentReportMode
-      ? [
-          {
-            title: "Incident type",
-            key: "incidentType",
-            width: 160,
-            ellipsis: true,
-            render: (_: unknown, r: any) => renderClamp2(formatIncidentType(r)),
-          },
-        ]
-      : []),
-    ...(!isIncidentReportMode
-      ? [
-          {
-            title: "Service",
-            dataIndex: "serviceName",
-            width: 200,
-            ...tableSorter,
-            sortOrder: sortOrderFor("serviceName"),
-            render: (_: unknown, r: any) => renderClamp2(r.serviceName),
-          },
-        ]
-      : []),
-    ...(Number(profileType) === userType.ADMIN && !isIncidentReportMode
-      ? [
-          {
-            title: "Customer",
-            key: "customerName",
-            dataIndex: "customerName",
-            width: 240,
-            ...tableSorter,
-            sortOrder: sortOrderFor("customerName"),
-            render: (_: unknown, r: any) => renderClamp2(formatCustomerDisplayName(r)),
-          },
-        ]
-      : []),
-    {
-      title: "Submitted",
-      key: "submittedAt",
-      columnKey: "submittedAt",
-      dataIndex: "submittedAt",
-      width: 155,
-      ...submittedColumnSorter,
-      sortOrder: sortOrderFor("submittedAt"),
-      render: (_: unknown, r: any) => (
-        <span>
-          {formatReportSubmittedAt(r)}
-          {+r.status === dJobStatus.INPROGRESS ? (
-            <Tag color="orange" style={{ marginLeft: 6 }}>
-              Draft
-            </Tag>
-          ) : null}
-        </span>
-      ),
-    },
-    {
-      title: "Report file",
-      key: "reportPdf",
-      width: 56,
-      align: "center" as const,
-      render: (_: unknown, r: any) => {
-        const href = resolveReportPdfHref(getReportPdfField(r));
-        if (!href) {
-          if (pendingPdfIds.has(+r.id)) {
-            return (
-              <Button
-                type="link"
-                size="small"
-                loading
-                disabled
-                icon={<FilePdfOutlined />}
-                aria-label="Preparing PDF"
-                style={tableLinkIconBtnStyle}
-              />
-            );
-          }
-          return <span style={{ color: "#bfbfbf" }}>{EM_DASH}</span>;
-        }
-        const label = reportPdfLinkLabel(r, href);
-        return (
-          <Tooltip title={label || "Open or download PDF"}>
+  const pdfColumn = {
+    title: "PDF",
+    key: "reportPdf",
+    width: 56,
+    align: "center" as const,
+    render: (_: unknown, r: any) => {
+      const href = resolveReportPdfHref(getReportPdfField(r));
+      if (!href) {
+        if (pendingPdfIds.has(+r.id)) {
+          return (
             <Button
               type="link"
               size="small"
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={label || "Open report PDF"}
+              loading
+              disabled
               icon={<FilePdfOutlined />}
+              aria-label="Preparing PDF"
               style={tableLinkIconBtnStyle}
-              onClick={() => {
-                void markReportOpenedForViewer(r);
-              }}
             />
-          </Tooltip>
-        );
-      },
+          );
+        }
+        return <span style={{ color: "#bfbfbf" }}>{EM_DASH}</span>;
+      }
+      const label = reportPdfLinkLabel(r, href);
+      return (
+        <Tooltip title={label || "Open or download PDF"}>
+          <Button
+            type="link"
+            size="small"
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={label || "Open report PDF"}
+            icon={<FilePdfOutlined />}
+            style={tableLinkIconBtnStyle}
+            onClick={() => {
+              void markReportOpenedForViewer(r);
+            }}
+          />
+        </Tooltip>
+      );
     },
-    ...(Number(profileType) === userType.ADMIN || Number(profileType) === userType.CUSTOMER
+  };
+
+  const submittedColumn = {
+    title: "Submitted",
+    key: "submittedAt",
+    columnKey: "submittedAt",
+    dataIndex: "submittedAt",
+    width: 155,
+    ...submittedColumnSorter,
+    sortOrder: sortOrderFor("submittedAt"),
+    render: (_: unknown, r: any) => (
+      <span>
+        {formatReportSubmittedAt(r)}
+        {+r.status === dJobStatus.INPROGRESS ? (
+          <Tag color="orange" style={{ marginLeft: 6 }}>
+            Draft
+          </Tag>
+        ) : null}
+      </span>
+    ),
+  };
+
+  const readColumn =
+    Number(profileType) === userType.ADMIN || Number(profileType) === userType.CUSTOMER
       ? [
           {
             title: "Read",
@@ -4895,15 +5043,170 @@ const NewReports: React.FC<{
             ),
           },
         ]
-      : []),
-    {
-      title: "Action",
-      key: "actions",
-      width: 140,
-      align: "right" as const,
-      render: (_: any, r: any) => renderReportActions(r),
-    },
-  ];
+      : [];
+
+  const actionColumn = {
+    title: "Action",
+    key: "actions",
+    width: 140,
+    align: "right" as const,
+    render: (_: any, r: any) => renderReportActions(r),
+  };
+
+  const submittedByColumn =
+    Number(profileType) !== userType.CUSTOMER
+      ? [
+          {
+            title: isIncidentReportMode
+              ? "Reported by"
+              : isPpeReportMode || isAssetReportMode
+                ? "Inspected by"
+                : +profileType === userType.ADMIN
+                  ? "Submitted by"
+                  : "Staff",
+            key: "staffFullName",
+            dataIndex: "staffFullName",
+            width: 150,
+            ellipsis: true,
+            ...(+profileType === userType.ADMIN ? tableSorter : {}),
+            sortOrder: +profileType === userType.ADMIN ? sortOrderFor("staffFullName") : undefined,
+            render: (_: unknown, r: any) => formatSubmittedByRow(r),
+          },
+        ]
+      : [];
+
+  const columns = isPpeReportMode
+    ? [
+        ...submittedByColumn,
+        {
+          title: "Job site",
+          dataIndex: "siteName",
+          width: 220,
+          ...tableSorter,
+          sortOrder: sortOrderFor("siteName"),
+          render: (_: unknown, r: any) => renderClamp2(r.siteName),
+        },
+        {
+          title: "Report type",
+          key: "reportType",
+          width: 180,
+          ellipsis: true,
+          render: (_: unknown, r: any) => renderClamp2(formatReportTemplateName(r)),
+        },
+        {
+          title: "PPE item",
+          key: "ppeItem",
+          width: 160,
+          ellipsis: true,
+          render: (_: unknown, r: any) => renderClamp2(formatPpeItem(r)),
+        },
+        {
+          title: "Result",
+          key: "ppeResult",
+          width: 140,
+          ellipsis: true,
+          render: (_: unknown, r: any) => renderClamp2(formatPpeResult(r)),
+        },
+        submittedColumn,
+        pdfColumn,
+        ...readColumn,
+        actionColumn,
+      ]
+    : isAssetReportMode
+      ? [
+          ...submittedByColumn,
+          {
+            title: "Job site",
+            dataIndex: "siteName",
+            width: 220,
+            ...tableSorter,
+            sortOrder: sortOrderFor("siteName"),
+            render: (_: unknown, r: any) => renderClamp2(r.siteName),
+          },
+          {
+            title: "Report type",
+            key: "reportType",
+            width: 180,
+            ellipsis: true,
+            render: (_: unknown, r: any) => renderClamp2(formatReportTemplateName(r)),
+          },
+          {
+            title: "Asset",
+            key: "assetName",
+            width: 180,
+            ellipsis: true,
+            render: (_: unknown, r: any) => renderClamp2(formatAssetName(r)),
+          },
+          {
+            title: "Condition",
+            key: "assetCondition",
+            width: 130,
+            ellipsis: true,
+            render: (_: unknown, r: any) => renderClamp2(formatAssetCondition(r)),
+          },
+          {
+            title: "Status",
+            key: "assetStatus",
+            width: 130,
+            ellipsis: true,
+            render: (_: unknown, r: any) => renderClamp2(formatAssetStatus(r)),
+          },
+          submittedColumn,
+          pdfColumn,
+          ...readColumn,
+          actionColumn,
+        ]
+      : [
+          ...submittedByColumn,
+          {
+            title: "Job Site",
+            dataIndex: "siteName",
+            width: 280,
+            ...tableSorter,
+            sortOrder: sortOrderFor("siteName"),
+            render: (_: unknown, r: any) => renderClamp2(r.siteName),
+          },
+          ...(isIncidentReportMode
+            ? [
+                {
+                  title: "Incident type",
+                  key: "incidentType",
+                  width: 160,
+                  ellipsis: true,
+                  render: (_: unknown, r: any) => renderClamp2(formatIncidentType(r)),
+                },
+              ]
+            : []),
+          ...(!isIncidentReportMode
+            ? [
+                {
+                  title: "Service",
+                  dataIndex: "serviceName",
+                  width: 200,
+                  ...tableSorter,
+                  sortOrder: sortOrderFor("serviceName"),
+                  render: (_: unknown, r: any) => renderClamp2(r.serviceName),
+                },
+              ]
+            : []),
+          ...(Number(profileType) === userType.ADMIN && !isIncidentReportMode
+            ? [
+                {
+                  title: "Customer",
+                  key: "customerName",
+                  dataIndex: "customerName",
+                  width: 240,
+                  ...tableSorter,
+                  sortOrder: sortOrderFor("customerName"),
+                  render: (_: unknown, r: any) => renderClamp2(formatCustomerDisplayName(r)),
+                },
+              ]
+            : []),
+          submittedColumn,
+          pdfColumn,
+          ...readColumn,
+          actionColumn,
+        ];
 
   const controlSize = "large" as const;
   const modalFieldColSpan = isMobilePortrait ? 24 : 12;
@@ -4948,7 +5251,11 @@ const NewReports: React.FC<{
   /** Other site: Service picker for staff/admin; Client picker only for admin (staff uses default assignment). */
   const showOtherClientServiceFields = useStaffStyleCreate && isOtherSite && !isEditMode;
   const showOtherClientField = showOtherClientServiceFields && isAdminUser;
-  const showOtherServiceField = !isIncidentReportMode && showOtherClientServiceFields;
+  const showOtherServiceField =
+    !isIncidentReportMode &&
+    !isPpeReportMode &&
+    !isAssetReportMode &&
+    showOtherClientServiceFields;
 
   const whereWhoHint = preferAdhocTemplate && !isEditMode
     ? isOtherSite

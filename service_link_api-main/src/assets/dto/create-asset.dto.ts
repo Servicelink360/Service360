@@ -10,6 +10,21 @@ export class CreateAssetDto {
   @ApiProperty({ required: false })
   category?: string;
 
+  @ApiProperty({
+    required: false,
+    description: 'internal | client | leased | hired | third_party',
+  })
+  ownershipType?: string;
+
+  @ApiProperty({ required: false, description: 'Customer portal visibility' })
+  clientVisible?: boolean;
+
+  @ApiProperty({ required: false })
+  ownerCompanyId?: number;
+
+  @ApiProperty({ required: false })
+  managingCompanyId?: number;
+
   @ApiProperty({ required: false, description: 'active | maintenance | retired | disposed' })
   status?: string;
 

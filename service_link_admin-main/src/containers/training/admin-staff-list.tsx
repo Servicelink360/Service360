@@ -1,14 +1,18 @@
-import Layout from '@app/components/layout/Layout';
-import { UsersDiv } from '@app/components/common/container.style';
-import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Button, Input, Popconfirm, Progress, Space, Table, message } from 'antd';
+import {
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import { Button, Popconfirm, Progress, Space, Table, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { callAPIAsync } from '../../library/helpers/api';
-import { TrainingAdminChromeStyles } from './trainingAdminChrome';
+import { TrainingAdminShell } from './trainingAdminShell';
 
 type StaffRow = {
   id: number;
@@ -22,8 +26,7 @@ type StaffRow = {
 const TrainingAdminStaffListPage: React.FC = () => {
   const history = useHistory();
   const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [filter, setFilter] = useState('');
-  const [applied, setApplied] = useState('');
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
@@ -85,10 +88,11 @@ const TrainingAdminStaffListPage: React.FC = () => {
     load();
   }, [load]);
 
-  const visible = useMemo(
-    () => staff.filter((s) => s.label.toLowerCase().includes(applied.trim().toLowerCase())),
-    [staff, applied],
-  );
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return staff;
+    return staff.filter((s) => s.label.toLowerCase().includes(q));
+  }, [staff, query]);
 
   const removeAllModules = async (row: StaffRow) => {
     const res = await callAPIAsync(
@@ -123,12 +127,14 @@ const TrainingAdminStaffListPage: React.FC = () => {
       title: 'Staff',
       dataIndex: 'label',
       render: (label, row) => (
-        <span
-          className="ta-row-link"
+        <button
+          type="button"
+          className="ast-icon"
+          style={{ padding: 0, border: 0, background: 'transparent', color: '#166534', fontWeight: 600 }}
           onClick={() => history.push(`/training-admin/staff/${row.id}`)}
         >
           {label}
-        </span>
+        </button>
       ),
     },
     {
@@ -150,21 +156,23 @@ const TrainingAdminStaffListPage: React.FC = () => {
       title: 'Progress',
       dataIndex: 'progressPercent',
       width: 220,
-      render: (percent) => <Progress percent={percent || 0} size="small" strokeColor="#1677ff" />,
+      render: (percent) => <Progress percent={percent || 0} size="small" strokeColor="#188038" />,
     },
     {
-      title: '',
+      title: 'Action',
       width: 140,
+      align: 'right' as const,
       render: (_, row) => (
         <Space
           size={4}
           className="new-reports-row-actions"
-          style={{ width: '100%', justifyContent: 'space-evenly' }}
+          style={{ width: '100%', justifyContent: 'flex-end' }}
           onClick={(e) => e.stopPropagation()}
         >
           <Button
             type="link"
             size="small"
+            className="ast-icon"
             icon={<EditOutlined />}
             aria-label="Edit"
             title="Edit"
@@ -173,6 +181,7 @@ const TrainingAdminStaffListPage: React.FC = () => {
           <Button
             type="link"
             size="small"
+            className="ast-icon"
             icon={<EyeOutlined />}
             aria-label="View"
             title="View"
@@ -189,6 +198,7 @@ const TrainingAdminStaffListPage: React.FC = () => {
               type="link"
               danger
               size="small"
+              className="ast-icon"
               icon={<DeleteOutlined />}
               aria-label="Delete"
               title="Delete"
@@ -200,65 +210,45 @@ const TrainingAdminStaffListPage: React.FC = () => {
   ];
 
   return (
-    <Layout title="Staff">
-      <TrainingAdminChromeStyles />
-      <UsersDiv>
-        <div className="ta-list-page">
-          <div className="ta-list-chrome">
-            <div className="ta-list-chrome-top">
-              <div>
-                <h2 className="ta-list-chrome-title">Staff</h2>
-                <p className="ta-list-chrome-sub">People who already have training</p>
-              </div>
-              <Space>
-                <Button icon={<ArrowLeftOutlined />} onClick={() => history.push('/training-admin')}>
-                  Back
-                </Button>
-                <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
-                  Refresh
-                </Button>
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => history.push('/training-admin/staff/new')}
-                >
-                  New
-                </Button>
-              </Space>
-            </div>
-            <div className="ta-toolbar">
-              <div className="ta-field">
-                <label>Keyword</label>
-                <Input
-                  allowClear
-                  placeholder="Staff name"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  onPressEnter={() => setApplied(filter)}
-                />
-              </div>
-              <Button type="primary" icon={<SearchOutlined />} onClick={() => setApplied(filter)}>
-                Search
-              </Button>
-            </div>
-          </div>
-          <div className="ta-table-panel">
-            <Table
-              rowKey="id"
-              loading={loading}
-              columns={columns}
-              dataSource={visible}
-              pagination={{ pageSize: 20 }}
-              locale={{ emptyText: 'No staff have training yet. Use New to assign someone.' }}
-              onRow={(row) => ({
-                onClick: () => history.push(`/training-admin/staff/${row.id}`),
-                style: { cursor: 'pointer' },
-              })}
-            />
+    <TrainingAdminShell
+      active="staff"
+      primaryLabel="New Assignment"
+      onPrimary={() => history.push('/training-admin/staff/new')}
+    >
+      <section className="ast-panel">
+        <div className="ast-toolbar">
+          <h2>Staff</h2>
+          <div className="ast-tools">
+            <label className="ast-search">
+              <SearchOutlined />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search staff..."
+              />
+            </label>
+            <button type="button" onClick={() => void load()} disabled={loading}>
+              <ReloadOutlined /> Refresh
+            </button>
           </div>
         </div>
-      </UsersDiv>
-    </Layout>
+        <div className="ast-scroll ast-register-table-panel">
+          <Table
+            className="ast-register-table"
+            rowKey="id"
+            loading={loading}
+            columns={columns}
+            dataSource={visible}
+            pagination={{ pageSize: 20 }}
+            locale={{ emptyText: 'No staff have training yet. Use New to assign someone.' }}
+            onRow={(row) => ({
+              onClick: () => history.push(`/training-admin/staff/${row.id}`),
+              style: { cursor: 'pointer' },
+            })}
+          />
+        </div>
+      </section>
+    </TrainingAdminShell>
   );
 };
 

@@ -1,6 +1,17 @@
 import Layout from '@app/components/layout/Layout';
-import { UsersDiv } from '@app/components/common/container.style';
-import { DeleteOutlined, EditOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import {
+  CalendarOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FileTextOutlined,
+  PlusOutlined,
+  PrinterOutlined,
+  ReloadOutlined,
+  TeamOutlined,
+  UndoOutlined,
+  UploadOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import { Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tabs, Upload, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import moment from 'moment';
@@ -9,6 +20,7 @@ import { useHistory } from 'react-router-dom';
 import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
+import '../assets/asset-register.css';
 import { toolboxImageFor } from './toolboxMedia';
 import './toolboxBrief.css';
 
@@ -164,11 +176,14 @@ const ToolboxPage: React.FC = () => {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [singleSessions, setSingleSessions] = useState<any[]>([]);
   const [deletedRows, setDeletedRows] = useState<any[]>([]);
+  const [deletedTalks, setDeletedTalks] = useState<Talk[]>([]);
   const [mine, setMine] = useState<any[]>([]);
   const [printedForm, setPrintedForm] = useState<PrintedForm | null>(null);
   const [savingForm, setSavingForm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(20);
+  const [section, setSection] = useState(isAdmin ? 'schedule' : 'talks');
+  const [listTab, setListTab] = useState<'active' | 'deleted'>('active');
   const [openTalk, setOpenTalk] = useState<Talk | null>(null);
   const [editTalk, setEditTalk] = useState<Talk | null>(null);
   const [createTalkOpen, setCreateTalkOpen] = useState(false);
@@ -195,6 +210,17 @@ const ToolboxPage: React.FC = () => {
     const path = isAdmin ? `${endPoint.TOOLBOX}/admin/talks` : `${endPoint.TOOLBOX}/talks`;
     const res = await callAPIAsync(serviceType.COMMON, path, 'GET', null);
     if (res?.code === 1) setTalks(res.data || []);
+  }, [isAdmin]);
+
+  const loadDeletedTalks = useCallback(async () => {
+    if (!isAdmin) {
+      setDeletedTalks([]);
+      return;
+    }
+    const res = await callAPIAsync(serviceType.COMMON, `${endPoint.TOOLBOX}/admin/talks`, 'GET', {
+      deleted: 1,
+    });
+    if (res?.code === 1) setDeletedTalks(res.data || []);
   }, [isAdmin]);
 
   const loadSessions = useCallback(async () => {
@@ -248,11 +274,21 @@ const ToolboxPage: React.FC = () => {
         isAdmin ? loadSingleSessions() : Promise.resolve(),
         isAdmin ? loadLookups() : Promise.resolve(),
         loadDeleted(),
+        loadDeletedTalks(),
       ]);
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, loadDeleted, loadLookups, loadMine, loadSessions, loadSingleSessions, loadTalks]);
+  }, [
+    isAdmin,
+    loadDeleted,
+    loadDeletedTalks,
+    loadLookups,
+    loadMine,
+    loadSessions,
+    loadSingleSessions,
+    loadTalks,
+  ]);
 
   useEffect(() => {
     refresh();
@@ -553,7 +589,16 @@ const ToolboxPage: React.FC = () => {
                 Edit
               </Button>
               <Popconfirm
-                title="Delete this talk?"
+                title={
+                  <span>
+                    Move this talk to Deleted?
+                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                      You can restore it later from the Deleted tab.
+                    </div>
+                  </span>
+                }
+                okText="Move to Deleted"
+                okButtonProps={{ danger: true }}
                 onConfirm={async () => {
                   const res = await callAPIAsync(
                     serviceType.COMMON,
@@ -565,11 +610,14 @@ const ToolboxPage: React.FC = () => {
                     message.error(res?.message || 'Could not delete the talk');
                     return;
                   }
-                  message.success('Talk deleted');
-                  loadTalks();
+                  message.success('Talk moved to Deleted');
+                  void loadTalks();
+                  void loadDeletedTalks();
                 }}
               >
-                <Button type="link">Delete</Button>
+                <Button type="link" danger>
+                  Delete
+                </Button>
               </Popconfirm>
             </Space>
           ) : (
@@ -579,7 +627,7 @@ const ToolboxPage: React.FC = () => {
           ),
       },
     ],
-    [editForm, form, isAdmin, loadTalks],
+    [editForm, form, isAdmin, loadDeletedTalks, loadTalks],
   );
 
   const sessionColumns: ColumnsType<SessionRow> = [
@@ -797,413 +845,660 @@ const ToolboxPage: React.FC = () => {
     },
   };
 
-  const deletedTab = {
-    key: 'deleted',
-    label: `Deleted (${deletedRows.length})`,
-    children: (
-      <Table
-        rowKey="key"
-        loading={loading}
-        dataSource={deletedRows}
-        locale={{ emptyText: 'Nothing in Deleted.' }}
-        pagination={listPagination}
-        columns={[
-          {
-            title: 'Deleted',
-            dataIndex: 'deletedAt',
-            width: 170,
-            render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
-          },
-          {
-            title: 'Type',
-            dataIndex: 'kind',
-            width: 100,
-            render: (value) => (value === 'group' ? 'Group' : 'Single'),
-          },
-          { title: 'Talk', dataIndex: 'talkTitle' },
-          { title: 'Staff / site', dataIndex: 'who', render: (value) => value || '' },
-          {
-            title: 'Action',
-            width: 160,
-            align: 'right' as const,
-            render: (_, row) => (
-              <Space>
-                <Button
-                  type="link"
-                  icon={<PrinterOutlined />}
-                  title="Print"
-                  aria-label="Print"
-                  onClick={() =>
-                    printRecord(row.kind === 'group' ? `sessions/${row.id}/pdf` : `signoffs/${row.id}/pdf`)
-                  }
-                />
-                <Popconfirm title="Restore this record?" okText="Restore" onConfirm={() => restoreDeleted(row)}>
-                  <Button type="link" icon={<UndoOutlined />} title="Restore" aria-label="Restore" />
-                </Popconfirm>
-                {isAdmin ? (
-                  <Popconfirm
-                    title={
-                      <span>
-                        Permanently delete this record?
-                        <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                          This cannot be undone.
-                        </div>
-                      </span>
-                    }
-                    okText="Delete permanently"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => purgeDeleted(row)}
-                  >
-                    <Button type="link" danger icon={<DeleteOutlined />} title="Delete permanently" aria-label="Delete permanently" />
-                  </Popconfirm>
-                ) : null}
-              </Space>
-            ),
-          },
-        ]}
-      />
-    ),
+  const signedOffCount = sessions.reduce((sum, row) => sum + (row.acknowledged || 0), 0);
+  const pendingCount = sessions.reduce(
+    (sum, row) => sum + Math.max(0, (row.present || 0) - (row.acknowledged || 0)),
+    0,
+  );
+
+  const openNewTalk = () => {
+    setEditTalk(null);
+    setCreateTalkOpen(true);
+    editForm.setFieldsValue({ title: '', durationMins: 10, brief: '', points: '', imageUrl: '' });
   };
 
-  return (
-    <Layout>
-      <UsersDiv style={{ width: '100%', alignItems: 'stretch' }}>
-        <div style={{ width: '100%', padding: '8px 16px 32px' }}>
-          <Space style={{ marginBottom: 16 }}>
-            <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading}>
-              Refresh
-            </Button>
-            {isAdmin ? (
-              <>
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => {
-                    setEditTalk(null);
-                    setCreateTalkOpen(true);
-                    editForm.setFieldsValue({ title: '', durationMins: 10, brief: '', points: '', imageUrl: '' });
-                  }}
-                >
-                  New talk
-                </Button>
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => {
-                    setEditingSessionId(null);
-                    form.setFieldsValue({ deliveredAt: moment(), staffIds: [], talkId: undefined, siteId: undefined, notes: '', minutes: '' });
-                    setRecordOpen(true);
-                  }}
-                >
-                  Schedule talk
-                </Button>
-              </>
-            ) : null}
-          </Space>
+  const openScheduleTalk = () => {
+    setEditingSessionId(null);
+    form.setFieldsValue({
+      deliveredAt: moment(),
+      staffIds: [],
+      talkId: undefined,
+      siteId: undefined,
+      notes: '',
+      minutes: '',
+    });
+    setRecordOpen(true);
+  };
+
+  const adminTabs = [
+    { key: 'schedule', label: 'Schedule', icon: <CalendarOutlined /> },
+    { key: 'talks', label: 'Talks', icon: <FileTextOutlined /> },
+    { key: 'sessions', label: 'Group Sessions', icon: <TeamOutlined /> },
+    { key: 'single', label: 'Single Sessions', icon: <UserOutlined /> },
+  ];
+
+  const staffTabs = [
+    { key: 'talks', label: 'Talks', icon: <FileTextOutlined /> },
+    { key: 'sessions', label: 'Group Sessions', icon: <TeamOutlined /> },
+    { key: 'single', label: 'Single Sessions', icon: <UserOutlined /> },
+  ];
+
+  const showScheduleDeletedTabs = isAdmin && section === 'schedule';
+  const showTalkDeletedTabs = isAdmin && section === 'talks';
+  const showGroupDeletedTabs = section === 'sessions';
+  const showSingleDeletedTabs = section === 'single';
+  const showDeletedTabs =
+    showScheduleDeletedTabs || showTalkDeletedTabs || showGroupDeletedTabs || showSingleDeletedTabs;
+
+  const deletedGroupRows = deletedRows.filter((row) => row.kind === 'group');
+  const deletedSingleRows = deletedRows.filter((row) => row.kind === 'single');
+  const deletedCount = showTalkDeletedTabs
+    ? deletedTalks.length
+    : showSingleDeletedTabs
+      ? deletedSingleRows.length
+      : deletedGroupRows.length;
+  const deletedActiveLabel = showTalkDeletedTabs
+    ? 'Talks'
+    : showScheduleDeletedTabs
+      ? 'Schedule'
+      : showGroupDeletedTabs
+        ? 'Group Sessions'
+        : 'Single Sessions';
+
+  const primaryLabel = !isAdmin
+    ? ''
+    : listTab === 'deleted' && showDeletedTabs
+      ? ''
+      : section === 'talks'
+        ? 'New talk'
+        : section === 'schedule' || section === 'sessions'
+          ? 'Schedule talk'
+          : '';
+
+  const primaryAction = () => {
+    if (section === 'talks') openNewTalk();
+    else openScheduleTalk();
+  };
+
+  const restoreTalk = async (row: Talk) => {
+    const res = await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.TOOLBOX}/admin/talks/${row.id}/restore`,
+      'POST',
+      {},
+    );
+    if (res?.code !== 1) {
+      message.error(res?.message || 'Could not restore the talk');
+      return;
+    }
+    message.success('Talk restored');
+    void loadTalks();
+    void loadDeletedTalks();
+  };
+
+  const purgeTalk = async (row: Talk) => {
+    const res = await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.TOOLBOX}/admin/talks/${row.id}`,
+      'DELETE',
+      null,
+    );
+    if (res?.code !== 1) {
+      message.error(res?.message || 'Could not delete the talk');
+      return;
+    }
+    message.success('Talk permanently deleted');
+    void loadDeletedTalks();
+  };
+
+  const deletedSessionsColumns: ColumnsType<any> = [
+    {
+      title: 'Deleted',
+      dataIndex: 'deletedAt',
+      width: 170,
+      render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
+    },
+    {
+      title: 'Type',
+      dataIndex: 'kind',
+      width: 100,
+      render: (value) => (value === 'group' ? 'Group' : 'Single'),
+    },
+    { title: 'Talk', dataIndex: 'talkTitle' },
+    { title: 'Staff / site', dataIndex: 'who', render: (value) => value || '' },
+    {
+      title: 'Action',
+      width: 160,
+      align: 'right' as const,
+      render: (_, row) => (
+        <Space>
+          <Button
+            type="link"
+            icon={<PrinterOutlined />}
+            title="Print"
+            aria-label="Print"
+            onClick={() =>
+              printRecord(row.kind === 'group' ? `sessions/${row.id}/pdf` : `signoffs/${row.id}/pdf`)
+            }
+          />
+          <Popconfirm title="Restore this record?" okText="Restore" onConfirm={() => restoreDeleted(row)}>
+            <Button type="link" icon={<UndoOutlined />} title="Restore" aria-label="Restore" />
+          </Popconfirm>
           {isAdmin ? (
+            <Popconfirm
+              title={
+                <span>
+                  Permanently delete this record?
+                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                    This cannot be undone.
+                  </div>
+                </span>
+              }
+              okText="Delete permanently"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => purgeDeleted(row)}
+            >
+              <Button
+                type="link"
+                danger
+                icon={<DeleteOutlined />}
+                title="Delete permanently"
+                aria-label="Delete permanently"
+              />
+            </Popconfirm>
+          ) : null}
+        </Space>
+      ),
+    },
+  ];
+
+  const deletedSessionsTable = (rows: any[]) => (
+    <Table
+      className="ast-register-table"
+      rowKey="key"
+      loading={loading}
+      dataSource={rows}
+      locale={{ emptyText: 'Nothing in Deleted.' }}
+      pagination={listPagination}
+      columns={deletedSessionsColumns}
+    />
+  );
+
+  const deletedTalksTable = (
+    <Table
+      className="ast-register-table"
+      rowKey="id"
+      loading={loading}
+      dataSource={deletedTalks}
+      locale={{ emptyText: 'No deleted talks.' }}
+      pagination={listPagination}
+      columns={[
+        {
+          title: '',
+          width: 72,
+          render: (_, row) => (
+            <img
+              src={toolboxImageFor(row)}
+              alt=""
+              style={{ width: 56, height: 40, objectFit: 'cover', borderRadius: 6, display: 'block' }}
+            />
+          ),
+        },
+        { title: 'Talk', dataIndex: 'title' },
+        { title: 'Minutes', dataIndex: 'durationMins', width: 100 },
+        {
+          title: 'Deleted',
+          dataIndex: 'deletedAt',
+          width: 170,
+          render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
+        },
+        {
+          title: 'Action',
+          width: 120,
+          align: 'right' as const,
+          render: (_, row) => (
+            <Space>
+              <Button
+                type="link"
+                icon={<UndoOutlined />}
+                title="Restore"
+                aria-label="Restore"
+                onClick={() => void restoreTalk(row)}
+              />
+              <Popconfirm
+                title={
+                  <span>
+                    Permanently delete this talk?
+                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                      This cannot be undone.
+                    </div>
+                  </span>
+                }
+                okText="Delete permanently"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => void purgeTalk(row)}
+              >
+                <Button
+                  type="link"
+                  danger
+                  icon={<DeleteOutlined />}
+                  title="Delete permanently"
+                  aria-label="Delete permanently"
+                />
+              </Popconfirm>
+            </Space>
+          ),
+        },
+      ]}
+    />
+  );
+
+  const metrics: [string, number, string][] = isAdmin
+    ? [
+        ['Talks', talks.length, ''],
+        ['Scheduled', sessions.length, ''],
+        ['Single Sessions', singleSessions.length, ''],
+        ['Signed Off', signedOffCount, ''],
+        ['Pending', pendingCount, 'amber'],
+        [
+          'Fully Signed',
+          sessions.filter((row) => row.present > 0 && row.acknowledged >= row.present).length,
+          'blue',
+        ],
+      ]
+    : [
+        ['Talks', talks.length, ''],
+        ['Assigned', mine.length, ''],
+        ['Signed', talks.filter((talk) => talk.signedAt).length, ''],
+        ['Pending', mine.filter((row) => !row.acknowledgedAt).length, 'amber'],
+        ['Group Sessions', mine.length, 'blue'],
+        ['Single Sessions', talks.filter((talk) => talk.signedAt).length, ''],
+      ];
+
+  const sectionTitle =
+    section === 'schedule'
+      ? 'Schedule'
+      : section === 'talks'
+        ? 'Talks'
+        : section === 'sessions'
+          ? 'Group Sessions'
+          : 'Single Sessions';
+
+  return (
+    <Layout title={isAdmin ? 'Toolbox Admin' : 'Toolbox Talks'}>
+      <div className="ast-page">
+        <header className="ast-heading">
+          <div>
+            <h1>{isAdmin ? 'Toolbox Admin' : 'Toolbox Talks'}</h1>
+            <p>
+              {isAdmin
+                ? 'Manage toolbox talks, schedules, sign-offs and printed records'
+                : 'Read assigned toolbox talks and complete your sign-offs'}
+            </p>
+          </div>
+          {primaryLabel ? (
+            <button type="button" className="ast-primary" onClick={primaryAction}>
+              <PlusOutlined /> {primaryLabel}
+            </button>
+          ) : null}
+        </header>
+
+        <section className="ast-metrics">
+          {metrics.map(([label, value, tone]) => (
+            <article key={label} className={`ast-metric ${tone}`.trim()}>
+              <strong>{value}</strong>
+              <span>{label}</span>
+            </article>
+          ))}
+        </section>
+
+        <nav className="ast-tabs" aria-label="Toolbox sections">
+          {(isAdmin ? adminTabs : staffTabs).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={section === item.key ? 'active' : ''}
+              onClick={() => {
+                setSection(item.key);
+                setListTab('active');
+              }}
+            >
+              {item.icon}
+              {item.label}
+              {item.key === 'schedule' ? ` (${sessions.length})` : ''}
+              {item.key === 'sessions' ? ` (${isAdmin ? sessions.length : mine.length})` : ''}
+              {item.key === 'single'
+                ? ` (${isAdmin ? singleSessions.length : talks.filter((talk) => talk.signedAt).length})`
+                : ''}
+            </button>
+          ))}
+        </nav>
+
+        <section className="ast-panel">
+          <div className="ast-toolbar">
+            <h2>{sectionTitle}</h2>
+            <div className="ast-tools">
+              <button type="button" onClick={() => void refresh()} disabled={loading}>
+                <ReloadOutlined /> Refresh
+              </button>
+            </div>
+          </div>
+          {showDeletedTabs ? (
             <Tabs
-              defaultActiveKey="schedule"
+              activeKey={listTab}
+              onChange={(key) => setListTab(key as 'active' | 'deleted')}
               items={[
-                {
-                  key: 'schedule',
-                  label: `Schedule (${sessions.length})`,
-                  children: (
-                    <Table
-                      rowKey="id"
-                      loading={loading}
-                      dataSource={sessions}
-                      locale={{ emptyText: 'No talks scheduled. Use Schedule talk to assign one to staff.' }}
-                      pagination={listPagination}
-                      columns={[
-                        {
-                          title: 'When',
-                          dataIndex: 'deliveredAt',
-                          width: 170,
-                          render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
-                        },
-                        { title: 'Talk', dataIndex: 'talkTitle' },
-                        { title: 'Site', dataIndex: 'siteName', render: (value) => value || '' },
-                        { title: 'Assigned staff', dataIndex: 'assignedNames', render: (value) => value || '' },
-                        {
-                          title: 'Signed off',
-                          width: 110,
-                          render: (_, row) => `${row.acknowledged}/${row.present}`,
-                        },
-                        {
-                          title: 'Action',
-                          key: 'actions',
-                          width: 90,
-                          align: 'right',
-                          render: (_, row) => (
-                            <Space
-                              size={4}
-                              className="new-reports-row-actions"
-                              style={{ width: '100%', justifyContent: 'flex-end' }}
+                { key: 'active', label: deletedActiveLabel },
+                { key: 'deleted', label: `Deleted (${deletedCount})` },
+              ]}
+              style={{ marginBottom: 8 }}
+            />
+          ) : null}
+          <div className="ast-scroll ast-register-table-panel">
+            {listTab === 'deleted' && showTalkDeletedTabs ? deletedTalksTable : null}
+            {listTab === 'deleted' &&
+            (showScheduleDeletedTabs || showGroupDeletedTabs || showSingleDeletedTabs) &&
+            !showTalkDeletedTabs
+              ? deletedSessionsTable(
+                  showSingleDeletedTabs ? deletedSingleRows : deletedGroupRows,
+                )
+              : null}
+            {isAdmin && section === 'schedule' && listTab === 'active' ? (
+              <Table
+                className="ast-register-table"
+                rowKey="id"
+                loading={loading}
+                dataSource={sessions}
+                locale={{ emptyText: 'No talks scheduled. Use Schedule talk to assign one to staff.' }}
+                pagination={listPagination}
+                columns={[
+                  {
+                    title: 'When',
+                    dataIndex: 'deliveredAt',
+                    width: 170,
+                    render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
+                  },
+                  { title: 'Talk', dataIndex: 'talkTitle' },
+                  { title: 'Site', dataIndex: 'siteName', render: (value) => value || '' },
+                  { title: 'Assigned staff', dataIndex: 'assignedNames', render: (value) => value || '' },
+                  {
+                    title: 'Signed off',
+                    width: 110,
+                    render: (_, row) => `${row.acknowledged}/${row.present}`,
+                  },
+                  {
+                    title: 'Action',
+                    key: 'actions',
+                    width: 90,
+                    align: 'right' as const,
+                    render: (_, row) => (
+                      <Space
+                        size={4}
+                        className="new-reports-row-actions"
+                        style={{ width: '100%', justifyContent: 'flex-end' }}
+                      >
+                        <Button
+                          type="link"
+                          size="small"
+                          className="ast-icon"
+                          icon={<EditOutlined />}
+                          aria-label="Edit"
+                          title="Edit"
+                          onClick={() => openScheduleEdit(row.id)}
+                        />
+                        <Popconfirm
+                          title={
+                            <span>
+                              Move this scheduled talk to Deleted?
+                              <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                                You can permanently delete it later from the Deleted tab.
+                              </div>
+                            </span>
+                          }
+                          okText="Move to Deleted"
+                          okButtonProps={{ danger: true }}
+                          cancelText="Cancel"
+                          onConfirm={async () => {
+                            const res = await callAPIAsync(
+                              serviceType.COMMON,
+                              `${endPoint.TOOLBOX}/admin/sessions/${row.id}`,
+                              'DELETE',
+                              null,
+                            );
+                            if (res?.code !== 1) {
+                              message.error(res?.message || 'Could not delete the schedule');
+                              return;
+                            }
+                            message.success('Schedule moved to Deleted');
+                            refresh();
+                          }}
+                        >
+                          <Button
+                            type="link"
+                            danger
+                            size="small"
+                            className="ast-icon"
+                            icon={<DeleteOutlined />}
+                            aria-label="Delete"
+                            title="Delete"
+                          />
+                        </Popconfirm>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            ) : null}
+
+            {section === 'talks' && listTab === 'active' ? (
+              <Table
+                className="ast-register-table"
+                rowKey="id"
+                loading={loading}
+                columns={talkColumns}
+                dataSource={talks}
+                pagination={listPagination}
+              />
+            ) : null}
+
+            {isAdmin && section === 'sessions' && listTab === 'active' ? (
+              <Table
+                className="ast-register-table"
+                rowKey="id"
+                loading={loading}
+                columns={sessionColumns}
+                dataSource={sessions}
+                pagination={listPagination}
+              />
+            ) : null}
+
+            {!isAdmin && section === 'sessions' && listTab === 'active' ? (
+              <Table
+                className="ast-register-table"
+                rowKey="attendanceId"
+                loading={loading}
+                dataSource={mine}
+                locale={{ emptyText: 'No talks have been assigned to you yet.' }}
+                pagination={listPagination}
+                columns={[
+                  { title: 'Date', dataIndex: 'deliveredAt', width: 120, render: (v) => formatWhen(v) },
+                  { title: 'Talk', dataIndex: 'talkTitle' },
+                  { title: 'Site', dataIndex: 'siteName', render: (v) => v || '' },
+                  {
+                    title: 'Action',
+                    width: 180,
+                    align: 'right' as const,
+                    render: (_, row) => (
+                      <Space>
+                        {row.acknowledgedAt ? (
+                          <span>{formatWhen(row.acknowledgedAt)}</span>
+                        ) : (
+                          <Button type="link" onClick={() => history.push('/my-tasks')}>
+                            Read and sign
+                          </Button>
+                        )}
+                        <Button type="link" onClick={() => viewRecord(`sessions/${row.sessionId}/pdf`)}>
+                          View
+                        </Button>
+                        <Button
+                          type="link"
+                          icon={<PrinterOutlined />}
+                          title="Print"
+                          aria-label="Print"
+                          onClick={() => printRecord(`sessions/${row.sessionId}/pdf`)}
+                        >
+                          Print
+                        </Button>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            ) : null}
+
+            {isAdmin && section === 'single' && listTab === 'active' ? (
+              <Table
+                className="ast-register-table"
+                rowKey="id"
+                loading={loading}
+                dataSource={singleSessions}
+                locale={{ emptyText: 'No single staff sign-offs yet.' }}
+                pagination={listPagination}
+                columns={[
+                  {
+                    title: 'Signed',
+                    dataIndex: 'signedAt',
+                    width: 170,
+                    render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
+                  },
+                  { title: 'Staff', dataIndex: 'staffName' },
+                  { title: 'Signed as', dataIndex: 'signatureName' },
+                  { title: 'Talk', dataIndex: 'talkTitle' },
+                  {
+                    title: 'Action',
+                    width: 180,
+                    align: 'right' as const,
+                    render: (_, row) => (
+                      <Space>
+                        <Button type="link" onClick={() => viewRecord(`signoffs/${row.id}/pdf`)}>
+                          View
+                        </Button>
+                        <Button
+                          type="link"
+                          icon={<PrinterOutlined />}
+                          title="Print"
+                          aria-label="Print"
+                          onClick={() => printRecord(`signoffs/${row.id}/pdf`)}
+                        />
+                        <Button
+                          type="link"
+                          icon={<EditOutlined />}
+                          title="Edit"
+                          aria-label="Edit"
+                          onClick={() => openPrintedSingle(row)}
+                        />
+                        <Popconfirm
+                          title={
+                            <span>
+                              Move this sign-off to Deleted?
+                              <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                                You can permanently delete it later from the Deleted tab.
+                              </div>
+                            </span>
+                          }
+                          okText="Move to Deleted"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() => moveSignoffToDeleted(row.id)}
+                        >
+                          <Button type="link" danger icon={<DeleteOutlined />} title="Delete" aria-label="Delete" />
+                        </Popconfirm>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            ) : null}
+
+            {!isAdmin && section === 'single' && listTab === 'active' ? (
+              <Table
+                className="ast-register-table"
+                rowKey="id"
+                loading={loading}
+                dataSource={talks.filter((talk) => talk.signedAt)}
+                locale={{ emptyText: 'You have not signed a toolbox talk yet.' }}
+                pagination={listPagination}
+                columns={[
+                  {
+                    title: 'Signed',
+                    dataIndex: 'signedAt',
+                    width: 170,
+                    render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
+                  },
+                  { title: 'Signed as', dataIndex: 'signatureName' },
+                  { title: 'Talk', dataIndex: 'title' },
+                  {
+                    title: 'Action',
+                    width: 180,
+                    align: 'right' as const,
+                    render: (_, row) => (
+                      <Space>
+                        <Button
+                          type="link"
+                          onClick={() =>
+                            row.signoffId ? viewRecord(`signoffs/${row.signoffId}/pdf`) : setOpenTalk(row)
+                          }
+                        >
+                          View
+                        </Button>
+                        {row.signoffId ? (
+                          <>
+                            <Button
+                              type="link"
+                              icon={<PrinterOutlined />}
+                              title="Print"
+                              aria-label="Print"
+                              onClick={() => printRecord(`signoffs/${row.signoffId}/pdf`)}
+                            />
+                            <Button
+                              type="link"
+                              icon={<EditOutlined />}
+                              title="Edit"
+                              aria-label="Edit"
+                              onClick={() => openPrintedSingle(row)}
+                            />
+                            <Popconfirm
+                              title={
+                                <span>
+                                  Remove this sign-off from your list?
+                                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                                    It moves to Deleted. You can restore it from the Deleted tab.
+                                  </div>
+                                </span>
+                              }
+                              okText="Remove"
+                              okButtonProps={{ danger: true }}
+                              onConfirm={() => moveSignoffToDeleted(row.signoffId)}
                             >
                               <Button
                                 type="link"
-                                size="small"
-                                icon={<EditOutlined />}
-                                aria-label="Edit"
-                                title="Edit"
-                                onClick={() => openScheduleEdit(row.id)}
+                                danger
+                                icon={<DeleteOutlined />}
+                                title="Delete"
+                                aria-label="Delete"
                               />
-                              <Popconfirm
-                                title={
-                                  <span>
-                                    Move this scheduled talk to Deleted?
-                                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                                      You can permanently delete it later from the Deleted tab.
-                                    </div>
-                                  </span>
-                                }
-                                okText="Move to Deleted"
-                                okButtonProps={{ danger: true }}
-                                cancelText="Cancel"
-                                onConfirm={async () => {
-                                  const res = await callAPIAsync(
-                                    serviceType.COMMON,
-                                    `${endPoint.TOOLBOX}/admin/sessions/${row.id}`,
-                                    'DELETE',
-                                    null,
-                                  );
-                                  if (res?.code !== 1) {
-                                    message.error(res?.message || 'Could not delete the schedule');
-                                    return;
-                                  }
-                                  message.success('Schedule moved to Deleted');
-                                  refresh();
-                                }}
-                              >
-                                <Button
-                                  type="link"
-                                  danger
-                                  size="small"
-                                  icon={<DeleteOutlined />}
-                                  aria-label="Delete"
-                                  title="Delete"
-                                />
-                              </Popconfirm>
-                            </Space>
-                          ),
-                        },
-                      ]}
-                    />
-                  ),
-                },
-                {
-                  key: 'talks',
-                  label: 'Talks',
-                  children: (
-                    <Table rowKey="id" loading={loading} columns={talkColumns} dataSource={talks} pagination={listPagination} />
-                  ),
-                },
-                {
-                  key: 'sessions',
-                  label: `Group Sessions (${sessions.length})`,
-                  children: <Table rowKey="id" loading={loading} columns={sessionColumns} dataSource={sessions} pagination={listPagination} />,
-                },
-                {
-                  key: 'single',
-                  label: `Single Sessions (${singleSessions.length})`,
-                  children: (
-                    <Table
-                      rowKey="id"
-                      loading={loading}
-                      dataSource={singleSessions}
-                      locale={{ emptyText: 'No single staff sign-offs yet.' }}
-                      pagination={listPagination}
-                      columns={[
-                        {
-                          title: 'Signed',
-                          dataIndex: 'signedAt',
-                          width: 170,
-                          render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
-                        },
-                        { title: 'Staff', dataIndex: 'staffName' },
-                        { title: 'Signed as', dataIndex: 'signatureName' },
-                        { title: 'Talk', dataIndex: 'talkTitle' },
-                        {
-                          title: 'Action',
-                          width: 180,
-                          align: 'right',
-                          render: (_, row) => (
-                            <Space>
-                              <Button type="link" onClick={() => viewRecord(`signoffs/${row.id}/pdf`)}>
-                                View
-                              </Button>
-                              <Button
-                                type="link"
-                                icon={<PrinterOutlined />}
-                                title="Print"
-                                aria-label="Print"
-                                onClick={() => printRecord(`signoffs/${row.id}/pdf`)}
-                              />
-                              <Button
-                                type="link"
-                                icon={<EditOutlined />}
-                                title="Edit"
-                                aria-label="Edit"
-                                onClick={() => openPrintedSingle(row)}
-                              />
-                              <Popconfirm
-                                title={
-                                  <span>
-                                    Move this sign-off to Deleted?
-                                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                                      You can permanently delete it later from the Deleted tab.
-                                    </div>
-                                  </span>
-                                }
-                                okText="Move to Deleted"
-                                okButtonProps={{ danger: true }}
-                                onConfirm={() => moveSignoffToDeleted(row.id)}
-                              >
-                                <Button type="link" danger icon={<DeleteOutlined />} title="Delete" aria-label="Delete" />
-                              </Popconfirm>
-                            </Space>
-                          ),
-                        },
-                      ]}
-                    />
-                  ),
-                },
-                deletedTab,
-              ]}
-            />
-          ) : (
-            <Tabs
-              defaultActiveKey="talks"
-              items={[
-                {
-                  key: 'talks',
-                  label: 'Talks',
-                  children: (
-                    <Table rowKey="id" loading={loading} columns={talkColumns} dataSource={talks} pagination={listPagination} />
-                  ),
-                },
-                {
-                  key: 'sessions',
-                  label: `Group Sessions (${mine.length})`,
-                  children: (
-                    <Table
-                      rowKey="attendanceId"
-                      loading={loading}
-                      dataSource={mine}
-                      locale={{ emptyText: 'No talks have been assigned to you yet.' }}
-                      pagination={listPagination}
-                      columns={[
-                        { title: 'Date', dataIndex: 'deliveredAt', width: 120, render: (v) => formatWhen(v) },
-                        { title: 'Talk', dataIndex: 'talkTitle' },
-                        { title: 'Site', dataIndex: 'siteName', render: (v) => v || '' },
-                        {
-                          title: 'Action',
-                          width: 180,
-                          align: 'right',
-                          render: (_, row) => (
-                            <Space>
-                              {row.acknowledgedAt ? (
-                                <span>{formatWhen(row.acknowledgedAt)}</span>
-                              ) : (
-                                <Button type="link" onClick={() => history.push('/my-tasks')}>
-                                  Read and sign
-                                </Button>
-                              )}
-                              <Button type="link" onClick={() => viewRecord(`sessions/${row.sessionId}/pdf`)}>
-                                View
-                              </Button>
-                              <Button
-                                type="link"
-                                icon={<PrinterOutlined />}
-                                title="Print"
-                                aria-label="Print"
-                                onClick={() => printRecord(`sessions/${row.sessionId}/pdf`)}
-                              >
-                                Print
-                              </Button>
-                            </Space>
-                          ),
-                        },
-                      ]}
-                    />
-                  ),
-                },
-                {
-                  key: 'single',
-                  label: `Single Sessions (${talks.filter((talk) => talk.signedAt).length})`,
-                  children: (
-                    <Table
-                      rowKey="id"
-                      loading={loading}
-                      dataSource={talks.filter((talk) => talk.signedAt)}
-                      locale={{ emptyText: 'You have not signed a toolbox talk yet.' }}
-                      pagination={listPagination}
-                      columns={[
-                        {
-                          title: 'Signed',
-                          dataIndex: 'signedAt',
-                          width: 170,
-                          render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
-                        },
-                        { title: 'Signed as', dataIndex: 'signatureName' },
-                        { title: 'Talk', dataIndex: 'title' },
-                        {
-                          title: 'Action',
-                          width: 180,
-                          align: 'right',
-                          render: (_, row) => (
-                            <Space>
-                              <Button
-                                type="link"
-                                onClick={() => (row.signoffId ? viewRecord(`signoffs/${row.signoffId}/pdf`) : setOpenTalk(row))}
-                              >
-                                View
-                              </Button>
-                              {row.signoffId ? (
-                                <>
-                                  <Button
-                                    type="link"
-                                    icon={<PrinterOutlined />}
-                                    title="Print"
-                                    aria-label="Print"
-                                    onClick={() => printRecord(`signoffs/${row.signoffId}/pdf`)}
-                                  />
-                                  <Button
-                                    type="link"
-                                    icon={<EditOutlined />}
-                                    title="Edit"
-                                    aria-label="Edit"
-                                    onClick={() => openPrintedSingle(row)}
-                                  />
-                                  <Popconfirm
-                                    title={
-                                      <span>
-                                        Remove this sign-off from your list?
-                                        <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                                          It moves to Deleted. You can restore it from the Deleted tab.
-                                        </div>
-                                      </span>
-                                    }
-                                    okText="Remove"
-                                    okButtonProps={{ danger: true }}
-                                    onConfirm={() => moveSignoffToDeleted(row.signoffId)}
-                                  >
-                                    <Button type="link" danger icon={<DeleteOutlined />} title="Delete" aria-label="Delete" />
-                                  </Popconfirm>
-                                </>
-                              ) : null}
-                            </Space>
-                          ),
-                        },
-                      ]}
-                    />
-                  ),
-                },
-                deletedTab,
-              ]}
-            />
-          )}
-        </div>
+                            </Popconfirm>
+                          </>
+                        ) : null}
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            ) : null}
+
+          </div>
+        </section>
+
         <Modal
           open={!!openTalk}
           title={openTalk?.title}
@@ -1490,7 +1785,7 @@ const ToolboxPage: React.FC = () => {
             <iframe title="Toolbox talk record" src={formPreviewUrl} style={{ width: '100%', height: '78vh', border: 0 }} />
           ) : null}
         </Modal>
-      </UsersDiv>
+      </div>
     </Layout>
   );
 };

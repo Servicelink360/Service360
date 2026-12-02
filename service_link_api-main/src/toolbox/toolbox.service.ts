@@ -79,7 +79,7 @@ export class ToolboxService {
   async listTalks(user: IUserInfo) {
     if (!this.isStaffOrAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
     const rows = await this.talksRepo.find({
-      where: { status: 1 },
+      where: { status: 1, deletedAt: IsNull() },
       order: { sortOrder: 'ASC', title: 'ASC' },
     });
     const mine = await this.signoffRepo.find({ where: { staffId: +user.userId, deletedAt: IsNull() } });
@@ -102,9 +102,14 @@ export class ToolboxService {
     return { ...errorCode.SUCCESS, data };
   }
 
-  async adminListTalks(user: IUserInfo) {
+  async adminListTalks(user: IUserInfo, deleted = false) {
     if (!this.isAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
-    const rows = await this.talksRepo.find({ order: { sortOrder: 'ASC', title: 'ASC' } });
+    const rows = await this.talksRepo.find({
+      where: deleted ? { deletedAt: Not(IsNull()) } : { deletedAt: IsNull() },
+      order: deleted
+        ? { deletedAt: 'DESC', id: 'DESC' }
+        : { sortOrder: 'ASC', title: 'ASC' },
+    });
     const counts = await this.signoffRepo
       .createQueryBuilder('s')
       .select('s.talk_id', 'talkId')
@@ -123,7 +128,9 @@ export class ToolboxService {
     if (!this.isStaffOrAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
     const name = String(signatureName || '').trim();
     if (!name) return { ...errorCode.VALIDATION_ERROR, message: 'Enter your name to sign' };
-    const talk = await this.talksRepo.findOne({ where: { id: talkId, status: 1 } });
+    const talk = await this.talksRepo.findOne({
+      where: { id: talkId, status: 1, deletedAt: IsNull() },
+    });
     if (!talk) return { ...errorCode.NOT_FOUND, message: 'Talk not found' };
     const now = new Date();
     let signoff = await this.signoffRepo.findOne({
@@ -197,12 +204,31 @@ export class ToolboxService {
 
   async adminDeleteTalk(user: IUserInfo, id: number) {
     if (!this.isAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
-    const used = await this.sessionsRepo.count({ where: { talkId: id } });
-    if (used) {
-      return { ...errorCode.CAN_NOT_DELETE, message: 'This talk has sessions. Delete those sessions first.' };
+    const talk = await this.talksRepo.findOne({ where: { id } });
+    if (!talk) return { ...errorCode.NOT_FOUND, message: 'Talk not found' };
+    if (talk.deletedAt) {
+      const used = await this.sessionsRepo.count({ where: { talkId: id } });
+      if (used) {
+        return {
+          ...errorCode.CAN_NOT_DELETE,
+          message: 'This talk has sessions. Delete those sessions first.',
+        };
+      }
+      await this.talksRepo.delete({ id });
+      return { ...errorCode.SUCCESS, data: true, message: 'Talk permanently deleted' };
     }
-    await this.talksRepo.delete({ id });
-    return { ...errorCode.SUCCESS, data: true };
+    talk.deletedAt = new Date();
+    await this.talksRepo.save(talk);
+    return { ...errorCode.SUCCESS, data: true, message: 'Talk moved to Deleted' };
+  }
+
+  async adminRestoreTalk(user: IUserInfo, id: number) {
+    if (!this.isAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
+    const talk = await this.talksRepo.findOne({ where: { id } });
+    if (!talk?.deletedAt) return { ...errorCode.NOT_FOUND, message: 'Talk not found' };
+    talk.deletedAt = null;
+    await this.talksRepo.save(talk);
+    return { ...errorCode.SUCCESS, data: true, message: 'Talk restored' };
   }
 
   async adminUpdateTalk(
@@ -240,7 +266,9 @@ export class ToolboxService {
     },
   ) {
     if (!this.isStaffOrAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
-    const talk = await this.talksRepo.findOne({ where: { id: +body.talkId, status: 1 } });
+    const talk = await this.talksRepo.findOne({
+      where: { id: +body.talkId, status: 1, deletedAt: IsNull() },
+    });
     if (!talk) return { ...errorCode.NOT_FOUND, message: 'Talk not found' };
     const staffIds = Array.from(
       new Set((body.staffIds || []).map((id) => +id).filter((id) => Number.isFinite(id) && id > 0)),
@@ -285,7 +313,9 @@ export class ToolboxService {
     if (!this.isAdmin(user)) return { ...errorCode.EXCEPTION, message: 'Not allowed' };
     const session = await this.sessionsRepo.findOne({ where: { id, deletedAt: IsNull() } });
     if (!session) return { ...errorCode.NOT_FOUND, message: 'Session not found' };
-    const talk = await this.talksRepo.findOne({ where: { id: +body.talkId, status: 1 } });
+    const talk = await this.talksRepo.findOne({
+      where: { id: +body.talkId, status: 1, deletedAt: IsNull() },
+    });
     if (!talk) return { ...errorCode.NOT_FOUND, message: 'Talk not found' };
     const staffIds = Array.from(
       new Set((body.staffIds || []).map((staffId) => +staffId).filter((staffId) => Number.isFinite(staffId) && staffId > 0)),

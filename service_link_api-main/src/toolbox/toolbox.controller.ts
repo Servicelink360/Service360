@@ -24,7 +24,8 @@ export class ToolboxController {
   @ApiBearerAuth()
   @Get('admin/talks')
   async adminTalks(@Res() res, @Request() req) {
-    return customHttpCode(res, await this.toolboxService.adminListTalks(req.user));
+    const deleted = String(req.query?.deleted || '') === '1';
+    return customHttpCode(res, await this.toolboxService.adminListTalks(req.user, deleted));
   }
 
   @UseGuards(JwtAuthGuard)
@@ -46,6 +47,13 @@ export class ToolboxController {
   @Delete('admin/talks/:id')
   async deleteTalk(@Res() res, @Param('id') id: string, @Request() req) {
     return customHttpCode(res, await this.toolboxService.adminDeleteTalk(req.user, +id));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Post('admin/talks/:id/restore')
+  async restoreTalk(@Res() res, @Param('id') id: string, @Request() req) {
+    return customHttpCode(res, await this.toolboxService.adminRestoreTalk(req.user, +id));
   }
 
   @UseGuards(JwtAuthGuard)

@@ -26,24 +26,24 @@ export class Ticket extends BaseEntity {
     @ManyToOne(() => User, { orphanedRowAction: 'delete' })
     customer?: User
 
-    @Column({ name: 'site_id' })
-    siteId: number
+    @Column({ name: 'site_id', type: 'int', nullable: true })
+    siteId: number | null
 
     @Column({ name: 'site_name' })
     siteName: string
 
     @JoinColumn({ name: 'site_id' })
-    @ManyToOne(() => Site, { orphanedRowAction: 'delete' })
-    Site?: Site
+    @ManyToOne(() => Site, { orphanedRowAction: 'delete', nullable: true })
+    Site?: Site | null
 
-    @Column({ name: 'service_id' })
-    serviceId: number
+    @Column({ name: 'service_id', type: 'int', nullable: true })
+    serviceId: number | null
 
     @JoinColumn({ name: 'service_id' })
-    @ManyToOne(() => Service, { orphanedRowAction: 'delete' })
-    service?: Service
+    @ManyToOne(() => Service, { orphanedRowAction: 'delete', nullable: true })
+    service?: Service | null
 
-    @Column({ name: 'service_name' })
+    @Column({ name: 'service_name', nullable: true })
     serviceName: string
 
     @Column()

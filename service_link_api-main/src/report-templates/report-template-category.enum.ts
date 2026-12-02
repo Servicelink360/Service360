@@ -13,5 +13,7 @@ export const DEFAULT_REPORT_TEMPLATE_CATEGORIES: ReportTemplateCategoryOption[] 
   { id: 'INSPECTIONS', name: 'Inspections' },
   { id: 'SAFETY_AUDIT', name: 'Audit' },
   { id: 'INCIDENT', name: 'Incident Reports' },
+  { id: 'PPE', name: 'PPE Reports' },
+  { id: 'ASSET', name: 'Asset Reports' },
   { id: 'GENERAL', name: 'General' },
 ]

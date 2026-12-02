@@ -104,7 +104,10 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.ensureAdminPersonnelAndStaffDelegation();
     await this.ensureInvoicesTable();
     await this.ensureConsumablesTables();
+    await this.ensurePpeTables();
     await this.ensureAssetsTable();
+    await this.ensureAssetAndPpeCategoryTables();
+    await this.ensureAssetOpsTables();
     await this.ensureTrainingTables();
     await this.ensureToolboxTables();
     await this.ensureMonthlyReportEdits();
@@ -2400,6 +2403,127 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     }
   }
 
+  private async ensurePpeTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.ppe_items (
+          id SERIAL PRIMARY KEY,
+          ppe_code VARCHAR(32) NOT NULL,
+          name VARCHAR(255) NOT NULL,
+          category VARCHAR(128) NOT NULL,
+          icon_key VARCHAR(64) NOT NULL DEFAULT 'general',
+          photo TEXT NULL,
+          manufacturer VARCHAR(128) NULL,
+          model VARCHAR(128) NULL,
+          serial VARCHAR(128) NULL,
+          size VARCHAR(64) NULL,
+          standard VARCHAR(128) NULL,
+          supplier VARCHAR(255) NULL,
+          purchase_date DATE NULL,
+          unit_cost DECIMAL(12,2) NULL,
+          total INTEGER NOT NULL DEFAULT 0,
+          issued INTEGER NOT NULL DEFAULT 0,
+          min INTEGER NOT NULL DEFAULT 0,
+          location VARCHAR(255) NULL,
+          expiry DATE NULL,
+          condition VARCHAR(64) NOT NULL DEFAULT 'Good',
+          documents TEXT NULL,
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_ppe_items_code
+        ON public.ppe_items(ppe_code) WHERE deleted_at IS NULL;
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.ppe_allocations (
+          id SERIAL PRIMARY KEY,
+          allocation_code VARCHAR(32) NOT NULL,
+          ppe_item_id INTEGER NOT NULL,
+          item_name VARCHAR(255) NOT NULL,
+          employee_id VARCHAR(64) NULL,
+          employee_name VARCHAR(255) NOT NULL,
+          company VARCHAR(255) NULL,
+          job_site VARCHAR(255) NULL,
+          quantity INTEGER NOT NULL DEFAULT 1,
+          size VARCHAR(64) NULL,
+          issue_date DATE NULL,
+          issued_by VARCHAR(255) NULL,
+          condition_at_issue VARCHAR(64) NULL,
+          acknowledgement TEXT NULL,
+          return_date DATE NULL,
+          replacement_due DATE NULL,
+          status VARCHAR(32) NOT NULL DEFAULT 'Issued',
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.ppe_inspections (
+          id SERIAL PRIMARY KEY,
+          inspection_code VARCHAR(32) NOT NULL,
+          ppe_item_id INTEGER NOT NULL,
+          item_name VARCHAR(255) NOT NULL,
+          serial VARCHAR(128) NULL,
+          assigned_employee VARCHAR(255) NULL,
+          job_site VARCHAR(255) NULL,
+          inspection_date DATE NULL,
+          inspection_type VARCHAR(64) NULL,
+          inspector VARCHAR(255) NULL,
+          condition VARCHAR(64) NULL,
+          checklist TEXT NULL,
+          defects TEXT NULL,
+          corrective_actions TEXT NULL,
+          photos TEXT NULL,
+          next_date DATE NULL,
+          result VARCHAR(64) NULL,
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.ppe_movements (
+          id SERIAL PRIMARY KEY,
+          movement_code VARCHAR(32) NOT NULL,
+          ppe_item_id INTEGER NOT NULL,
+          item_name VARCHAR(255) NOT NULL,
+          movement_date DATE NULL,
+          type VARCHAR(64) NOT NULL,
+          quantity INTEGER NOT NULL DEFAULT 0,
+          previous_stock INTEGER NOT NULL DEFAULT 0,
+          updated_stock INTEGER NOT NULL DEFAULT 0,
+          supplier VARCHAR(255) NULL,
+          location VARCHAR(255) NULL,
+          processed_by VARCHAR(255) NULL,
+          invoice VARCHAR(128) NULL,
+          notes TEXT NULL,
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      this.logger.log('ppe tables ensured');
+    } catch (e) {
+      this.logger.warn(`ppe table patch: ${(e as Error).message}`);
+    }
+  }
+
   private async ensureAssetsTable(): Promise<void> {
     try {
       await this.dataSource.query(`
@@ -2408,6 +2532,10 @@ export class PostgresSchemaPatchService implements OnModuleInit {
           name VARCHAR(500) NOT NULL,
           asset_tag VARCHAR(120) NULL,
           category VARCHAR(255) NULL,
+          ownership_type VARCHAR(40) NOT NULL DEFAULT 'client',
+          client_visible BOOLEAN NOT NULL DEFAULT true,
+          owner_company_id INTEGER NULL,
+          managing_company_id INTEGER NULL,
           status VARCHAR(40) NOT NULL DEFAULT 'active',
           company_id INTEGER NOT NULL REFERENCES public.customer_companies(id) ON DELETE RESTRICT,
           company_name VARCHAR(255) NOT NULL DEFAULT '',
@@ -2435,7 +2563,34 @@ export class PostgresSchemaPatchService implements OnModuleInit {
         ADD COLUMN IF NOT EXISTS gps_location VARCHAR(64) NULL;
       `);
       await this.dataSource.query(`
+        ALTER TABLE public.assets
+        ADD COLUMN IF NOT EXISTS ownership_type VARCHAR(40) NOT NULL DEFAULT 'client';
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.assets
+        ADD COLUMN IF NOT EXISTS client_visible BOOLEAN NOT NULL DEFAULT true;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.assets
+        ADD COLUMN IF NOT EXISTS owner_company_id INTEGER NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.assets
+        ADD COLUMN IF NOT EXISTS managing_company_id INTEGER NULL;
+      `);
+      await this.dataSource.query(`
+        UPDATE public.assets
+        SET ownership_type = 'client'
+        WHERE ownership_type IS NULL OR TRIM(ownership_type) = '';
+      `);
+      await this.dataSource.query(`
         CREATE INDEX IF NOT EXISTS idx_assets_company_id ON public.assets(company_id);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_assets_ownership_type ON public.assets(ownership_type);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_assets_client_visible ON public.assets(client_visible);
       `);
       await this.dataSource.query(`
         CREATE INDEX IF NOT EXISTS idx_assets_deleted_at ON public.assets(deleted_at);
@@ -2446,6 +2601,313 @@ export class PostgresSchemaPatchService implements OnModuleInit {
       this.logger.log('assets table ensured');
     } catch (e) {
       this.logger.warn(`assets table patch: ${(e as Error).message}`);
+    }
+  }
+
+  private async ensureAssetAndPpeCategoryTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.asset_categories (
+          id SERIAL PRIMARY KEY,
+          organisation_id INTEGER NULL,
+          company_id INTEGER NULL,
+          name VARCHAR(255) NOT NULL,
+          description TEXT NULL,
+          icon_key VARCHAR(64) NULL,
+          is_active BOOLEAN NOT NULL DEFAULT true,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_categories_name_scope
+        ON public.asset_categories (LOWER(name), COALESCE(company_id, 0))
+        WHERE deleted_at IS NULL;
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.ppe_categories (
+          id SERIAL PRIMARY KEY,
+          organisation_id INTEGER NULL,
+          company_id INTEGER NULL,
+          name VARCHAR(255) NOT NULL,
+          description TEXT NULL,
+          icon_key VARCHAR(64) NULL,
+          is_active BOOLEAN NOT NULL DEFAULT true,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_ppe_categories_name_scope
+        ON public.ppe_categories (LOWER(name), COALESCE(company_id, 0))
+        WHERE deleted_at IS NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.assets
+        ADD COLUMN IF NOT EXISTS category_id INTEGER NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.ppe_items
+        ADD COLUMN IF NOT EXISTS category_id INTEGER NULL;
+      `);
+
+      const assetDefaults = [
+        'Building Infrastructure',
+        'HVAC & Mechanical',
+        'Electrical Systems',
+        'Plumbing Systems',
+        'Fire Protection',
+        'Cleaning Equipment',
+        'Grounds Equipment',
+        'Arboriculture Equipment',
+        'Tools & Machinery',
+        'Vehicles & Fleet',
+        'IT & Technology',
+        'Furniture & Fixtures',
+        'Security Systems',
+        'Solar & Energy Systems',
+        'Site Infrastructure',
+        'Other Assets',
+      ];
+      for (const name of assetDefaults) {
+        await this.dataSource.query(
+          `
+          INSERT INTO public.asset_categories (name, is_active, created_at, updated_at, created_by, updated_by)
+          SELECT $1, true, NOW(), NOW(), 0, 0
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.asset_categories
+            WHERE deleted_at IS NULL AND company_id IS NULL AND LOWER(name) = LOWER($1)
+          )
+          `,
+          [name],
+        );
+      }
+      await this.dataSource.query(`
+        INSERT INTO public.asset_categories (name, is_active, created_at, updated_at, created_by, updated_by)
+        SELECT DISTINCT TRIM(a.category), true, NOW(), NOW(), 0, 0
+        FROM public.assets a
+        WHERE a.category IS NOT NULL AND TRIM(a.category) <> ''
+          AND NOT EXISTS (
+            SELECT 1 FROM public.asset_categories c
+            WHERE c.deleted_at IS NULL AND c.company_id IS NULL
+              AND LOWER(c.name) = LOWER(TRIM(a.category))
+          )
+      `);
+      await this.dataSource.query(`
+        UPDATE public.assets a
+        SET category_id = c.id
+        FROM public.asset_categories c
+        WHERE a.category_id IS NULL
+          AND a.category IS NOT NULL AND TRIM(a.category) <> ''
+          AND c.deleted_at IS NULL AND c.company_id IS NULL
+          AND LOWER(c.name) = LOWER(TRIM(a.category))
+      `);
+
+      const ppeDefaults = [
+        'Head Protection',
+        'Eye Protection',
+        'Face Protection',
+        'Hearing Protection',
+        'Respiratory Protection',
+        'Hand Protection',
+        'Foot Protection',
+        'Body Protection',
+        'Fall Protection',
+        'Chemical Protection',
+        'Electrical Protection',
+        'Sun Protection',
+        'Tree Work Protection',
+        'Weather Protection',
+        'Knee Protection',
+      ];
+      for (const name of ppeDefaults) {
+        await this.dataSource.query(
+          `
+          INSERT INTO public.ppe_categories (name, is_active, created_at, updated_at, created_by, updated_by)
+          SELECT $1, true, NOW(), NOW(), 0, 0
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.ppe_categories
+            WHERE deleted_at IS NULL AND company_id IS NULL AND LOWER(name) = LOWER($1)
+          )
+          `,
+          [name],
+        );
+      }
+      await this.dataSource.query(`
+        INSERT INTO public.ppe_categories (name, is_active, created_at, updated_at, created_by, updated_by)
+        SELECT DISTINCT TRIM(p.category), true, NOW(), NOW(), 0, 0
+        FROM public.ppe_items p
+        WHERE p.category IS NOT NULL AND TRIM(p.category) <> ''
+          AND NOT EXISTS (
+            SELECT 1 FROM public.ppe_categories c
+            WHERE c.deleted_at IS NULL AND c.company_id IS NULL
+              AND LOWER(c.name) = LOWER(TRIM(p.category))
+          )
+      `);
+      await this.dataSource.query(`
+        UPDATE public.ppe_items p
+        SET category_id = c.id
+        FROM public.ppe_categories c
+        WHERE p.category_id IS NULL
+          AND p.category IS NOT NULL AND TRIM(p.category) <> ''
+          AND c.deleted_at IS NULL AND c.company_id IS NULL
+          AND LOWER(c.name) = LOWER(TRIM(p.category))
+      `);
+
+      this.logger.log('asset_categories + ppe_categories tables ensured');
+    } catch (e) {
+      this.logger.warn(`asset/ppe category tables patch: ${(e as Error).message}`);
+    }
+  }
+
+  private async ensureAssetOpsTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.asset_maintenance (
+          id SERIAL PRIMARY KEY,
+          maintenance_code VARCHAR(32) NOT NULL,
+          asset_id INTEGER NOT NULL,
+          asset_code VARCHAR(64) NULL,
+          asset_name VARCHAR(255) NOT NULL,
+          type VARCHAR(64) NOT NULL DEFAULT 'Preventive',
+          description TEXT NULL,
+          scheduled_date DATE NULL,
+          completed_date DATE NULL,
+          technician VARCHAR(255) NULL,
+          provider VARCHAR(255) NULL,
+          labour_cost DECIMAL(12,2) NULL,
+          parts_cost DECIMAL(12,2) NULL,
+          total_cost DECIMAL(12,2) NULL,
+          checklist TEXT NULL,
+          photos TEXT NULL,
+          documents TEXT NULL,
+          next_date DATE NULL,
+          status VARCHAR(32) NOT NULL DEFAULT 'Scheduled',
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.asset_inspections (
+          id SERIAL PRIMARY KEY,
+          inspection_code VARCHAR(32) NOT NULL,
+          asset_id INTEGER NOT NULL,
+          asset_code VARCHAR(64) NULL,
+          asset_name VARCHAR(255) NOT NULL,
+          inspection_type VARCHAR(64) NULL,
+          inspection_date DATE NULL,
+          inspector VARCHAR(255) NULL,
+          checklist TEXT NULL,
+          condition VARCHAR(64) NULL,
+          defects TEXT NULL,
+          risk VARCHAR(32) NULL,
+          actions TEXT NULL,
+          photos TEXT NULL,
+          next_inspection DATE NULL,
+          result VARCHAR(64) NULL,
+          signature TEXT NULL,
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.asset_allocations (
+          id SERIAL PRIMARY KEY,
+          allocation_code VARCHAR(32) NOT NULL,
+          asset_id INTEGER NOT NULL,
+          asset_code VARCHAR(64) NULL,
+          asset_name VARCHAR(255) NOT NULL,
+          employee_name VARCHAR(255) NOT NULL,
+          company VARCHAR(255) NULL,
+          customer VARCHAR(255) NULL,
+          job_site VARCHAR(255) NULL,
+          allocation_date DATE NULL,
+          expected_return DATE NULL,
+          actual_return DATE NULL,
+          condition_at_issue VARCHAR(64) NULL,
+          condition_at_return VARCHAR(64) NULL,
+          issued_by VARCHAR(255) NULL,
+          acknowledgement TEXT NULL,
+          status VARCHAR(32) NOT NULL DEFAULT 'Assigned',
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.asset_movements (
+          id SERIAL PRIMARY KEY,
+          movement_code VARCHAR(32) NOT NULL,
+          asset_id INTEGER NOT NULL,
+          asset_code VARCHAR(64) NULL,
+          asset_name VARCHAR(255) NOT NULL,
+          type VARCHAR(64) NOT NULL DEFAULT 'Transferred',
+          from_location VARCHAR(255) NULL,
+          to_location VARCHAR(255) NULL,
+          from_custodian VARCHAR(255) NULL,
+          to_custodian VARCHAR(255) NULL,
+          movement_date DATE NULL,
+          authorised_by VARCHAR(255) NULL,
+          reason TEXT NULL,
+          notes TEXT NULL,
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.asset_lifecycle (
+          id SERIAL PRIMARY KEY,
+          lifecycle_code VARCHAR(32) NOT NULL,
+          asset_id INTEGER NOT NULL,
+          asset_code VARCHAR(64) NULL,
+          asset_name VARCHAR(255) NOT NULL,
+          purchase_cost DECIMAL(12,2) NULL,
+          book_value DECIMAL(12,2) NULL,
+          replacement_cost DECIMAL(12,2) NULL,
+          useful_life VARCHAR(32) NULL,
+          remaining_life VARCHAR(32) NULL,
+          annual_maintenance DECIMAL(12,2) NULL,
+          total_lifecycle DECIMAL(12,2) NULL,
+          condition VARCHAR(64) NULL,
+          criticality VARCHAR(32) NULL,
+          priority VARCHAR(32) NULL,
+          planned_year VARCHAR(16) NULL,
+          capital_budget DECIMAL(12,2) NULL,
+          disposal_date DATE NULL,
+          disposal_method VARCHAR(64) NULL,
+          residual_value DECIMAL(12,2) NULL,
+          company_id INTEGER NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      this.logger.log('asset ops tables ensured');
+    } catch (e) {
+      this.logger.warn(`asset ops table patch: ${(e as Error).message}`);
     }
   }
 
@@ -2697,6 +3159,10 @@ export class PostgresSchemaPatchService implements OnModuleInit {
       await this.dataSource.query(`
         ALTER TABLE public.toolbox_talks
         ALTER COLUMN image_url TYPE VARCHAR(1000);
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.toolbox_talks
+        ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
       `);
       await this.dataSource.query(`
         CREATE TABLE IF NOT EXISTS public.toolbox_sessions (

@@ -1,0 +1,264 @@
+.mr-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mr-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mr-groups button {
+  border: 1px solid #cce5d3;
+  background: #fff;
+  color: #176438;
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.mr-groups button.active {
+  background: #edf7ef;
+  border-color: #39965d;
+  font-weight: 600;
+}
+
+.mr-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 14px;
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.mr-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #54665d;
+}
+
+.mr-filters select,
+.mr-filters input {
+  height: 36px;
+  border: 1px solid #cce5d3;
+  border-radius: 8px;
+  padding: 0 10px;
+}
+
+.mr-filter-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mr-filter-actions button {
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid #cce5d3;
+  background: #fff;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.mr-filter-actions .primary {
+  background: #146438;
+  border-color: #146438;
+  color: #fff;
+}
+
+.mr-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.mr-metric {
+  border: 1px solid #cce5d3;
+  border-radius: 12px;
+  padding: 16px 14px;
+  background: #edf7ef;
+  color: #176438;
+}
+
+.mr-metric.amber { background: #fff7e8; color: #a4610b; border-color: #f0d7a8; }
+.mr-metric.red { background: #fdeeee; color: #a12626; border-color: #f0c4c4; }
+.mr-metric.blue { background: #edf6fc; color: #176a9c; border-color: #c9e2f5; }
+
+.mr-metric strong {
+  display: block;
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.mr-metric span {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #34463e;
+}
+
+.mr-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.mr-chart-card {
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  background: #fff;
+  padding: 14px;
+  min-height: 260px;
+}
+
+.mr-chart-card h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  color: #073e29;
+}
+
+.mr-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.mr-toolbar h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #073e29;
+}
+
+.mr-export {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mr-export button {
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid #cce5d3;
+  background: #fff;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.mr-table-wrap {
+  overflow: auto;
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.mr-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.mr-table-wrap th,
+.mr-table-wrap td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e8eee9;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.mr-table-wrap th {
+  background: #f5faf6;
+  color: #34463e;
+  position: sticky;
+  top: 0;
+}
+
+.mr-empty {
+  padding: 24px;
+  text-align: center;
+  color: #65756d;
+}
+
+.mr-detail-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 0;
+  background: #f7faf8;
+}
+
+.mr-detail-doc {
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  background: #fff;
+  padding: 20px;
+}
+
+.mr-detail-doc-head {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e8eee9;
+}
+
+.mr-detail-eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #146438;
+}
+
+.mr-detail-doc-head h2 {
+  margin: 0 0 6px;
+  color: #073e29;
+  font-size: 22px;
+}
+
+.mr-detail-doc-head p {
+  margin: 0;
+  color: #65756d;
+}
+
+.mr-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.mr-detail-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: #54665d;
+}
+
+.mr-detail-field strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f241c;
+}
+
+.mr-detail-field input,
+.mr-detail-field select {
+  height: 36px;
+  border: 1px solid #cce5d3;
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 14px;
+  color: #0f241c;
+  background: #fff;
+}

@@ -90,6 +90,8 @@ export const reportTemplateCategories = [
   { id: 'INSPECTIONS', name: 'Inspections' },
   { id: 'SAFETY_AUDIT', name: 'Audit' },
   { id: 'INCIDENT', name: 'Incident Reports' },
+  { id: 'PPE', name: 'PPE Reports' },
+  { id: 'ASSET', name: 'Asset Reports' },
   { id: 'GENERAL', name: 'General' },
 ]
 
@@ -99,14 +101,24 @@ export const SAFETY_AUDIT_CATEGORY = 'SAFETY_AUDIT'
 /** Category id used by Incident Report templates / reports. */
 export const INCIDENT_REPORT_CATEGORY = 'INCIDENT'
 
+/** Category id used by PPE Report templates / reports. */
+export const PPE_REPORT_CATEGORY = 'PPE'
+
+/** Category id used by Asset Report templates / reports. */
+export const ASSET_REPORT_CATEGORY = 'ASSET'
+
 /**
  * Categories that have their own sidebar pages — hide from New Reports picker/list.
  * - INCIDENT → /incident-report
  * - SAFETY_AUDIT → /safety-audits (Monthly Safety Audit)
+ * - PPE → /ppe-report
+ * - ASSET → /asset-report
  */
 export const NEW_REPORTS_OWN_PAGE_CATEGORIES = [
   INCIDENT_REPORT_CATEGORY,
   SAFETY_AUDIT_CATEGORY,
+  PPE_REPORT_CATEGORY,
+  ASSET_REPORT_CATEGORY,
 ] as const
 
 export const TaskStatus = [{ id: 1, name: "Active" }, { id: 2, name: "Inactive" }]

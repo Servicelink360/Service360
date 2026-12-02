@@ -59,6 +59,7 @@ const LEAF_ICONS: Record<string, string> = {
 	roles: 'icon-master',
 	settings: 'icon-system',
 	'asset-register': 'icon-asset',
+	'asset-report': 'icon-asset',
 };
 
 /** Admin nav — same groups/order as Drafts/Service360_Navigation_With_Icons.html */
@@ -110,7 +111,7 @@ export const adminNavGroups: NavGroupDef[] = [
 		color: '#f58cb0',
 		section: 'workspace',
 		icon: 'icon-asset',
-		keys: ['asset', 'manageme-PPE'],
+		keys: ['asset', 'ppe-management'],
 	},
 	{
 		id: 'nav-admin',
@@ -192,6 +193,14 @@ export const customerNavGroups: NavGroupDef[] = [
 		section: 'workspace',
 		icon: 'icon-invoice',
 		keys: ['invoices', 'consumables'],
+	},
+	{
+		id: 'nav-assets',
+		label: 'sidebar.assetManagement',
+		color: '#f58cb0',
+		section: 'workspace',
+		icon: 'icon-asset',
+		keys: ['asset-register'],
 	},
 	{
 		id: 'nav-reports',
@@ -406,6 +415,11 @@ export const optionsCustomer: option[] = [
 		leftIcon: 'icon-consumables',
 	},
 	{
+		key: 'asset-register',
+		label: 'sidebar.assetManagement',
+		leftIcon: 'icon-asset',
+	},
+	{
 		key: 'report',
 		label: 'sidebar.report',
 		leftIcon: 'icon-reports',
@@ -425,7 +439,11 @@ export const optionsCustomer: option[] = [
 			{
 				key: 'monthly-report',
 				label: 'sidebar.monthlyReport',
-			}
+			},
+			{
+				key: 'asset-report',
+				label: 'sidebar.assetReport',
+			},
 		]
 	},
 	{
@@ -583,6 +601,10 @@ const options: option[] = [
 				label: 'sidebar.ppeReport',
 			},
 			{
+				key: 'asset-report',
+				label: 'sidebar.assetReport',
+			},
+			{
 				key: 'report-templates-menu',
 				label: 'sidebar.templates',
 				children: [
@@ -637,8 +659,8 @@ const options: option[] = [
 		],
 	},
 	{
-		key: 'manageme-PPE',
-		label: 'sidebar.managemePPE',
+		key: 'ppe-management',
+		label: 'sidebar.ppeManagement',
 		leftIcon: 'icon-ppe',
 	},
 	{
@@ -834,6 +856,10 @@ const hashOptions: hashOption[] = [
 		label: 'sidebar.ppeReport',
 	},
 	{
+		key: 'asset-report',
+		label: 'sidebar.assetReport',
+	},
+	{
 		key: 'tickets',
 		label: 'sidebar.tickets',
 	},
@@ -883,7 +909,11 @@ const hashOptions: hashOption[] = [
 	},
 	{
 		key: 'manageme-PPE',
-		label: 'sidebar.managemePPE',
+		label: 'sidebar.ppeManagement',
+	},
+	{
+		key: 'ppe-management',
+		label: 'sidebar.ppeManagement',
 	},
 ];
 
