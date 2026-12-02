@@ -30,6 +30,24 @@ export class UserDailyJobsService {
     };
   }
 
+  /** Attendance period bounds from check-in day (not createdAt / not forced to today). */
+  private attendancePeriodBounds(startDate?: Date | string, endDate?: Date | string) {
+    let start = startDate ? moment(startDate) : null;
+    let end = endDate ? moment(endDate) : null;
+    if (start && !start.isValid()) start = null;
+    if (end && !end.isValid()) end = null;
+    if (!start && !end) return null;
+    if (start && end && start.isAfter(end)) {
+      const swap = start;
+      start = end;
+      end = swap;
+    }
+    return {
+      startDate: (start || end).clone().startOf('day').format('YYYY-MM-DD 00:00:00'),
+      endDate: (end || start).clone().endOf('day').format('YYYY-MM-DD 23:59:59'),
+    };
+  }
+
   /** Load username/email/full_name for every staff id in the current result set. */
   private async loadStaffProfiles(staffIds: number[]) {
     const ids = Array.from(
@@ -199,8 +217,12 @@ export class UserDailyJobsService {
       if (+body.staffId) {
         query.andWhere("userDailyJob.staffId = :staffId", { staffId: body.staffId })
       }
-      if (body.startDate && body.endDate) {
-        query.andWhere(`items.createdAt >= :startDate AND items.createdAt <= :endDate`, { startDate: moment(body.startDate).format("YYYY-MM-DD 00:00:00"), endDate: moment(body.endDate).format("YYYY-MM-DD 23:59:59") })
+      const period = this.attendancePeriodBounds(body.startDate, body.endDate);
+      if (period) {
+        query.andWhere(
+          `COALESCE(items.checkIn, items.createdAt) >= :startDate AND COALESCE(items.checkIn, items.createdAt) <= :endDate`,
+          period,
+        );
       }
       if (+body.limit) {
         query.take(body.limit).skip((body.page - 1) * body.limit)
@@ -227,8 +249,11 @@ export class UserDailyJobsService {
         if (+body.staffId) {
           querTotal.andWhere("userDailyJob.staffId = :staffId", { staffId: body.staffId })
         }
-        if (body.startDate && body.endDate) {
-          querTotal.andWhere(`items.createdAt >= :startDate AND items.createdAt <= :endDate`, { startDate: moment(body.startDate).format("YYYY-MM-DD 00:00:00"), endDate: moment(body.endDate).format("YYYY-MM-DD 23:59:59") })
+        if (period) {
+          querTotal.andWhere(
+            `COALESCE(items.checkIn, items.createdAt) >= :startDate AND COALESCE(items.checkIn, items.createdAt) <= :endDate`,
+            period,
+          );
         }
         querTotal.select(['items.checkOut', 'items.checkIn'])
         const resultTotal = await querTotal.getMany();
@@ -281,12 +306,10 @@ export class UserDailyJobsService {
         strSite += " AND user_daily_jobs.staff_id =?";
         params.push(body.staffId)
       }
-      if (body.startDate && body.endDate) {
-        strSite += ` AND items.created_at >= ? AND items.created_at <= ?`;
-        params.push(
-          moment(body.startDate).format('YYYY-MM-DD 00:00:00'),
-          moment(body.endDate).format('YYYY-MM-DD 23:59:59'),
-        );
+      const period = this.attendancePeriodBounds(body.startDate, body.endDate);
+      if (period) {
+        strSite += ` AND COALESCE(items.check_in, items.created_at) >= ? AND COALESCE(items.check_in, items.created_at) <= ?`;
+        params.push(period.startDate, period.endDate);
       }
 
       const data = await this.userDailyJobsRepository.query(`

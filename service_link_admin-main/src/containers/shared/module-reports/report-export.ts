@@ -27,16 +27,54 @@ function labelize(key: string) {
     .trim();
 }
 
+function csvCell(value: unknown) {
+  const raw = value == null ? '' : String(value);
+  return `"${raw.replace(/"/g, '""')}"`;
+}
+
+/** Period / filter line for PDF + file exports (never silent “today only”). */
+export function buildReportSubtitle(payload: Pick<ReportPayload, 'subtitle' | 'filters'>) {
+  if (payload.subtitle && String(payload.subtitle).trim()) {
+    return String(payload.subtitle).trim();
+  }
+  const f = payload.filters || {};
+  const parts: string[] = [];
+  const from = String(f.fromDate || f.startDate || '').trim();
+  const to = String(f.toDate || f.endDate || '').trim();
+  if (from || to) {
+    parts.push(`Period: ${from || '…'} → ${to || '…'}`);
+  }
+  if (f.site && f.site !== 'All') parts.push(`Site: ${f.site}`);
+  if (f.staff && f.staff !== 'All') parts.push(`Staff: ${f.staff}`);
+  if (f.category && f.category !== 'All') parts.push(`Category: ${f.category}`);
+  if (f.condition && f.condition !== 'All') parts.push(`Condition: ${f.condition}`);
+  if (f.status && f.status !== 'All') parts.push(`Status: ${f.status}`);
+  return parts.join(' · ');
+}
+
+function filterMetaRows(payload: ReportPayload): string[][] {
+  const rows: string[][] = [[payload.title || 'Report']];
+  const subtitle = buildReportSubtitle(payload);
+  if (subtitle) rows.push([subtitle]);
+  const f = payload.filters || {};
+  Object.entries(f).forEach(([key, value]) => {
+    if (value == null || value === '') return;
+    rows.push([labelize(key), String(value)]);
+  });
+  if (payload.generatedAt) rows.push(['Generated', payload.generatedAt]);
+  rows.push([]);
+  return rows;
+}
+
 export function exportReportCsv(payload: ReportPayload) {
   const cols = payload.columns || [];
+  const meta = filterMetaRows(payload).map((row) => row.map(csvCell).join(','));
   const lines = [
-    cols.map(labelize).join(','),
+    ...meta,
+    cols.map(labelize).map(csvCell).join(','),
     ...payload.rows.map((row) =>
       cols
-        .map((col) => {
-          const raw = row[col] == null ? '' : String(row[col]);
-          return `"${raw.replace(/"/g, '""')}"`;
-        })
+        .map((col) => csvCell(row[col]))
         .join(','),
     ),
   ];
@@ -46,14 +84,31 @@ export function exportReportCsv(payload: ReportPayload) {
 
 export function exportReportExcel(payload: ReportPayload) {
   const cols = payload.columns || [];
+  const metaRows = filterMetaRows(payload).map((row) => {
+    const out: Record<string, any> = {};
+    row.forEach((cell, idx) => {
+      out[idx === 0 ? 'Field' : 'Value'] = cell;
+    });
+    return out;
+  });
   const sheetRows = payload.rows.map((row) => {
     const out: Record<string, any> = {};
     for (const col of cols) out[labelize(col)] = row[col] ?? '';
     return out;
   });
-  const worksheet = XLSX.utils.json_to_sheet(sheetRows.length ? sheetRows : [{ Notice: 'No rows' }]);
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Report');
+  if (metaRows.length) {
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(metaRows),
+      'Filters',
+    );
+  }
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.json_to_sheet(sheetRows.length ? sheetRows : [{ Notice: 'No rows' }]),
+    'Report',
+  );
   XLSX.writeFile(workbook, `${safeName(payload.title)}.xlsx`);
 }
 
@@ -63,9 +118,10 @@ export function exportReportExcel(payload: ReportPayload) {
  */
 export async function printReportPdf(payload: ReportPayload) {
   const endpoint = payload.pdfEndpoint || `${endPoint.ASSETS}/analytics/pdf`;
+  const subtitle = buildReportSubtitle(payload);
   const res = await callAPIAsync(serviceType.COMMON, endpoint, 'POST', {
     title: payload.title,
-    subtitle: payload.subtitle || '',
+    subtitle,
     columns: payload.columns || [],
     rows: payload.rows || [],
     generatedBy: payload.generatedBy || '',

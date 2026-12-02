@@ -9,7 +9,7 @@ import {
 } from '@app/containers/shared/module-reports/report-export';
 import { reportError } from '@app/containers/shared/module-reports/report-toast';
 import '@app/containers/shared/module-reports/module-reports.css';
-import { formatAuDate, formatAuTime } from '@app/library/helpers/australianDatetime';
+import { formatAuDate, formatAuTime, momentAu } from '@app/library/helpers/australianDatetime';
 import { formatHoursBetween, formatTotalSeconds } from '@app/library/helpers/duration';
 import { message } from 'antd';
 import moment from 'moment';
@@ -99,6 +99,22 @@ type Props = {
   staffs: StaffOpt[];
 };
 
+function normalizePeriod(from: string, to: string) {
+  if (from && to && from > to) return { fromDate: to, toDate: from };
+  return { fromDate: from, toDate: to };
+}
+
+function punchDay(checkIn?: string) {
+  return momentAu(checkIn)?.format('YYYY-MM-DD') || '';
+}
+
+/** Format YYYY-MM-DD filter values without timezone day-shift. */
+function formatFilterDay(ymd?: string) {
+  if (!ymd) return '…';
+  const m = moment(ymd, 'YYYY-MM-DD', true);
+  return m.isValid() ? m.format('DD/MM/YYYY') : ymd;
+}
+
 const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
   const [groupId, setGroupId] = useState('overview');
   const [reportType, setReportType] = useState('summary');
@@ -109,18 +125,22 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
   const [punches, setPunches] = useState<Punch[]>([]);
   const [loading, setLoading] = useState(false);
 
+  const period = useMemo(() => normalizePeriod(fromDate, toDate), [fromDate, toDate]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const start = period.fromDate ? moment(period.fromDate).format(dateServerFormat) : '';
+      const end = period.toDate ? moment(period.toDate).format(dateServerFormat) : '';
       const res = await callAPIAsync(serviceType.COMMON, endPoint.USER_DAILY_JOBS, 'GET', {
         siteId: siteId ? +siteId : 0,
         staffId: staffId ? +staffId : 0,
-        startDate: fromDate ? moment(fromDate).format(dateServerFormat) : '',
-        endDate: toDate ? moment(toDate).format(dateServerFormat) : '',
+        startDate: start,
+        endDate: end,
         isTotalHours: 0,
         page: 1,
         limit: 5000,
-        orderBy: 'items.createdAt',
+        orderBy: 'items.checkIn',
         orderValue: 'DESC',
       });
       if (res?.code !== 1) {
@@ -128,11 +148,18 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
         setPunches([]);
         return;
       }
-      setPunches((res.data?.rows || []).map(mapPunch));
+      const rows = (res.data?.rows || []).map(mapPunch).filter((p: Punch) => {
+        const day = punchDay(p.checkIn);
+        if (!day) return false;
+        if (period.fromDate && day < period.fromDate) return false;
+        if (period.toDate && day > period.toDate) return false;
+        return true;
+      });
+      setPunches(rows);
     } finally {
       setLoading(false);
     }
-  }, [fromDate, siteId, staffId, toDate]);
+  }, [period.fromDate, period.toDate, siteId, staffId]);
 
   useEffect(() => {
     void load();
@@ -201,7 +228,7 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
   const daily = useMemo(() => {
     const map = new Map<string, { label: string; seconds: number; punches: number; staff: Set<number> }>();
     for (const p of punches) {
-      const day = p.checkIn ? moment(p.checkIn).format('YYYY-MM-DD') : '—';
+      const day = punchDay(p.checkIn) || '—';
       const prev = map.get(day) || { label: day, seconds: 0, punches: 0, staff: new Set<number>() };
       prev.seconds += p.seconds;
       prev.punches += 1;
@@ -321,12 +348,15 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
     }
   })();
 
+  const periodLabel = `${formatFilterDay(period.fromDate)} → ${formatFilterDay(period.toDate)}`;
+
   const exportPayload = {
     title: report.title,
     reportId: report.reportId,
     generatedAt: report.generatedAt,
     columns: report.columns,
     rows: report.rows,
+    subtitle: `Period: ${periodLabel}`,
     summary: {
       punches: summary.punches,
       staff: summary.staff,
@@ -337,8 +367,8 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
     filters: {
       site: siteId ? sites.find((s) => String(s.id) === siteId)?.name || siteId : 'All',
       staff: staffId ? staffs.find((s) => String(s.id) === staffId)?.fullName || staffId : 'All',
-      fromDate: fromDate || '',
-      toDate: toDate || '',
+      fromDate: period.fromDate ? formatFilterDay(period.fromDate) : '',
+      toDate: period.toDate ? formatFilterDay(period.toDate) : '',
     },
     generatedBy: profile?.id ? `USR-${profile.id}` : '—',
   };
@@ -390,11 +420,27 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
         </label>
         <label>
           From date
-          <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => {
+              const next = e.target.value;
+              setFromDate(next);
+              if (toDate && next && next > toDate) setToDate(next);
+            }}
+          />
         </label>
         <label>
           To date
-          <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              const next = e.target.value;
+              setToDate(next);
+              if (fromDate && next && next < fromDate) setFromDate(next);
+            }}
+          />
         </label>
         <div className="mr-filter-actions">
           <button
@@ -413,6 +459,9 @@ const AttendanceReportsPanel: React.FC<Props> = ({ sites, staffs }) => {
           </button>
         </div>
       </div>
+      <p style={{ margin: '0 0 8px', color: '#65756d', fontSize: 13 }}>
+        Reporting period: <strong style={{ color: '#073e29' }}>{periodLabel}</strong>
+      </p>
 
       {groupId === 'overview' ? (
         <>
