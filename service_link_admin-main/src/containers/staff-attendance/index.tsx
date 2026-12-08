@@ -9,7 +9,7 @@ import {
 import { Fieldset, TableWrapper } from '@app/components/common/Common.styles';
 import Layout from '@app/components/layout/Layout';
 import { notification } from '@app/components';
-import { dateServerFormat, dateTimeFormat, pageData } from '@app/config/data.config';
+import { dateServerFormat, pageData } from '@app/config/data.config';
 import { Col, Form, Row, DatePicker, Checkbox, Popconfirm, Modal } from 'antd';
 import moment from 'moment';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -403,7 +403,7 @@ const StaffAttendance: React.FC = () => {
       },
       {
         title: 'Time In',
-        width: 75,
+        width: 95,
         render: (_: unknown, row: AttendanceItem) => formatAuTime(row.checkIn),
       },
       {
@@ -413,13 +413,13 @@ const StaffAttendance: React.FC = () => {
       },
       {
         title: 'Time Out',
-        width: 75,
+        width: 95,
         render: (_: unknown, row: AttendanceItem) => formatAuTime(row.checkOut),
       },
       {
         title: 'Hours',
         dataIndex: 'hours',
-        width: 65,
+        width: 130,
       },
       {
         title: 'Action',
@@ -676,15 +676,15 @@ const StaffAttendance: React.FC = () => {
         <Form form={editForm} layout="vertical">
           <Form.Item name="checkIn" label="Check in">
             <DatePicker
-              showTime={{ format: 'HH:mm' }}
-              format={dateTimeFormat}
+              showTime={{ format: 'HH:mm:ss' }}
+              format="DD/MM/YYYY HH:mm:ss"
               style={{ width: '100%' }}
             />
           </Form.Item>
           <Form.Item name="checkOut" label="Check out">
             <DatePicker
-              showTime={{ format: 'HH:mm' }}
-              format={dateTimeFormat}
+              showTime={{ format: 'HH:mm:ss' }}
+              format="DD/MM/YYYY HH:mm:ss"
               style={{ width: '100%' }}
             />
           </Form.Item>

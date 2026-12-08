@@ -89,7 +89,8 @@ export class CompaniesService {
       const rows = await this.companyRepository.manager.query(
         `SELECT cc.id, cc.name
          FROM customer_companies cc
-         WHERE ${CompaniesService.EXCLUDE_SUPPLIER_ONLY_SQL}
+         WHERE cc.deleted_at IS NULL
+           AND ${CompaniesService.EXCLUDE_SUPPLIER_ONLY_SQL}
          ORDER BY cc.name ASC`,
       );
       return {
@@ -101,6 +102,28 @@ export class CompaniesService {
     } catch (error) {
       this.logger.error(error);
       return errorCode.EXCEPTION;
+    }
+  }
+
+  /** Deleted tab: status=deleted or includeDeleted=1|true. */
+  private listDeletedTab(body: GetCompaniesDto): boolean {
+    if (String(body.status || '').trim().toLowerCase() === 'deleted') return true;
+    const inc = String(body.includeDeleted ?? '').trim().toLowerCase();
+    return inc === '1' || inc === 'true';
+  }
+
+  async countDeletedTab() {
+    try {
+      const rows = await this.companyRepository.manager.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM customer_companies cc
+         WHERE cc.deleted_at IS NOT NULL
+           AND ${CompaniesService.EXCLUDE_SUPPLIER_ONLY_SQL}`,
+      );
+      return { ...errorCode.SUCCESS, data: +(rows?.[0]?.cnt ?? 0) };
+    } catch (error) {
+      this.logger.error(error);
+      return { ...errorCode.EXCEPTION, message: error.message };
     }
   }
 
@@ -125,7 +148,10 @@ export class CompaniesService {
         params.push(`%${body.keyword}%`);
         keywordSql = ` AND cc.name ILIKE $${params.length}`;
       }
-      const excludeSql = ` AND ${CompaniesService.EXCLUDE_SUPPLIER_ONLY_SQL}`;
+      const deletedSql = this.listDeletedTab(body)
+        ? ' AND cc.deleted_at IS NOT NULL'
+        : ' AND cc.deleted_at IS NULL';
+      const excludeSql = `${deletedSql} AND ${CompaniesService.EXCLUDE_SUPPLIER_ONLY_SQL}`;
 
       const countRows = await this.companyRepository.manager.query(
         `SELECT COUNT(*)::int AS cnt FROM customer_companies cc WHERE 1=1${keywordSql}${excludeSql}`,
@@ -142,7 +168,11 @@ export class CompaniesService {
         `SELECT
           cc.id,
           cc.name,
-          (SELECT COUNT(*)::int FROM customers c WHERE c.company_id = cc.id) AS customer_count,
+          cc.deleted_at AS deleted_at,
+          (SELECT COUNT(*)::int
+            FROM customers c
+            INNER JOIN users cu ON cu.id = c.user_id AND cu.status <> 4
+            WHERE c.company_id = cc.id) AS customer_count,
           (SELECT COUNT(DISTINCT site_id)::int FROM site_items WHERE company_id = cc.id) AS site_count,
           ${CompaniesService.STAFF_COUNT_SQL} AS staff_count
         FROM customer_companies cc
@@ -155,6 +185,7 @@ export class CompaniesService {
       const rows = listRows.map((r: Record<string, unknown>) => ({
         id: +r.id,
         name: r.name,
+        deletedAt: r.deleted_at ?? null,
         customerCount: +(r.customer_count ?? 0),
         siteCount: +(r.site_count ?? 0),
         staffCount: +(r.staff_count ?? 0),
@@ -176,7 +207,12 @@ export class CompaniesService {
       const normalizedName = this.normalizeKey(name);
       const existing = await this.companyRepository.findOne({ where: { normalizedName } });
       if (existing) {
-        return { ...errorCode.EXCEPTION, message: 'A company with this name already exists' };
+        return {
+          ...errorCode.EXCEPTION,
+          message: existing.deletedAt
+            ? 'A company with this name is in Deleted. Restore it from the Deleted tab instead.'
+            : 'A company with this name already exists',
+        };
       }
       const saved = await this.companyRepository.save(
         this.companyRepository.create({ name, normalizedName }),
@@ -191,7 +227,7 @@ export class CompaniesService {
   async update(id: number, body: UpdateCompanyDto) {
     try {
       const company = await this.companyRepository.findOne({ where: { id } });
-      if (!company) {
+      if (!company || company.deletedAt) {
         return errorCode.NOT_FOUND;
       }
       if (body.name !== undefined) {
@@ -204,7 +240,12 @@ export class CompaniesService {
           where: { normalizedName },
         });
         if (duplicate && duplicate.id !== id) {
-          return { ...errorCode.EXCEPTION, message: 'A company with this name already exists' };
+          return {
+            ...errorCode.EXCEPTION,
+            message: duplicate.deletedAt
+              ? 'A company with this name is in Deleted. Restore it from the Deleted tab instead.'
+              : 'A company with this name already exists',
+          };
         }
         company.name = name;
         company.normalizedName = normalizedName;
@@ -229,6 +270,13 @@ export class CompaniesService {
       if (!company) {
         return errorCode.NOT_FOUND;
       }
+      if (!company.deletedAt) {
+        // First delete: always allowed — move to Deleted tab (linked customers / sites are untouched).
+        company.deletedAt = new Date();
+        await this.companyRepository.save(company);
+        return { ...errorCode.SUCCESS };
+      }
+      // Second delete (Deleted tab): permanent, still blocked while customers / sites reference it.
       const { customerCount, siteCount } = await this.getUsageCounts(id);
       if (customerCount > 0 || siteCount > 0) {
         const parts: string[] = [];
@@ -244,6 +292,21 @@ export class CompaniesService {
         };
       }
       await this.companyRepository.delete(id);
+      return { ...errorCode.SUCCESS };
+    } catch (error) {
+      this.logger.error(error);
+      return { ...errorCode.EXCEPTION, message: error.message };
+    }
+  }
+
+  async restore(id: number) {
+    try {
+      const company = await this.companyRepository.findOne({ where: { id } });
+      if (!company?.deletedAt) {
+        return errorCode.NOT_FOUND;
+      }
+      company.deletedAt = null;
+      await this.companyRepository.save(company);
       return { ...errorCode.SUCCESS };
     } catch (error) {
       this.logger.error(error);

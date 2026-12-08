@@ -1,0 +1,343 @@
+/* Service360 — Team Meeting lobby chrome */
+.tm-s360 {
+  --tm-green: #146438;
+  --tm-dark: #083d29;
+  --tm-bg: #f5f7f6;
+  --tm-cam: #172820;
+  --tm-border: #dce5df;
+  --tm-accent: #91d64b;
+  --tm-leave: #dc4141;
+  --tm-text: #17352a;
+  --tm-muted: #65736d;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 20px;
+  background: var(--tm-bg);
+  color: var(--tm-text);
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+}
+
+.tm-s360 *,
+.tm-s360 *::before,
+.tm-s360 *::after {
+  box-sizing: border-box;
+}
+
+.tm-s360-card {
+  background: #fff;
+  border: 1px solid var(--tm-border);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 5px 16px rgba(16, 55, 35, 0.05);
+}
+
+.tm-s360-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.tm-s360-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tm-s360-emblem {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--tm-green);
+  color: #fff;
+  flex-shrink: 0;
+  font-size: 22px;
+}
+
+.tm-s360-heading h1 {
+  margin: 0 0 4px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: var(--tm-dark);
+  line-height: 1.2;
+}
+
+.tm-s360-heading p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--tm-muted);
+}
+
+.tm-s360-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #e5f3ea;
+  color: var(--tm-green);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tm-s360-status--busy {
+  background: #fff3dc;
+  color: #b77912;
+}
+
+.tm-s360-status--error {
+  background: #ffebe7;
+  color: #c0392b;
+}
+
+.tm-s360-infobar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--tm-border);
+  border-radius: 12px;
+  background: #f8faf9;
+}
+
+.tm-s360-infobar dt {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tm-muted);
+}
+
+.tm-s360-infobar dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--tm-dark);
+}
+
+.tm-s360-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tm-s360-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid var(--tm-border);
+  border-radius: 10px;
+  background: #eef6f0;
+  color: var(--tm-green);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tm-s360-tab.is-on {
+  background: var(--tm-green);
+  border-color: var(--tm-green);
+  color: #fff;
+  box-shadow: inset 0 -3px 0 var(--tm-accent);
+}
+
+.tm-s360-join-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tm-s360-join-label h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--tm-dark);
+}
+
+.tm-s360-preview {
+  position: relative;
+  width: 100%;
+  min-height: 280px;
+  aspect-ratio: 16 / 9;
+  max-height: 420px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--tm-cam);
+  color: #fff;
+}
+
+.tm-s360-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+  transform: scaleX(-1);
+}
+
+.tm-s360-preview-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #d7e0db;
+}
+
+.tm-s360-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #2a3b33;
+  color: #c5d4cc;
+  font-size: 28px;
+}
+
+.tm-s360-preview-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  z-index: 2;
+}
+
+.tm-s360-ctrl {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  font-size: 18px;
+}
+
+.tm-s360-ctrl:hover {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.tm-s360-ctrl.is-off {
+  background: rgba(220, 65, 65, 0.85);
+  border-color: transparent;
+}
+
+.tm-s360-ctrl:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tm-s360-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  align-items: center;
+}
+
+.tm-s360-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tm-s360-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tm-s360-btn--primary {
+  background: var(--tm-green);
+  border-color: var(--tm-green);
+  color: #fff;
+  flex: 1;
+  min-width: 160px;
+}
+
+.tm-s360-btn--primary:hover:not(:disabled) {
+  background: #0c502d;
+}
+
+.tm-s360-btn--ghost {
+  background: #fff;
+  border-color: #172820;
+  color: #172820;
+}
+
+.tm-s360-btn--ghost:hover:not(:disabled) {
+  background: #f5f7f6;
+}
+
+.tm-s360-btn--icon {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fff;
+  border-color: var(--tm-border);
+  color: var(--tm-dark);
+}
+
+.tm-s360-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--tm-muted);
+  line-height: 1.45;
+}
+
+.tm-s360-more-menu.ant-dropdown-menu {
+  border-radius: 10px;
+  padding: 6px;
+  border: 1px solid var(--tm-border);
+}
+
+.tm-s360-more-menu .ant-dropdown-menu-item {
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .tm-s360 {
+    padding: 12px;
+  }
+
+  .tm-s360-infobar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tm-s360-preview {
+    min-height: 220px;
+    aspect-ratio: 4 / 3;
+  }
+}

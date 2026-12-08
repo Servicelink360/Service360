@@ -1,0 +1,67 @@
+.svc-icon-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.svc-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 8px;
+  background: #e5f3ea;
+  color: #146438;
+}
+
+.svc-icon-badge svg {
+  display: block;
+}
+
+.svc-icon-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #17352a;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Alias used by New Reports / Faults table cells */
+.nr-service-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nr-service-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 8px;
+  background: #e5f3ea;
+  color: #146438;
+}
+
+.nr-service-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.nr-service-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #17352a;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

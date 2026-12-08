@@ -1500,6 +1500,116 @@ export class UserTasksService {
     }
   }
 
+  /**
+   * New Reports metric badges: active CUSTOM total + counts by service and company.
+   * Admin: all reports. Customer: company-scoped, excluding per-login hidden rows.
+   * Excludes Incident / Safety Audit / PPE / Asset (own pages).
+   */
+  async summaryCustomReports(userInfo: IUserInfo) {
+    try {
+      const isAdmin = +userInfo.type === userType.ADMIN;
+      const isCustomer = +userInfo.type === userType.CUSTOMER;
+      if (!isAdmin && !isCustomer) {
+        return {
+          ...errorCode.SUCCESS,
+          data: { total: 0, services: [], companies: [] },
+        };
+      }
+      const ownPageCats = `('INCIDENT', 'SAFETY_AUDIT', 'PPE', 'ASSET')`;
+      const params: Array<number> = [dJobStatus.COMPLETED];
+      let scopeSql = '';
+      if (isCustomer) {
+        params.push(+userInfo.userId);
+        scopeSql = `
+          AND (
+            ut.customer_id = $2
+            OR ut.customer_id IN (
+              SELECT c.user_id FROM customers c
+              INNER JOIN customers me ON me.user_id = $2
+              WHERE me.company_id IS NOT NULL AND c.company_id = me.company_id
+            )
+            OR ut.customer_id IN (
+              SELECT c.user_id FROM customers c
+              INNER JOIN customers me ON me.user_id = $2
+              WHERE me.company_id IS NULL
+                AND TRIM(COALESCE(me.company_name, '')) <> ''
+                AND LOWER(TRIM(c.company_name)) = LOWER(TRIM(me.company_name))
+            )
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.user_task_customer_visibility v
+            WHERE v.user_task_id = ut.id
+              AND v.user_id = $2
+              AND v.hidden_at IS NOT NULL
+          )
+        `;
+      }
+      const activeWhere = `
+        ut.type = 'CUSTOM'
+        AND ut.status = $1
+        AND (
+          ut.report_template_id IS NULL
+          OR NOT EXISTS (
+            SELECT 1 FROM report_templates rt_own
+            WHERE rt_own.id = ut.report_template_id
+              AND UPPER(TRIM(COALESCE(rt_own.category, ''))) IN ${ownPageCats}
+          )
+        )
+        ${scopeSql}
+      `;
+      const totalRows = await this.userTasksRepository.manager.query(
+        `SELECT COUNT(*)::int AS total FROM user_tasks ut WHERE ${activeWhere}`,
+        params,
+      );
+      const serviceRows = await this.userTasksRepository.manager.query(
+        `SELECT name, COUNT(*)::int AS count FROM (
+           SELECT COALESCE(NULLIF(TRIM(ut.service_name), ''), '(no service)') AS name
+           FROM user_tasks ut
+           WHERE ${activeWhere}
+         ) x
+         WHERE name <> '(no service)'
+         GROUP BY name
+         ORDER BY count DESC, name ASC`,
+        params,
+      );
+      const companyRows = await this.userTasksRepository.manager.query(
+        `SELECT name, COUNT(*)::int AS count FROM (
+           SELECT COALESCE(
+                    NULLIF(TRIM(ut.company_name), ''),
+                    NULLIF(TRIM(co.name), ''),
+                    NULLIF(TRIM(cc.company_name), ''),
+                    '(no company)'
+                  ) AS name
+           FROM user_tasks ut
+           LEFT JOIN customers cc ON cc.user_id = ut.customer_id
+           LEFT JOIN customer_companies co ON co.id = cc.company_id
+           WHERE ${activeWhere}
+         ) x
+         WHERE name <> '(no company)'
+         GROUP BY name
+         ORDER BY count DESC, name ASC`,
+        params,
+      );
+      return {
+        ...errorCode.SUCCESS,
+        data: {
+          total: +(totalRows?.[0]?.total ?? 0),
+          services: (serviceRows || []).map((row: { name?: string; count?: number }) => ({
+            name: String(row.name || '').trim(),
+            count: +(row.count ?? 0),
+          })),
+          companies: (companyRows || []).map((row: { name?: string; count?: number }) => ({
+            name: String(row.name || '').trim(),
+            count: +(row.count ?? 0),
+          })),
+        },
+      };
+    } catch (error) {
+      this.logger.debug((error as Error).message);
+      return { ...errorCode.EXCEPTION, message: (error as Error).message };
+    }
+  }
+
   /** Staff-submitted custom reports not yet opened by admin (dashboard badge). */
   async countUnopenedStaffCustomReports(userInfo: IUserInfo) {
     try {

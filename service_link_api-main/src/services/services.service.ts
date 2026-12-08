@@ -1,7 +1,7 @@
 
 
 import { Inject, Injectable } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { errorCode } from '../constants/errorCode';
 import { Logger } from 'winston';
@@ -34,6 +34,7 @@ export class ServicesService {
   async getAll() {
     const data = await this.servicesRepository.createQueryBuilder('services')
       .select(['services.id', 'services.name', 'services.frequencyType'])
+      .where('services.deletedAt IS NULL')
       .orderBy('services.name', 'ASC')
       .getMany();
     return { ...errorCode.SUCCESS, data };
@@ -43,6 +44,12 @@ export class ServicesService {
     try {
       const dup = await this.servicesRepository.findOne({ where: { name: body.name } });
       if (dup) {
+        if (dup.deletedAt) {
+          return {
+            ...errorCode.CODE_EXIST,
+            message: 'A service with this name is in Deleted. Restore it from the Deleted tab instead.',
+          };
+        }
         return errorCode.CODE_EXIST
       }
       const data = new Service();
@@ -84,8 +91,63 @@ export class ServicesService {
         WHERE si.service_id = d.id) AS task_count`;
   }
 
+  /** Deleted tab: status=deleted or includeDeleted=1|true. */
+  private listDeletedTab(body: GetServicesDto): boolean {
+    if (String(body.status || '').trim().toLowerCase() === 'deleted') return true;
+    const inc = String(body.includeDeleted ?? '').trim().toLowerCase();
+    return inc === '1' || inc === 'true';
+  }
+
+  async summaryCounts() {
+    try {
+      const detailedSql = `(
+        LOWER(TRIM(COALESCE(d.frequency_type, ''))) = 'detailed'
+        OR (
+          (d.frequency_type IS NULL OR TRIM(d.frequency_type) = '')
+          AND d.name ~* '^ground[[:space:]]*maintenance$'
+        )
+      )`;
+      const rows = await this.servicesRepository.manager.query(
+        `SELECT
+          COUNT(*) FILTER (WHERE d.deleted_at IS NULL)::int AS total,
+          COUNT(*) FILTER (WHERE d.deleted_at IS NOT NULL)::int AS deleted,
+          COUNT(*) FILTER (WHERE d.deleted_at IS NULL AND ${detailedSql})::int AS detailed,
+          COUNT(*) FILTER (WHERE d.deleted_at IS NULL AND NOT ${detailedSql})::int AS simple
+        FROM services d`,
+      );
+      const row = rows?.[0] || {};
+      return {
+        ...errorCode.SUCCESS,
+        data: {
+          total: +(row.total ?? 0),
+          simple: +(row.simple ?? 0),
+          detailed: +(row.detailed ?? 0),
+          deleted: +(row.deleted ?? 0),
+        },
+      };
+    } catch (error) {
+      this.logger.error(error.message);
+      return { ...errorCode.EXCEPTION, message: error.message };
+    }
+  }
+
+  async countDeletedTab() {
+    try {
+      const count = await this.servicesRepository.count({
+        where: { deletedAt: Not(IsNull()) },
+      });
+      return { ...errorCode.SUCCESS, data: count };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
   async findAll(body: GetServicesDto) {
     try {
+      const deletedSql = this.listDeletedTab(body)
+        ? ' AND d.deleted_at IS NOT NULL'
+        : ' AND d.deleted_at IS NULL';
       const orderDir = body.orderValue === 'ASC' ? 'ASC' : 'DESC';
       const allowedOrder = [
         'id',
@@ -119,8 +181,20 @@ export class ServicesService {
         keywordSql = ` AND (d.name ILIKE $${params.length} OR d.description ILIKE $${params.length})`;
       }
 
+      const freq = String(body.frequencyType || '').trim().toLowerCase();
+      const detailedExpr = `(
+        LOWER(TRIM(COALESCE(d.frequency_type, ''))) = 'detailed'
+        OR (
+          (d.frequency_type IS NULL OR TRIM(d.frequency_type) = '')
+          AND d.name ~* '^ground[[:space:]]*maintenance$'
+        )
+      )`;
+      let frequencySql = '';
+      if (freq === 'detailed') frequencySql = ` AND ${detailedExpr}`;
+      else if (freq === 'simple') frequencySql = ` AND NOT ${detailedExpr}`;
+
       const countRows = await this.servicesRepository.manager.query(
-        `SELECT COUNT(*)::int AS cnt FROM services d WHERE 1=1${keywordSql}`,
+        `SELECT COUNT(*)::int AS cnt FROM services d WHERE 1=1${deletedSql}${keywordSql}${frequencySql}`,
         params,
       );
       const count = +(countRows?.[0]?.cnt ?? 0);
@@ -138,12 +212,13 @@ export class ServicesService {
           d.frequency_type AS "frequencyType",
           d.created_at AS "createdAt",
           d.updated_at AS "updatedAt",
+          d.deleted_at AS "deletedAt",
           d.created_by AS "createdBy",
           cu.full_name AS "createdUserFullName",
           ${this.usageCountSelects()}
         FROM services d
         LEFT JOIN users cu ON cu.id = d.created_by
-        WHERE 1=1${keywordSql}
+        WHERE 1=1${deletedSql}${keywordSql}${frequencySql}
         ORDER BY ${orderCol} ${orderDir}, d.id DESC
         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
         [...params, limit, offset],
@@ -159,6 +234,7 @@ export class ServicesService {
         }),
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
+        deletedAt: r.deletedAt ?? null,
         createdBy: r.createdBy,
         createdUser: r.createdUserFullName
           ? { fullName: r.createdUserFullName }
@@ -180,7 +256,7 @@ export class ServicesService {
   async update(userInfo: IUserInfo, id: number, body: UpdateServiceDto) {
     try {
       const data = await this.servicesRepository.findOne({ where: { id } });
-      if (!data) {
+      if (!data || data.deletedAt) {
         return errorCode.NOT_FOUND;
       }
       if (body.name !== undefined)
@@ -218,13 +294,39 @@ export class ServicesService {
     }
   }
 
-  async remove(id: number) {
+  /** First delete = soft (Deleted tab). Second delete on a soft-deleted row = permanent. */
+  async remove(userInfo: IUserInfo | undefined, id: number) {
     try {
       const data = await this.servicesRepository.findOne({ where: { id } });
       if (!data) {
         return errorCode.NOT_FOUND;
       }
-      await this.servicesRepository.delete(id);
+      if (data.deletedAt) {
+        await this.servicesRepository.delete(id);
+        return errorCode.SUCCESS;
+      }
+      data.deletedAt = new Date();
+      if (userInfo?.userId) data.updatedBy = userInfo.userId;
+      data.updatedAt = new Date();
+      await this.servicesRepository.save(data);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      console.log("error", error);
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async restore(userInfo: IUserInfo | undefined, id: number) {
+    try {
+      const data = await this.servicesRepository.findOne({ where: { id } });
+      if (!data?.deletedAt) {
+        return errorCode.NOT_FOUND;
+      }
+      data.deletedAt = null;
+      if (userInfo?.userId) data.updatedBy = userInfo.userId;
+      data.updatedAt = new Date();
+      await this.servicesRepository.save(data);
       return errorCode.SUCCESS;
     } catch (error) {
       console.log("error", error);
@@ -235,7 +337,7 @@ export class ServicesService {
 
   async count() {
     try {
-      const count = await this.servicesRepository.count();
+      const count = await this.servicesRepository.count({ where: { deletedAt: IsNull() } });
       return { ...errorCode.SUCCESS, data: count };
     } catch (error) {
       console.log("error", error);

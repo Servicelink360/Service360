@@ -68,7 +68,8 @@ export class PublicService {
     const rows = await this.dataSource.query(
       `SELECT COUNT(DISTINCT s.id)::int AS count
        FROM sites s
-       INNER JOIN site_items si ON si.site_id = s.id`,
+       INNER JOIN site_items si ON si.site_id = s.id
+       WHERE s.deleted_at IS NULL`,
     );
     return Number(rows?.[0]?.count ?? 0);
   }

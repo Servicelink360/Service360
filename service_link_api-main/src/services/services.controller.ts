@@ -51,6 +51,20 @@ export class ServicesController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Get('deleted/count')
+  async deletedCount(@Res() res) {
+    return customHttpCode(res, await this.servicesService.countDeletedTab());
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get('summary')
+  async summary(@Res() res) {
+    return customHttpCode(res, await this.servicesService.summaryCounts());
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Get(':id/activities')
   async listActivities(@Res() res, @Param('id', ParseIntPipe) id: number) {
     return customHttpCode(res, await this.servicesService.listActivities(id));
@@ -144,8 +158,17 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Delete(':id')
-  async remove(@Res() res, @Param('id', ParseIntPipe) id: number) {
-    return customHttpCode(res, await this.servicesService.remove(id));
+  async remove(@Res() res, @Param('id', ParseIntPipe) id: number, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.servicesService.remove(user, id));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Patch(':id/restore')
+  async restore(@Res() res, @Param('id', ParseIntPipe) id: number, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.servicesService.restore(user, id));
   }
 }
 

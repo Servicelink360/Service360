@@ -254,6 +254,29 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.applyServicesNumericId();
     await this.ensureCoreTablePrimaryKeys();
     await this.ensureBusinessUniqueConstraints();
+    await this.ensureDirectorySoftDeleteColumns();
+  }
+
+  /**
+   * Assets-style soft delete for Directory pages (Companies, Services, Job sites).
+   * Staff/Customers reuse users.status = 4; personnel reuse is_active = false.
+   */
+  private async ensureDirectorySoftDeleteColumns(): Promise<void> {
+    for (const table of ['customer_companies', 'services', 'sites']) {
+      try {
+        await this.dataSource.query(`
+          ALTER TABLE public.${table}
+          ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+        `);
+        await this.dataSource.query(`
+          CREATE INDEX IF NOT EXISTS idx_${table}_deleted_at
+            ON public.${table} (deleted_at);
+        `);
+        this.logger.log(`${table}.deleted_at column ensured`);
+      } catch (e) {
+        this.logger.warn(`${table}.deleted_at patch: ${(e as Error).message}`);
+      }
+    }
   }
 
   /** services.id: VARCHAR codes → INTEGER serial; updates site_items and related FKs. */

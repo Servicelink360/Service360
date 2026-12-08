@@ -1,6 +1,7 @@
 ﻿import {
     CheckCircleOutlined,
     ClockCircleOutlined,
+    CustomerServiceOutlined,
     DeleteOutlined,
     EditOutlined,
     FileDoneOutlined,
@@ -322,50 +323,54 @@ const Index: React.FC = () => {
             align: 'center',
             dataIndex: "action",
             render: (text: string, record: any) => (
-                <div>
+                <div className="ast-actions">
                     {
-                        (+profile.type === 1) && !isDeletedTicketTab && (checkRole('ADMIN') || checkRole('EDIT')) ? <ButtonMR
-                            onClick={() => {
-                                handleOnClick(actionType.UPDATE, record);
-                            }}
-                            className="btnLink"
-                        >
-                            <EditOutlined />
-                        </ButtonMR> : ""
+                        (+profile.type === 1) && !isDeletedTicketTab && (checkRole('ADMIN') || checkRole('EDIT')) ? (
+                            <button
+                                type="button"
+                                className="ast-icon-btn"
+                                title="Edit"
+                                aria-label="Edit"
+                                onClick={() => handleOnClick(actionType.UPDATE, record)}
+                            >
+                                <EditOutlined />
+                            </button>
+                        ) : null
                     }
 
                     {
                         (+profile.type === 3) && !isDeletedTicketTab && record.status === ticketStatus.PENDING &&
-                        < Popconfirm
+                        <Popconfirm
                             title={"Are you sure you want to change to processing status?"}
                             okText={intl.formatMessage({ id: "button.Yes" })}
                             cancelText={intl.formatMessage({ id: "button.No" })}
                             placement="topRight"
-                            onConfirm={(e) => {
+                            onConfirm={() => {
                                 dispatch(actions.saveInto({ id: record?.id, status: ticketStatus.INPROGRESS }, actionType.CHANGE_STATUS, false));
-                                // notification('error','Bạn không thể xóa, vui lòng thông báo tới quản trị viên')
                             }}
                         >
-                            <ButtonMR className="btnLink"  ><FileSyncOutlined /> </ButtonMR>
+                            <button type="button" className="ast-icon-btn" title="Start progress" aria-label="Start progress">
+                                <FileSyncOutlined />
+                            </button>
                         </Popconfirm>
                     }
 
                     {
                         (+profile.type === 3) && !isDeletedTicketTab && (record.status === ticketStatus.INPROGRESS) &&
-                        < Popconfirm
+                        <Popconfirm
                             title={"Are you sure you want to change to completed status?"}
                             okText={intl.formatMessage({ id: "button.Yes" })}
                             cancelText={intl.formatMessage({ id: "button.No" })}
                             placement="topRight"
-                            onConfirm={(e) => {
+                            onConfirm={() => {
                                 dispatch(actions.saveInto({ id: record?.id, status: ticketStatus.COMPLETED }, actionType.CHANGE_STATUS, false));
-                                // notification('error','Bạn không thể xóa, vui lòng thông báo tới quản trị viên')
                             }}
                         >
-                            <ButtonMR className="btnLink"  ><CheckCircleOutlined /> </ButtonMR>
+                            <button type="button" className="ast-icon-btn" title="Mark completed" aria-label="Mark completed">
+                                <CheckCircleOutlined />
+                            </button>
                         </Popconfirm>
                     }
-
 
                     {isDeletedTicketTab && (isAdminUser || isCustomerUser) ? (
                         <Popconfirm
@@ -375,7 +380,7 @@ const Index: React.FC = () => {
                             placement="topRight"
                             onConfirm={() => void restoreTicket(record)}
                         >
-                            <button type="button" className="btnLink" title="Restore ticket">
+                            <button type="button" className="ast-icon-btn" title="Restore" aria-label="Restore">
                                 <UndoOutlined />
                             </button>
                         </Popconfirm>
@@ -403,7 +408,12 @@ const Index: React.FC = () => {
                                 dispatch(actions.saveInto({ id: record?.id }, actionType.DELETE, false));
                             }}
                         >
-                            <button type="button" className="btnDelete">
+                            <button
+                                type="button"
+                                className="ast-icon-btn ast-icon-btn--danger"
+                                title="Delete"
+                                aria-label="Delete"
+                            >
                                 <DeleteOutlined />
                             </button>
                         </Popconfirm>
@@ -640,7 +650,6 @@ const Index: React.FC = () => {
         ["In Progress", statusCounts.inProgress, ""],
         ["Completed", statusCounts.completed, ""],
         ["Urgent (page)", statusCounts.urgent, "red"],
-        ["Deleted", deletedTicketCount, "blue"],
         ["Showing", +count || 0, ""],
     ];
 
@@ -664,22 +673,27 @@ const Index: React.FC = () => {
 
             <div className="ast-page">
                 <header className="ast-heading">
-                    <div>
-                        <h1>Tickets</h1>
-                        <p>Track support messages, replies and ticket status across New, In Progress and Completed</p>
+                    <div style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 0 }}>
+                        <span className="ast-emblem" aria-hidden>
+                            <CustomerServiceOutlined />
+                        </span>
+                        <div>
+                            <h1>Tickets</h1>
+                            <p>Track support messages, replies and ticket status across New, In Progress and Completed</p>
+                        </div>
                     </div>
                     {canCreateTicket ? (
                         <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
-                            <PlusOutlined /> New
+                            <PlusOutlined /> New ticket
                         </button>
                     ) : null}
                 </header>
 
-                <section className="ast-metrics">
+                <section className="ast-metrics" aria-label="Ticket summary">
                     {metrics.map(([label, value, tone]) => (
                         <article key={label} className={`ast-metric ${tone}`.trim()}>
-                            <strong>{value}</strong>
                             <span>{label}</span>
+                            <strong>{value}</strong>
                         </article>
                     ))}
                 </section>

@@ -1,16 +1,10 @@
 import Layout from '@app/components/layout/Layout';
 import {
-  CalendarOutlined,
   DeleteOutlined,
-  EditOutlined,
-  FileTextOutlined,
-  PlusOutlined,
   PrinterOutlined,
   ReloadOutlined,
-  TeamOutlined,
   UndoOutlined,
   UploadOutlined,
-  UserOutlined,
 } from '@ant-design/icons';
 import { Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tabs, Upload, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -21,7 +15,34 @@ import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
 import '../assets/asset-register.css';
+import {
+  IconBadgeCheck,
+  IconCalendar,
+  IconCalendarClock,
+  IconCheckCircle,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClipboardList,
+  IconClock,
+  IconDownload,
+  IconEye,
+  IconFileText,
+  IconFilter,
+  IconHardHatCrew,
+  IconHourglass,
+  IconMapPin,
+  IconTrash,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconUser,
+  IconUsers,
+} from './toolboxIcons';
+import { ProfessorBookIcon } from './ProfessorBookIcon';
+import { ToolboxTopic } from './ToolboxTopic';
 import { toolboxImageFor } from './toolboxMedia';
+import './toolbox-admin.css';
 import './toolboxBrief.css';
 
 type Talk = {
@@ -184,6 +205,14 @@ const ToolboxPage: React.FC = () => {
   const [pageSize, setPageSize] = useState(20);
   const [section, setSection] = useState(isAdmin ? 'schedule' : 'talks');
   const [listTab, setListTab] = useState<'active' | 'deleted'>('active');
+  const [scheduleQuery, setScheduleQuery] = useState('');
+  const [scheduleSite, setScheduleSite] = useState('all');
+  const [scheduleStatus, setScheduleStatus] = useState('all');
+  const [scheduleDay, setScheduleDay] = useState(() => moment());
+  /** When false, table lists all scheduled talks; calendar click turns day filter on. */
+  const [scheduleDayFilter, setScheduleDayFilter] = useState(false);
+  const [showCalendar, setShowCalendar] = useState(true);
+  const [calendarMonth, setCalendarMonth] = useState(() => moment().startOf('month'));
   const [openTalk, setOpenTalk] = useState<Talk | null>(null);
   const [editTalk, setEditTalk] = useState<Talk | null>(null);
   const [createTalkOpen, setCreateTalkOpen] = useState(false);
@@ -504,7 +533,11 @@ const ToolboxPage: React.FC = () => {
           />
         ),
       },
-      { title: 'Talk', dataIndex: 'title' },
+      {
+        title: 'Talk',
+        dataIndex: 'title',
+        render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+      },
       { title: 'Minutes', dataIndex: 'durationMins', width: 100 },
       ...(isAdmin
         ? [
@@ -518,9 +551,11 @@ const ToolboxPage: React.FC = () => {
               title: 'Active',
               dataIndex: 'status',
               width: 90,
+              align: 'center' as const,
               render: (status: number, row: Talk) => (
                 <Switch
-                  checked={status !== 0}
+                  checked={Number(status) !== 0}
+                  aria-label={`Active: ${row.title}`}
                   onChange={async (checked) => {
                     const res = await callAPIAsync(
                       serviceType.COMMON,
@@ -547,16 +582,26 @@ const ToolboxPage: React.FC = () => {
             } as ColumnsType<Talk>[number],
           ]),
       {
-        title: '',
-        width: 280,
+        title: 'Actions',
+        width: 160,
+        align: 'right' as const,
         render: (_, row) =>
           isAdmin ? (
-            <Space>
-              <Button type="link" onClick={() => setOpenTalk(row)}>
-                Read
-              </Button>
-              <Button
-                type="link"
+            <div className="tb-actions">
+              <button
+                type="button"
+                className="tb-icon-btn"
+                title="View"
+                aria-label="View"
+                onClick={() => setOpenTalk(row)}
+              >
+                <IconEye />
+              </button>
+              <button
+                type="button"
+                className="tb-icon-btn"
+                title="Present"
+                aria-label="Present"
                 onClick={() => {
                   setEditingSessionId(null);
                   form.setFieldsValue({
@@ -570,10 +615,13 @@ const ToolboxPage: React.FC = () => {
                   setRecordOpen(true);
                 }}
               >
-                Present
-              </Button>
-              <Button
-                type="link"
+                <ProfessorBookIcon size={20} variant="inherit" />
+              </button>
+              <button
+                type="button"
+                className="tb-icon-btn"
+                title="Edit"
+                aria-label="Edit"
                 onClick={() => {
                   setCreateTalkOpen(false);
                   setEditTalk(row);
@@ -586,8 +634,8 @@ const ToolboxPage: React.FC = () => {
                   });
                 }}
               >
-                Edit
-              </Button>
+                <IconPencil />
+              </button>
               <Popconfirm
                 title={
                   <span>
@@ -615,15 +663,28 @@ const ToolboxPage: React.FC = () => {
                   void loadDeletedTalks();
                 }}
               >
-                <Button type="link" danger>
-                  Delete
-                </Button>
+                <button
+                  type="button"
+                  className="tb-icon-btn tb-icon-btn--danger"
+                  title="Delete"
+                  aria-label="Delete"
+                >
+                  <IconTrash />
+                </button>
               </Popconfirm>
-            </Space>
+            </div>
           ) : (
-            <Button type="link" onClick={() => setOpenTalk(row)}>
-              Read
-            </Button>
+            <div className="tb-actions">
+              <button
+                type="button"
+                className="tb-icon-btn"
+                title="View"
+                aria-label="View"
+                onClick={() => setOpenTalk(row)}
+              >
+                <IconEye />
+              </button>
+            </div>
           ),
       },
     ],
@@ -632,36 +693,39 @@ const ToolboxPage: React.FC = () => {
 
   const sessionColumns: ColumnsType<SessionRow> = [
     { title: 'Date', dataIndex: 'deliveredAt', width: 120, render: (v) => formatWhen(v) },
-    { title: 'Talk', dataIndex: 'talkTitle' },
+    {
+      title: 'Talk',
+      dataIndex: 'talkTitle',
+      render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+    },
     { title: 'Site', dataIndex: 'siteName', render: (v) => v || '' },
     { title: 'Led by', dataIndex: 'deliveredByName', render: (v) => v || '' },
     { title: 'Present', dataIndex: 'present', width: 90 },
     { title: 'Confirmed', dataIndex: 'acknowledged', width: 110 },
     {
-      title: 'Action',
-      width: 280,
+      title: 'Actions',
+      width: 160,
       align: 'right',
       render: (_, row) => (
-        <Space>
-          <Button type="link" onClick={() => viewRecord(`sessions/${row.id}/pdf`)}>
-            View
-          </Button>
-          <Button
-            type="link"
-            icon={<PrinterOutlined />}
-            title="Print"
-            aria-label="Print"
-            onClick={() => printRecord(`sessions/${row.id}/pdf`)}
+        <div className="tb-actions">
+          <button
+            type="button"
+            className="tb-icon-btn"
+            title="View"
+            aria-label="View"
+            onClick={() => viewRecord(`sessions/${row.id}/pdf`)}
           >
-            Print
-          </Button>
-          <Button
-            type="link"
-            icon={<EditOutlined />}
-            title="Edit printed form"
-            aria-label="Edit printed form"
+            <IconEye />
+          </button>
+          <button
+            type="button"
+            className="tb-icon-btn"
+            title="Edit"
+            aria-label="Edit"
             onClick={() => openPrintedGroup(row.id)}
-          />
+          >
+            <IconPencil />
+          </button>
           <Popconfirm
             title={
               <span>
@@ -688,9 +752,16 @@ const ToolboxPage: React.FC = () => {
               refresh();
             }}
           >
-            <Button type="link" danger icon={<DeleteOutlined />} title="Delete" aria-label="Delete" />
+            <button
+              type="button"
+              className="tb-icon-btn tb-icon-btn--danger"
+              title="Delete"
+              aria-label="Delete"
+            >
+              <IconTrash />
+            </button>
           </Popconfirm>
-        </Space>
+        </div>
       ),
     },
   ];
@@ -871,16 +942,16 @@ const ToolboxPage: React.FC = () => {
   };
 
   const adminTabs = [
-    { key: 'schedule', label: 'Schedule', icon: <CalendarOutlined /> },
-    { key: 'talks', label: 'Talks', icon: <FileTextOutlined /> },
-    { key: 'sessions', label: 'Group Sessions', icon: <TeamOutlined /> },
-    { key: 'single', label: 'Single Sessions', icon: <UserOutlined /> },
+    { key: 'schedule', label: 'Schedule', icon: <IconCalendar /> },
+    { key: 'talks', label: 'Talks', icon: <IconFileText /> },
+    { key: 'sessions', label: 'Group Sessions', icon: <IconUsers /> },
+    { key: 'single', label: 'Single Sessions', icon: <IconUser /> },
   ];
 
   const staffTabs = [
-    { key: 'talks', label: 'Talks', icon: <FileTextOutlined /> },
-    { key: 'sessions', label: 'Group Sessions', icon: <TeamOutlined /> },
-    { key: 'single', label: 'Single Sessions', icon: <UserOutlined /> },
+    { key: 'talks', label: 'Talks', icon: <IconFileText /> },
+    { key: 'sessions', label: 'Group Sessions', icon: <IconUsers /> },
+    { key: 'single', label: 'Single Sessions', icon: <IconUser /> },
   ];
 
   const showScheduleDeletedTabs = isAdmin && section === 'schedule';
@@ -964,7 +1035,11 @@ const ToolboxPage: React.FC = () => {
       width: 100,
       render: (value) => (value === 'group' ? 'Group' : 'Single'),
     },
-    { title: 'Talk', dataIndex: 'talkTitle' },
+    {
+      title: 'Talk',
+      dataIndex: 'talkTitle',
+      render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+    },
     { title: 'Staff / site', dataIndex: 'who', render: (value) => value || '' },
     {
       title: 'Action',
@@ -1044,7 +1119,11 @@ const ToolboxPage: React.FC = () => {
             />
           ),
         },
-        { title: 'Talk', dataIndex: 'title' },
+        {
+          title: 'Talk',
+          dataIndex: 'title',
+          render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+        },
         { title: 'Minutes', dataIndex: 'durationMins', width: 100 },
         {
           title: 'Deleted',
@@ -1093,26 +1172,45 @@ const ToolboxPage: React.FC = () => {
     />
   );
 
-  const metrics: [string, number, string][] = isAdmin
+  const metrics: {
+    label: string;
+    value: number;
+    tone?: 'warning' | 'info';
+    icon: React.ReactNode;
+  }[] = isAdmin
     ? [
-        ['Talks', talks.length, ''],
-        ['Scheduled', sessions.length, ''],
-        ['Single Sessions', singleSessions.length, ''],
-        ['Signed Off', signedOffCount, ''],
-        ['Pending', pendingCount, 'amber'],
-        [
-          'Fully Signed',
-          sessions.filter((row) => row.present > 0 && row.acknowledged >= row.present).length,
-          'blue',
-        ],
+        { label: 'Total Talks', value: talks.length, icon: <IconClipboardList /> },
+        { label: 'Scheduled', value: sessions.length, icon: <IconCalendarClock /> },
+        { label: 'Single Sessions', value: singleSessions.length, icon: <IconUser /> },
+        { label: 'Signed Off', value: signedOffCount, icon: <IconUsers /> },
+        { label: 'Pending', value: pendingCount, tone: 'warning', icon: <IconHourglass /> },
+        {
+          label: 'Fully Signed',
+          value: sessions.filter((row) => row.present > 0 && row.acknowledged >= row.present).length,
+          tone: 'info',
+          icon: <IconBadgeCheck />,
+        },
       ]
     : [
-        ['Talks', talks.length, ''],
-        ['Assigned', mine.length, ''],
-        ['Signed', talks.filter((talk) => talk.signedAt).length, ''],
-        ['Pending', mine.filter((row) => !row.acknowledgedAt).length, 'amber'],
-        ['Group Sessions', mine.length, 'blue'],
-        ['Single Sessions', talks.filter((talk) => talk.signedAt).length, ''],
+        { label: 'Total Talks', value: talks.length, icon: <IconClipboardList /> },
+        { label: 'Assigned', value: mine.length, icon: <IconUsers /> },
+        {
+          label: 'Signed Off',
+          value: talks.filter((talk) => talk.signedAt).length,
+          icon: <IconUsers />,
+        },
+        {
+          label: 'Pending',
+          value: mine.filter((row) => !row.acknowledgedAt).length,
+          tone: 'warning',
+          icon: <IconHourglass />,
+        },
+        { label: 'Group Sessions', value: mine.length, tone: 'info', icon: <IconUsers /> },
+        {
+          label: 'Single Sessions',
+          value: talks.filter((talk) => talk.signedAt).length,
+          icon: <IconUser />,
+        },
       ];
 
   const sectionTitle =
@@ -1124,40 +1222,199 @@ const ToolboxPage: React.FC = () => {
           ? 'Group Sessions'
           : 'Single Sessions';
 
+  const sectionTabs = isAdmin ? adminTabs : staffTabs;
+
+  const scheduleRows = useMemo(() => {
+    const group = sessions.map((row) => {
+      const when = moment(row.deliveredAt);
+      const pending = +(row.present || 0) > 0 && +(row.acknowledged || 0) < +(row.present || 0);
+      return {
+        key: `g-${row.id}`,
+        kind: 'group' as const,
+        id: row.id,
+        when,
+        topic: row.talkTitle || 'Toolbox talk',
+        siteName: row.siteName || '—',
+        lead: row.deliveredByName || '—',
+        participants: +(row.present || 0),
+        status: pending ? ('pending' as const) : ('scheduled' as const),
+        raw: row,
+      };
+    });
+    const singles = singleSessions.map((row: any) => {
+      const when = moment(row.signedAt || row.createdAt);
+      return {
+        key: `s-${row.id}`,
+        kind: 'single' as const,
+        id: +row.id,
+        when,
+        topic: row.talkTitle || 'Toolbox talk',
+        siteName: row.siteName || '—',
+        lead: row.staffName || row.signatureName || '—',
+        participants: 1,
+        status: row.signedAt ? ('scheduled' as const) : ('pending' as const),
+        raw: row,
+      };
+    });
+    return [...group, ...singles]
+      .filter((row) => row.when.isValid())
+      .sort((a, b) => a.when.valueOf() - b.when.valueOf());
+  }, [sessions, singleSessions]);
+
+  const scheduleDayKey = scheduleDay.format('YYYY-MM-DD');
+
+  const scheduleDayRows = useMemo(() => {
+    const q = scheduleQuery.trim().toLowerCase();
+    return scheduleRows.filter((row) => {
+      if (scheduleDayFilter && row.when.format('YYYY-MM-DD') !== scheduleDayKey) return false;
+      if (scheduleSite !== 'all' && row.siteName !== scheduleSite) return false;
+      if (scheduleStatus !== 'all' && row.status !== scheduleStatus) return false;
+      if (!q) return true;
+      return (
+        row.topic.toLowerCase().includes(q) ||
+        row.siteName.toLowerCase().includes(q) ||
+        row.lead.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    scheduleDayFilter,
+    scheduleDayKey,
+    scheduleQuery,
+    scheduleRows,
+    scheduleSite,
+    scheduleStatus,
+  ]);
+
+  const scheduleSites = useMemo(() => {
+    const names = new Set<string>();
+    scheduleRows.forEach((row) => {
+      if (row.siteName && row.siteName !== '—') names.add(row.siteName);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [scheduleRows]);
+
+  const eventDays = useMemo(() => {
+    const set = new Set<string>();
+    scheduleRows.forEach((row) => set.add(row.when.format('YYYY-MM-DD')));
+    return set;
+  }, [scheduleRows]);
+
+  const calendarCells = useMemo(() => {
+    const start = calendarMonth.clone().startOf('month').startOf('week');
+    const end = calendarMonth.clone().endOf('month').endOf('week');
+    const days: moment.Moment[] = [];
+    const cursor = start.clone();
+    while (cursor.isSameOrBefore(end, 'day')) {
+      days.push(cursor.clone());
+      cursor.add(1, 'day');
+    }
+    return days;
+  }, [calendarMonth]);
+
+  useEffect(() => {
+    if (!scheduleRows.length) return;
+    const today = moment().startOf('day');
+    const nearest =
+      scheduleRows.find((row) => row.when.isSameOrAfter(today, 'day')) ||
+      [...scheduleRows].reverse().find((row) => row.when.isBefore(today, 'day'));
+    if (!nearest) return;
+    setScheduleDay((prev) =>
+      prev.isSame(nearest.when, 'day') ? prev : nearest.when.clone(),
+    );
+    setCalendarMonth((prev) =>
+      prev.isSame(nearest.when, 'month') ? prev : nearest.when.clone().startOf('month'),
+    );
+  }, [scheduleRows]);
+
   return (
     <Layout title={isAdmin ? 'Toolbox Admin' : 'Toolbox Talks'}>
-      <div className="ast-page">
-        <header className="ast-heading">
-          <div>
-            <h1>{isAdmin ? 'Toolbox Admin' : 'Toolbox Talks'}</h1>
-            <p>
-              {isAdmin
-                ? 'Manage toolbox talks, schedules, sign-offs and printed records'
-                : 'Read assigned toolbox talks and complete your sign-offs'}
-            </p>
+      <div className="toolbox-admin ast-page">
+        <header className="tb-header">
+          <div className="tb-heading">
+            <span className="tb-heading-icon" aria-hidden>
+              <IconHardHatCrew />
+            </span>
+            <div>
+              <h1>{isAdmin ? 'Toolbox Admin' : 'Toolbox Talks'}</h1>
+              <p className="tb-subtitle">
+                {isAdmin
+                  ? 'Manage toolbox talks, schedules, sign-offs and printed records'
+                  : 'Read assigned toolbox talks and complete your sign-offs'}
+              </p>
+            </div>
           </div>
-          {primaryLabel ? (
-            <button type="button" className="ast-primary" onClick={primaryAction}>
-              <PlusOutlined /> {primaryLabel}
-            </button>
-          ) : null}
+          <div className="tb-header-actions">
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  className={`tb-btn${showCalendar && section === 'schedule' ? ' is-active' : ''}`}
+                  aria-pressed={showCalendar && section === 'schedule'}
+                  onClick={() => {
+                    if (section !== 'schedule') {
+                      setSection('schedule');
+                      setListTab('active');
+                      setShowCalendar(true);
+                      return;
+                    }
+                    setShowCalendar((open) => !open);
+                    if (showCalendar) setScheduleDayFilter(false);
+                  }}
+                >
+                  <IconCalendar /> {showCalendar && section === 'schedule' ? 'Hide Calendar' : 'View Calendar'}
+                </button>
+                <button type="button" className="tb-btn" onClick={() => void refresh()} disabled={loading}>
+                  <IconDownload /> Export <IconChevronDown />
+                </button>
+              </>
+            ) : (
+              <button type="button" className="tb-btn" onClick={() => void refresh()} disabled={loading}>
+                <ReloadOutlined /> Refresh
+              </button>
+            )}
+            {primaryLabel ? (
+              <button type="button" className="tb-btn tb-btn-primary" onClick={primaryAction}>
+                <IconPlus /> {primaryLabel === 'Schedule talk' ? 'Schedule Talk' : primaryLabel}
+              </button>
+            ) : null}
+          </div>
         </header>
 
-        <section className="ast-metrics">
-          {metrics.map(([label, value, tone]) => (
-            <article key={label} className={`ast-metric ${tone}`.trim()}>
-              <strong>{value}</strong>
-              <span>{label}</span>
+        <section className="tb-metrics" aria-label="Toolbox summary">
+          {metrics.map((metric) => (
+            <article
+              key={metric.label}
+              className={['tb-metric', metric.tone ? `tb-metric--${metric.tone}` : '']
+                .filter(Boolean)
+                .join(' ')}
+            >
+              <span className="tb-metric-icon">{metric.icon}</span>
+              <div className="tb-metric-content">
+                <span className="tb-metric-label">{metric.label}</span>
+                <span className="tb-metric-value">{metric.value}</span>
+              </div>
+              <span className="tb-metric-decoration" aria-hidden>
+                {metric.icon}
+              </span>
             </article>
           ))}
         </section>
 
-        <nav className="ast-tabs" aria-label="Toolbox sections">
-          {(isAdmin ? adminTabs : staffTabs).map((item) => (
+        <nav
+          className="tb-tabs"
+          aria-label="Toolbox sections"
+          style={
+            sectionTabs.length !== 4
+              ? { gridTemplateColumns: `repeat(${sectionTabs.length}, minmax(0, 1fr))` }
+              : undefined
+          }
+        >
+          {sectionTabs.map((item) => (
             <button
               key={item.key}
               type="button"
-              className={section === item.key ? 'active' : ''}
+              className={`tb-tab${section === item.key ? ' is-active' : ''}`}
+              aria-selected={section === item.key}
               onClick={() => {
                 setSection(item.key);
                 setListTab('active');
@@ -1174,11 +1431,334 @@ const ToolboxPage: React.FC = () => {
           ))}
         </nav>
 
-        <section className="ast-panel">
-          <div className="ast-toolbar">
-            <h2>{sectionTitle}</h2>
-            <div className="ast-tools">
-              <button type="button" onClick={() => void refresh()} disabled={loading}>
+        {isAdmin && section === 'schedule' && listTab === 'active' ? (
+          <div className={`tb-workspace${showCalendar ? '' : ' tb-workspace--table-only'}`}>
+            {showCalendar ? (
+              <aside className="tb-panel" aria-label="Schedule calendar">
+                <div className="tb-calendar-header">
+                  <h3 className="tb-calendar-title">{calendarMonth.format('MMMM YYYY')}</h3>
+                  <div className="tb-actions">
+                    <button
+                      type="button"
+                      className="tb-icon-btn"
+                      aria-label="Previous month"
+                      onClick={() => setCalendarMonth((m) => m.clone().subtract(1, 'month'))}
+                    >
+                      <IconChevronLeft />
+                    </button>
+                    <button
+                      type="button"
+                      className="tb-icon-btn"
+                      aria-label="Today"
+                      title="Today"
+                      onClick={() => {
+                        const today = moment();
+                        setCalendarMonth(today.clone().startOf('month'));
+                        setScheduleDay(today.clone());
+                        setScheduleDayFilter(true);
+                      }}
+                    >
+                      <IconCalendar />
+                    </button>
+                    <button
+                      type="button"
+                      className="tb-icon-btn"
+                      aria-label="Next month"
+                      onClick={() => setCalendarMonth((m) => m.clone().add(1, 'month'))}
+                    >
+                      <IconChevronRight />
+                    </button>
+                  </div>
+                </div>
+                <div className="tb-calendar-grid">
+                  {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
+                    <div key={day} className="tb-weekday">
+                      {day}
+                    </div>
+                  ))}
+                  {calendarCells.map((day) => {
+                    const key = day.format('YYYY-MM-DD');
+                    const outside = !day.isSame(calendarMonth, 'month');
+                    const selected = scheduleDayFilter && key === scheduleDayKey;
+                    const today = key === moment().format('YYYY-MM-DD');
+                    const hasEvent = eventDays.has(key);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={[
+                          'tb-day',
+                          outside ? 'is-outside' : '',
+                          selected ? 'is-selected' : '',
+                          today ? 'is-today' : '',
+                          hasEvent ? 'has-event' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        aria-selected={selected}
+                        title={
+                          hasEvent
+                            ? `${scheduleRows.filter((r) => r.when.format('YYYY-MM-DD') === key).length} talk(s)`
+                            : undefined
+                        }
+                        onClick={() => {
+                          const sameDay = scheduleDayFilter && key === scheduleDayKey;
+                          if (sameDay) {
+                            // Second click on selected day clears day filter (show all)
+                            setScheduleDayFilter(false);
+                            return;
+                          }
+                          setScheduleDay(day.clone());
+                          setScheduleDayFilter(true);
+                          if (!day.isSame(calendarMonth, 'month')) {
+                            setCalendarMonth(day.clone().startOf('month'));
+                          }
+                        }}
+                      >
+                        {day.date()}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="tb-calendar-legend">
+                  <span>
+                    <i className="tb-dot" /> Days with talks
+                  </span>
+                  <button
+                    type="button"
+                    className="tb-btn"
+                    style={{ minHeight: 34, padding: '6px 10px' }}
+                    onClick={() => setScheduleDayFilter(false)}
+                    disabled={!scheduleDayFilter}
+                  >
+                    Show all dates
+                  </button>
+                </div>
+              </aside>
+            ) : null}
+
+            <section className="tb-panel">
+              <div className="tb-panel-header">
+                <h2 className="tb-panel-title">
+                  <IconCalendar />
+                  {scheduleDayFilter
+                    ? `Scheduled Toolbox Talks – ${scheduleDay.format('D MMM YYYY')}`
+                    : `Scheduled Toolbox Talks (${scheduleDayRows.length})`}
+                </h2>
+                <div className="tb-filters">
+                  <label className="tb-search">
+                    <IconSearch />
+                    <input
+                      value={scheduleQuery}
+                      onChange={(e) => setScheduleQuery(e.target.value)}
+                      placeholder="Search talks, topic or site..."
+                    />
+                  </label>
+                  <label className="tb-filter-field">
+                    <IconMapPin />
+                    <select
+                      value={scheduleSite}
+                      onChange={(e) => setScheduleSite(e.target.value)}
+                      aria-label="Job site filter"
+                    >
+                      <option value="all">All Job Sites</option>
+                      {scheduleSites.map((site) => (
+                        <option key={site} value={site}>
+                          {site}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="tb-filter-field">
+                    <IconFilter />
+                    <select
+                      value={scheduleStatus}
+                      onChange={(e) => setScheduleStatus(e.target.value)}
+                      aria-label="Status filter"
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="scheduled">Scheduled</option>
+                      <option value="pending">Pending</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div className="tb-table-wrap">
+                <table className="tb-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Topic</th>
+                      <th>Type</th>
+                      <th>Job Site</th>
+                      <th>Lead</th>
+                      <th>Participants</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={8}>
+                          <div className="tb-empty">Loading schedule…</div>
+                        </td>
+                      </tr>
+                    ) : scheduleDayRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8}>
+                          <div className="tb-empty">
+                            {scheduleDayFilter ? (
+                              <>
+                                No talks on {scheduleDay.format('D MMM YYYY')}.
+                                {scheduleRows.length ? (
+                                  <>
+                                    {' '}
+                                    <button
+                                      type="button"
+                                      className="tb-btn"
+                                      style={{ marginTop: 12 }}
+                                      onClick={() => setScheduleDayFilter(false)}
+                                    >
+                                      Show all {scheduleRows.length} scheduled talks
+                                    </button>
+                                  </>
+                                ) : (
+                                  ' Use Schedule Talk to assign one.'
+                                )}
+                              </>
+                            ) : (
+                              'No talks scheduled yet. Use Schedule Talk to assign one.'
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      scheduleDayRows.map((row) => (
+                        <tr key={row.key}>
+                          <td>
+                            <strong>{row.when.format('h:mm A')}</strong>
+                          </td>
+                          <td>
+                            <ToolboxTopic topic={row.topic} />
+                          </td>
+                          <td>
+                            <span
+                              className={`tb-pill${row.kind === 'single' ? ' tb-pill--single' : ''}`}
+                            >
+                              {row.kind === 'single' ? <IconUser /> : <IconUsers />}
+                              {row.kind === 'single' ? 'Single' : 'Group'}
+                            </span>
+                          </td>
+                          <td>{row.siteName}</td>
+                          <td>{row.lead}</td>
+                          <td>
+                            <span className="tb-person-count">
+                              <IconUsers />
+                              <strong>{row.participants}</strong>
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className={`tb-pill${
+                                row.status === 'pending' ? ' tb-pill--pending' : ''
+                              }`}
+                            >
+                              {row.status === 'pending' ? <IconClock /> : <IconCheckCircle />}
+                              {row.status === 'pending' ? 'Pending' : 'Scheduled'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="tb-actions">
+                              <button
+                                type="button"
+                                className="tb-icon-btn"
+                                title="View"
+                                aria-label="View"
+                                onClick={() =>
+                                  row.kind === 'group'
+                                    ? viewRecord(`sessions/${row.id}/pdf`)
+                                    : viewRecord(`signoffs/${row.id}/pdf`)
+                                }
+                              >
+                                <IconEye />
+                              </button>
+                              <button
+                                type="button"
+                                className="tb-icon-btn"
+                                title="Edit"
+                                aria-label="Edit"
+                                onClick={() => {
+                                  if (row.kind === 'group') void openScheduleEdit(row.id);
+                                  else openPrintedSingle(row.raw);
+                                }}
+                              >
+                                <IconPencil />
+                              </button>
+                              <Popconfirm
+                                title={
+                                  <span>
+                                    Move this scheduled talk to Deleted?
+                                    <div
+                                      style={{
+                                        marginTop: 8,
+                                        fontWeight: 400,
+                                        fontSize: 12,
+                                        color: '#595959',
+                                      }}
+                                    >
+                                      You can permanently delete it later from the Deleted tab.
+                                    </div>
+                                  </span>
+                                }
+                                okText="Move to Deleted"
+                                okButtonProps={{ danger: true }}
+                                cancelText="Cancel"
+                                onConfirm={async () => {
+                                  if (row.kind === 'single') {
+                                    await moveSignoffToDeleted(row.id);
+                                    return;
+                                  }
+                                  const res = await callAPIAsync(
+                                    serviceType.COMMON,
+                                    `${endPoint.TOOLBOX}/admin/sessions/${row.id}`,
+                                    'DELETE',
+                                    null,
+                                  );
+                                  if (res?.code !== 1) {
+                                    message.error(res?.message || 'Could not delete the schedule');
+                                    return;
+                                  }
+                                  message.success('Schedule moved to Deleted');
+                                  refresh();
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  className="tb-icon-btn tb-icon-btn--danger"
+                                  title="Delete"
+                                  aria-label="Delete"
+                                >
+                                  <IconTrash />
+                                </button>
+                              </Popconfirm>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        ) : (
+        <section className="ast-panel tb-panel">
+          <div className="ast-toolbar tb-panel-header">
+            <h2 className="tb-panel-title">{sectionTitle}</h2>
+            <div className="ast-tools tb-filters">
+              <button type="button" className="tb-btn" onClick={() => void refresh()} disabled={loading}>
                 <ReloadOutlined /> Refresh
               </button>
             </div>
@@ -1203,92 +1783,6 @@ const ToolboxPage: React.FC = () => {
                   showSingleDeletedTabs ? deletedSingleRows : deletedGroupRows,
                 )
               : null}
-            {isAdmin && section === 'schedule' && listTab === 'active' ? (
-              <Table
-                className="ast-register-table"
-                rowKey="id"
-                loading={loading}
-                dataSource={sessions}
-                locale={{ emptyText: 'No talks scheduled. Use Schedule talk to assign one to staff.' }}
-                pagination={listPagination}
-                columns={[
-                  {
-                    title: 'When',
-                    dataIndex: 'deliveredAt',
-                    width: 170,
-                    render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
-                  },
-                  { title: 'Talk', dataIndex: 'talkTitle' },
-                  { title: 'Site', dataIndex: 'siteName', render: (value) => value || '' },
-                  { title: 'Assigned staff', dataIndex: 'assignedNames', render: (value) => value || '' },
-                  {
-                    title: 'Signed off',
-                    width: 110,
-                    render: (_, row) => `${row.acknowledged}/${row.present}`,
-                  },
-                  {
-                    title: 'Action',
-                    key: 'actions',
-                    width: 90,
-                    align: 'right' as const,
-                    render: (_, row) => (
-                      <Space
-                        size={4}
-                        className="new-reports-row-actions"
-                        style={{ width: '100%', justifyContent: 'flex-end' }}
-                      >
-                        <Button
-                          type="link"
-                          size="small"
-                          className="ast-icon"
-                          icon={<EditOutlined />}
-                          aria-label="Edit"
-                          title="Edit"
-                          onClick={() => openScheduleEdit(row.id)}
-                        />
-                        <Popconfirm
-                          title={
-                            <span>
-                              Move this scheduled talk to Deleted?
-                              <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                                You can permanently delete it later from the Deleted tab.
-                              </div>
-                            </span>
-                          }
-                          okText="Move to Deleted"
-                          okButtonProps={{ danger: true }}
-                          cancelText="Cancel"
-                          onConfirm={async () => {
-                            const res = await callAPIAsync(
-                              serviceType.COMMON,
-                              `${endPoint.TOOLBOX}/admin/sessions/${row.id}`,
-                              'DELETE',
-                              null,
-                            );
-                            if (res?.code !== 1) {
-                              message.error(res?.message || 'Could not delete the schedule');
-                              return;
-                            }
-                            message.success('Schedule moved to Deleted');
-                            refresh();
-                          }}
-                        >
-                          <Button
-                            type="link"
-                            danger
-                            size="small"
-                            className="ast-icon"
-                            icon={<DeleteOutlined />}
-                            aria-label="Delete"
-                            title="Delete"
-                          />
-                        </Popconfirm>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            ) : null}
 
             {section === 'talks' && listTab === 'active' ? (
               <Table
@@ -1322,34 +1816,39 @@ const ToolboxPage: React.FC = () => {
                 pagination={listPagination}
                 columns={[
                   { title: 'Date', dataIndex: 'deliveredAt', width: 120, render: (v) => formatWhen(v) },
-                  { title: 'Talk', dataIndex: 'talkTitle' },
+                  {
+                    title: 'Talk',
+                    dataIndex: 'talkTitle',
+                    render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+                  },
                   { title: 'Site', dataIndex: 'siteName', render: (v) => v || '' },
                   {
-                    title: 'Action',
-                    width: 180,
+                    title: 'Actions',
+                    width: 160,
                     align: 'right' as const,
                     render: (_, row) => (
-                      <Space>
-                        {row.acknowledgedAt ? (
-                          <span>{formatWhen(row.acknowledgedAt)}</span>
-                        ) : (
-                          <Button type="link" onClick={() => history.push('/my-tasks')}>
-                            Read and sign
-                          </Button>
-                        )}
-                        <Button type="link" onClick={() => viewRecord(`sessions/${row.sessionId}/pdf`)}>
-                          View
-                        </Button>
-                        <Button
-                          type="link"
-                          icon={<PrinterOutlined />}
-                          title="Print"
-                          aria-label="Print"
-                          onClick={() => printRecord(`sessions/${row.sessionId}/pdf`)}
+                      <div className="tb-actions">
+                        {!row.acknowledgedAt ? (
+                          <button
+                            type="button"
+                            className="tb-icon-btn"
+                            title="Read and sign"
+                            aria-label="Read and sign"
+                            onClick={() => history.push('/my-tasks')}
+                          >
+                            <IconPencil />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="tb-icon-btn"
+                          title="View"
+                          aria-label="View"
+                          onClick={() => viewRecord(`sessions/${row.sessionId}/pdf`)}
                         >
-                          Print
-                        </Button>
-                      </Space>
+                          <IconEye />
+                        </button>
+                      </div>
                     ),
                   },
                 ]}
@@ -1372,31 +1871,35 @@ const ToolboxPage: React.FC = () => {
                     render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
                   },
                   { title: 'Staff', dataIndex: 'staffName' },
-                  { title: 'Signed as', dataIndex: 'signatureName' },
-                  { title: 'Talk', dataIndex: 'talkTitle' },
                   {
-                    title: 'Action',
-                    width: 180,
+                    title: 'Talk',
+                    dataIndex: 'talkTitle',
+                    render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+                  },
+                  {
+                    title: 'Actions',
+                    width: 160,
                     align: 'right' as const,
                     render: (_, row) => (
-                      <Space>
-                        <Button type="link" onClick={() => viewRecord(`signoffs/${row.id}/pdf`)}>
-                          View
-                        </Button>
-                        <Button
-                          type="link"
-                          icon={<PrinterOutlined />}
-                          title="Print"
-                          aria-label="Print"
-                          onClick={() => printRecord(`signoffs/${row.id}/pdf`)}
-                        />
-                        <Button
-                          type="link"
-                          icon={<EditOutlined />}
+                      <div className="tb-actions">
+                        <button
+                          type="button"
+                          className="tb-icon-btn"
+                          title="View"
+                          aria-label="View"
+                          onClick={() => viewRecord(`signoffs/${row.id}/pdf`)}
+                        >
+                          <IconEye />
+                        </button>
+                        <button
+                          type="button"
+                          className="tb-icon-btn"
                           title="Edit"
                           aria-label="Edit"
                           onClick={() => openPrintedSingle(row)}
-                        />
+                        >
+                          <IconPencil />
+                        </button>
                         <Popconfirm
                           title={
                             <span>
@@ -1410,9 +1913,16 @@ const ToolboxPage: React.FC = () => {
                           okButtonProps={{ danger: true }}
                           onConfirm={() => moveSignoffToDeleted(row.id)}
                         >
-                          <Button type="link" danger icon={<DeleteOutlined />} title="Delete" aria-label="Delete" />
+                          <button
+                            type="button"
+                            className="tb-icon-btn tb-icon-btn--danger"
+                            title="Delete"
+                            aria-label="Delete"
+                          >
+                            <IconTrash />
+                          </button>
                         </Popconfirm>
-                      </Space>
+                      </div>
                     ),
                   },
                 ]}
@@ -1434,38 +1944,39 @@ const ToolboxPage: React.FC = () => {
                     width: 170,
                     render: (value) => (value ? moment(value).format('DD MMM YYYY HH:mm') : '-'),
                   },
-                  { title: 'Signed as', dataIndex: 'signatureName' },
-                  { title: 'Talk', dataIndex: 'title' },
                   {
-                    title: 'Action',
-                    width: 180,
+                    title: 'Talk',
+                    dataIndex: 'title',
+                    render: (title: string) => <ToolboxTopic topic={title || 'Toolbox talk'} />,
+                  },
+                  {
+                    title: 'Actions',
+                    width: 160,
                     align: 'right' as const,
                     render: (_, row) => (
-                      <Space>
-                        <Button
-                          type="link"
+                      <div className="tb-actions">
+                        <button
+                          type="button"
+                          className="tb-icon-btn"
+                          title="View"
+                          aria-label="View"
                           onClick={() =>
                             row.signoffId ? viewRecord(`signoffs/${row.signoffId}/pdf`) : setOpenTalk(row)
                           }
                         >
-                          View
-                        </Button>
+                          <IconEye />
+                        </button>
                         {row.signoffId ? (
                           <>
-                            <Button
-                              type="link"
-                              icon={<PrinterOutlined />}
-                              title="Print"
-                              aria-label="Print"
-                              onClick={() => printRecord(`signoffs/${row.signoffId}/pdf`)}
-                            />
-                            <Button
-                              type="link"
-                              icon={<EditOutlined />}
+                            <button
+                              type="button"
+                              className="tb-icon-btn"
                               title="Edit"
                               aria-label="Edit"
                               onClick={() => openPrintedSingle(row)}
-                            />
+                            >
+                              <IconPencil />
+                            </button>
                             <Popconfirm
                               title={
                                 <span>
@@ -1479,17 +1990,18 @@ const ToolboxPage: React.FC = () => {
                               okButtonProps={{ danger: true }}
                               onConfirm={() => moveSignoffToDeleted(row.signoffId)}
                             >
-                              <Button
-                                type="link"
-                                danger
-                                icon={<DeleteOutlined />}
+                              <button
+                                type="button"
+                                className="tb-icon-btn tb-icon-btn--danger"
                                 title="Delete"
                                 aria-label="Delete"
-                              />
+                              >
+                                <IconTrash />
+                              </button>
                             </Popconfirm>
                           </>
                         ) : null}
-                      </Space>
+                      </div>
                     ),
                   },
                 ]}
@@ -1498,6 +2010,7 @@ const ToolboxPage: React.FC = () => {
 
           </div>
         </section>
+        )}
 
         <Modal
           open={!!openTalk}

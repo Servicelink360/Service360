@@ -115,6 +115,9 @@ function* saveInto({ payload }: any) {
             case actionType.UPDATE:
                 response = yield callAPI(serviceType.COMMON, `${endPoint.JOB_SITES}/${data.id}`, method.PATCH, data);
                 break;
+            case actionType.RESTORE:
+                response = yield callAPI(serviceType.COMMON, `${endPoint.JOB_SITES}/${data.id}/restore`, method.PATCH, {});
+                break;
             case actionType.ADD_ITEM:
                 response = yield callAPI(serviceType.COMMON, endPoint.TASKS, method.POST, data);
                 break;

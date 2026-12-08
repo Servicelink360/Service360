@@ -75,6 +75,7 @@ export class PpeService {
        INNER JOIN site_items si ON si.site_id = s.id
        LEFT JOIN customers cc ON cc.user_id = si.customer_id
        WHERE (si.company_id = $1 OR cc.company_id = $1)
+         AND s.deleted_at IS NULL
          AND TRIM(s.name) <> ''
        ORDER BY 1 ASC
        LIMIT 50`,
@@ -182,7 +183,7 @@ export class PpeService {
          LEFT JOIN customer_companies co ON co.id = si.company_id
          LEFT JOIN customers cc ON cc.user_id = si.customer_id
          LEFT JOIN customer_companies co2 ON co2.id = cc.company_id
-         WHERE ${where} AND TRIM(s.name) <> ''
+         WHERE ${where} AND s.deleted_at IS NULL AND TRIM(s.name) <> ''
          ORDER BY 1 ASC
          LIMIT 500`,
         params,

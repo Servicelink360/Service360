@@ -44,10 +44,31 @@ export class CustomerPersonnelController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Get()
-  async list(@Res() res, @Request() req, @Query('faultId') faultId?: string) {
+  async list(
+    @Res() res,
+    @Request() req,
+    @Query('faultId') faultId?: string,
+    @Query('status') status?: string,
+  ) {
     const user: IUserInfo = req.user;
     const fid = faultId != null && faultId !== '' ? +faultId : undefined;
-    return customHttpCode(res, await this.service.list(user, fid));
+    return customHttpCode(res, await this.service.list(user, fid, status));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get('deleted/count')
+  async deletedCount(@Res() res, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.service.countDeletedTab(user));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Patch(':id/restore')
+  async restore(@Res() res, @Request() req, @Param('id') id: string) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.service.restore(user, +id));
   }
 
   @UseGuards(JwtAuthGuard)

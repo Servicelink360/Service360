@@ -160,16 +160,47 @@ export class AdminPersonnelService {
     }
   }
 
-  async list(userInfo: IUserInfo) {
+  /** status=deleted lists inactive (soft-deleted) personnel; default lists active only. */
+  async list(userInfo: IUserInfo, status?: string) {
     try {
       if (!this.assertAdmin(userInfo)) {
         return { ...errorCode.EXCEPTION, message: 'Admin only' };
       }
+      const deletedTab = String(status ?? '').trim().toLowerCase() === 'deleted';
       const rows = await this.personnelRepository.find({
-        where: { isActive: true },
+        where: { isActive: !deletedTab },
         order: { name: 'ASC' },
       });
       return { ...errorCode.SUCCESS, data: rows.map((r) => this.mapRow(r)) };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async countDeletedTab(userInfo: IUserInfo) {
+    try {
+      if (!this.assertAdmin(userInfo)) {
+        return { ...errorCode.SUCCESS, data: 0 };
+      }
+      const count = await this.personnelRepository.count({ where: { isActive: false } });
+      return { ...errorCode.SUCCESS, data: count };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async restore(userInfo: IUserInfo, id: number) {
+    try {
+      if (!this.assertAdmin(userInfo)) {
+        return { ...errorCode.EXCEPTION, message: 'Admin only' };
+      }
+      const row = await this.personnelRepository.findOne({ where: { id } });
+      if (!row || row.isActive) return errorCode.NOT_FOUND;
+      row.isActive = true;
+      await this.personnelRepository.save(row);
+      return errorCode.SUCCESS;
     } catch (error) {
       this.logger.error(error);
       return errorCode.EXCEPTION;
@@ -245,6 +276,16 @@ export class AdminPersonnelService {
       }
       const row = await this.personnelRepository.findOne({ where: { id } });
       if (!row) return errorCode.NOT_FOUND;
+      if (!row.isActive) {
+        // Already in Deleted: permanent removal. Access-token rows for this personnel are removed
+        // first (admin_personnel_id has no FK, so they would otherwise be orphaned).
+        await this.personnelRepository.manager.query(
+          `DELETE FROM public.personnel_fault_access_tokens WHERE admin_personnel_id = $1`,
+          [id],
+        );
+        await this.personnelRepository.delete(id);
+        return errorCode.SUCCESS;
+      }
       row.isActive = false;
       await this.personnelRepository.save(row);
       return errorCode.SUCCESS;

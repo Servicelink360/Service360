@@ -16,6 +16,10 @@ export class Service extends BaseEntity {
     @Column({ name: 'frequency_type', length: 16, default: 'simple' })
     frequencyType: ServiceFrequencyType;
 
+    /** Soft-delete for admin Active/Deleted tabs. */
+    @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+    deletedAt?: Date | null
+
     @OneToMany(() => SiteItem, t => t.service, { cascade: true })
     sites?: SiteItem[]
 }

@@ -1,34 +1,45 @@
 import {
+    BankOutlined,
     DeleteOutlined,
     EditOutlined,
+    EllipsisOutlined,
+    EnvironmentOutlined,
     FileAddOutlined,
     SearchOutlined,
     EyeOutlined,
     UserOutlined,
     AppstoreOutlined,
+    UndoOutlined,
 } from "@ant-design/icons";
-import { ActionListBtn, TableWrapper } from "@app/components/common/Common.styles";
+import { TableWrapper } from "@app/components/common/Common.styles";
 import Layout from "@app/components/layout/Layout";
 import { dateTimeFormat, pageData } from "@app/config/data.config";
-import { Col, Popconfirm, Row, Form, Input, Tag } from "antd";
+import { Button, Dropdown, Form, Input, Menu, Popconfirm, Tag, Tabs, Tooltip } from "antd";
 import moment from "moment";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { useDispatch, useSelector } from "react-redux";
-import FormInput from "@app/components/common/FormItem/Input";
 import { ColDef } from "ag-grid-community";
 import actions from "@app/redux/sites/actions";
 import TableComponent from "@app/components/common/Table/index";
 import { checkRole, formatTime } from "../../library/helpers/utility";
-import { ButtonDiv, ButtonMR, InformationDiv, StatusRow, UsernameRow, UsersDiv, Fieldset, ActionsWrapper } from "@app/components/common/container.style";
 import SiteModal from "@app/components/sites";
 import { GlobalHotKeys } from "react-hotkeys";
 import actionType from "../../constants/actionType";
+import endPoint from "../../constants/endPoint";
+import serviceType from "../../constants/serviceType";
+import { callAPIAsync } from "../../library/helpers/api";
+import { useDeletedTab } from "../../library/hooks/useDeletedTab";
 import { Link } from "react-router-dom";
+import "../shared/directory-s360.css";
 import "./job-sites-table.css";
 import SiteItemFrequencySection from "@app/components/sites/site-item-frequency-section";
 import SiteItemFrequencyPanel from "@app/components/sites/site-item-frequency-panel";
 import { isPersistedDbId } from "@app/library/helpers/persistedRecordId";
+
+type SiteCompanySummary = { name: string; count: number };
+
+const COMPANY_METRIC_TONES = ["green", "blue", "neutral"] as const;
 
 type IProps = {
     staffId?: number
@@ -199,6 +210,35 @@ const JobSite = (props: IProps) => {
     const { staffId } = props;
     const { loading, rows, row, success, modalType, customers, count, loadingAction, services, staffs } = useSelector((state: any) => state?.sites);
     const dispatch = useDispatch();
+    // Active | Deleted tabs apply to the admin Job sites directory (not the per-staff view).
+    const showDeletedTabs = !staffId;
+    const { listTab, setListTab, isDeletedTab, deletedCount, refreshDeletedCount } =
+        useDeletedTab(endPoint.JOB_SITES, undefined, showDeletedTabs);
+    const [summary, setSummary] = useState<{ total: number; companies: SiteCompanySummary[] }>({
+        total: 0,
+        companies: [],
+    });
+
+    const loadSummary = useCallback(async () => {
+        if (!showDeletedTabs) {
+            return;
+        }
+        const res = await callAPIAsync(serviceType.COMMON, `${endPoint.JOB_SITES}/summary`, "GET", {});
+        if (res?.code === 1 && res.data) {
+            const companies = Array.isArray(res.data.companies)
+                ? res.data.companies
+                      .map((row: any) => ({
+                          name: String(row?.name ?? "").trim(),
+                          count: +(row?.count ?? 0),
+                      }))
+                      .filter((row: SiteCompanySummary) => row.name && row.count > 0)
+                : [];
+            setSummary({
+                total: +(res.data.total ?? 0),
+                companies,
+            });
+        }
+    }, [showDeletedTabs]);
 
     const sortOrderFor = useCallback(
         (field: string) =>
@@ -223,9 +263,10 @@ const JobSite = (props: IProps) => {
                 orderBy,
                 orderValue,
                 staffId: staffId ? staffId : 0,
+                ...(isDeletedTab ? { status: "deleted" } : {}),
             }));
         },
-        [dispatch, form, staffId],
+        [dispatch, form, staffId, isDeletedTab],
     );
 
     const loadSites = useCallback(
@@ -376,47 +417,99 @@ const JobSite = (props: IProps) => {
         },
         {
             title: intl.formatMessage({ id: "table.column.action" }),
-            width: 83,
+            width: 90,
             fixed: "right",
-            align: 'center',
+            align: "right" as const,
             dataIndex: "action",
-            render: (text: string, row: any) => (
-                <div>
-                    {
-                        checkRole('ADMIN') || checkRole('EDIT') ? <Link
-                            to={"/site-detail?id=" + row.id}
-                            target="_blank"
-                            className="btnLink"
-                            style={{ marginRight: 16 }}
-                        >
-                            <EyeOutlined />
-                        </Link> : ""
+            render: (_text: string, row: any) => {
+                const moreItems: React.ReactNode[] = [];
+                if (isDeletedTab) {
+                    if (checkRole("ADMIN") || checkRole("EDIT")) {
+                        moreItems.push(
+                            <Menu.Item key="restore" icon={<UndoOutlined />}>
+                                <Popconfirm
+                                    title="Restore this job site?"
+                                    okText="Restore"
+                                    cancelText={intl.formatMessage({ id: "button.No" })}
+                                    placement="topRight"
+                                    onConfirm={() => {
+                                        dispatch(actions.saveInto({ id: row?.id }, actionType.RESTORE, false));
+                                    }}
+                                >
+                                    <span>Restore</span>
+                                </Popconfirm>
+                            </Menu.Item>,
+                        );
                     }
-                    {
-                        checkRole('ADMIN') || checkRole('EDIT') ? <ButtonMR
-                            onClick={() => {
-                                handleOnClick(actionType.UPDATE, row);
-                            }}
-                            className="btnLink"
+                } else if (checkRole("ADMIN") || checkRole("EDIT")) {
+                    moreItems.push(
+                        <Menu.Item
+                            key="edit"
+                            icon={<EditOutlined />}
+                            onClick={() => handleOnClick(actionType.UPDATE, row)}
                         >
-                            <EditOutlined />
-                        </ButtonMR> : ""
-                    }
-                    {
-                        checkRole('ADMIN') || checkRole('DELETE') ? <Popconfirm
-                            title={intl.formatMessage({ id: "notification.confirm_delete", })}
-                            okText={intl.formatMessage({ id: "button.Yes" })}
-                            cancelText={intl.formatMessage({ id: "button.No" })}
-                            placement="topRight"
-                            onConfirm={(e) => { dispatch(actions.saveInto({ id: row?.id }, actionType.DELETE, false)); }}
-                        >
-                            <button className="btnDelete"  ><DeleteOutlined /> </button>
-                        </Popconfirm> : ""
-                    }
-                </div>
-            ),
+                            Edit
+                        </Menu.Item>,
+                    );
+                }
+                if (checkRole("ADMIN") || checkRole("DELETE")) {
+                    moreItems.push(
+                        <Menu.Item key="delete" icon={<DeleteOutlined />} danger>
+                            <Popconfirm
+                                title={
+                                    isDeletedTab
+                                        ? "Permanently delete this job site? This cannot be undone."
+                                        : "Move this job site to Deleted?"
+                                }
+                                okText={isDeletedTab ? "Delete permanently" : "Move to Deleted"}
+                                cancelText={intl.formatMessage({ id: "button.No" })}
+                                placement="topRight"
+                                onConfirm={() => {
+                                    dispatch(actions.saveInto({ id: row?.id }, actionType.DELETE, false));
+                                }}
+                            >
+                                <span>{isDeletedTab ? "Delete permanently" : "Delete"}</span>
+                            </Popconfirm>
+                        </Menu.Item>,
+                    );
+                }
+
+                return (
+                    <div className="sv-s360-action-row">
+                        {!isDeletedTab && (checkRole("ADMIN") || checkRole("EDIT")) ? (
+                            <Tooltip title="View site detail">
+                                <Link
+                                    to={"/site-detail?id=" + row.id}
+                                    target="_blank"
+                                    className="sv-s360-action-btn sv-s360-action-btn--view"
+                                    aria-label="View job site"
+                                    style={{ textDecoration: "none" }}
+                                >
+                                    <EyeOutlined />
+                                </Link>
+                            </Tooltip>
+                        ) : null}
+                        {moreItems.length ? (
+                            <Dropdown
+                                overlay={<Menu className="sv-s360-more-menu">{moreItems}</Menu>}
+                                trigger={["click"]}
+                                placement="bottomRight"
+                                getPopupContainer={() => document.body}
+                            >
+                                <button
+                                    type="button"
+                                    className="sv-s360-action-btn sv-s360-action-btn--more"
+                                    aria-label="More actions"
+                                >
+                                    <EllipsisOutlined />
+                                </button>
+                            </Dropdown>
+                        ) : null}
+                    </div>
+                );
+            },
         },
-    ], [intl, sortOrderFor]); // eslint-disable-line react-hooks/exhaustive-deps
+    ], [intl, sortOrderFor, isDeletedTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const getDataInit = useCallback(
         (payload: string) => {
@@ -442,8 +535,21 @@ const JobSite = (props: IProps) => {
             return;
         }
         loadSites(page, limit);
+        void refreshDeletedCount();
+        void loadSummary();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [success]);
+
+    // Reload from page 1 whenever the Active / Deleted tab changes (also runs on mount).
+    useEffect(() => {
+        setPage(pageData);
+        loadSites(pageData, limit);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [listTab]);
+
+    useEffect(() => {
+        void loadSummary();
+    }, [loadSummary]);
 
     const handleResetSearch = async (
         pageNum: any = 1,
@@ -503,7 +609,6 @@ const JobSite = (props: IProps) => {
             left: 0,
             behavior: "smooth",
         });
-        loadSites(page, limit);
         return () => {
             dispatch(actions.clearData());
         };
@@ -624,44 +729,48 @@ const JobSite = (props: IProps) => {
                 siteId={+siteItem.parentSiteId}
                 siteItemId={+siteItem.id}
                 row={siteItem}
-                disabled={!canEditSite}
+                disabled={!canEditSite || isDeletedTab}
                 onUpdated={() => loadSites()}
             />
         </div>
     );
 
-    const ActionBTN = () => {
-        return (
-            <>
-                <ButtonDiv>
-                    <ActionsWrapper>
-                        <ActionListBtn
-                            style={{
-                                gridColumnStart: "auto",
-                            }}
-                            type="primary"
-                            onClick={() => handleOnClick(actionType.SEARCH)}
-                            loading={loading}
-                            icon={<SearchOutlined />}
-                        >
-                            {intl.formatMessage({ id: "sidebar.users.search" })}
-                        </ActionListBtn>
+    const resetFilters = useCallback(() => {
+        form.setFieldsValue({ Name: undefined });
+        setPage(pageData);
+        loadSites(pageData, limit);
+    }, [form, loadSites, limit]);
 
-                        <ActionListBtn
-                            onClick={() => {
-                                handleOnClick(actionType.ADD);
-                            }}
-                            type="primary"
-                            icon={<FileAddOutlined />}
-                        >
-                            {intl.formatMessage({ id: "sidebar.users.new" })}
-                        </ActionListBtn>
-
-                    </ActionsWrapper>
-                </ButtonDiv>
-            </>
-        );
-    };
+    const metrics = useMemo(() => {
+        if (isDeletedTab) {
+            return [
+                {
+                    label: "Total",
+                    value: deletedCount,
+                    tone: "blue" as const,
+                    icon: <EnvironmentOutlined />,
+                },
+            ];
+        }
+        const totalValue = summary.total > 0 ? summary.total : displayCount;
+        const companyMetrics = showDeletedTabs
+            ? summary.companies.map((company, index) => ({
+                  label: company.name,
+                  value: company.count,
+                  tone: COMPANY_METRIC_TONES[index % COMPANY_METRIC_TONES.length],
+                  icon: <BankOutlined />,
+              }))
+            : [];
+        return [
+            {
+                label: "Total",
+                value: totalValue,
+                tone: "blue" as const,
+                icon: <EnvironmentOutlined />,
+            },
+            ...companyMetrics,
+        ];
+    }, [deletedCount, displayCount, isDeletedTab, showDeletedTabs, summary.companies, summary.total]);
 
     return (
         <Layout title="sidebar.jobSites">
@@ -675,74 +784,108 @@ const JobSite = (props: IProps) => {
                     },
                 }}
                 allowChanges={true}
-            ></GlobalHotKeys>
-            <UsersDiv className="job-sites-page">
-                <Form
-                    form={form}
-                    layout="horizontal"
-                    labelCol={{ flex: "140px !important" }}
-                    style={{ width: "100%" }}
-                >
-                    <Form.Item name="disableAutoComplete" style={{ display: "none" }}>
-                        <Input autoComplete="off" name="cp" />
-                    </Form.Item>
-                    <StatusRow>
-                        <Col lg={15} md={24} xs={24}>
-                            <Row gutter={10}>
-                                <Col lg={12} md={12} sm={24} xs={24}>
-                                    <Fieldset>
-                                        <FormInput
-                                            name="Name"
-                                            label={intl.formatMessage({ id: "form.filter.keyword" })}
-                                            Max={200}
-                                            onChange={(e) => {
-                                                if (e?.target?.value === "") {
-                                                    setPage(1);
-                                                    loadSites(1, limit);
-                                                }
-                                            }}
-                                        />
-
-                                    </Fieldset>
-                                </Col>
-                            </Row>
-                        </Col>
-                        <Col
-                            xs={24}
-                            sm={24}
-                            md={24}
-                            lg={9}
-                            style={{
-                                display: "flex",
-                                justifyContent: "flex-end",
-                                flexDirection: "row",
-                                alignItems: "flex-end",
-                            }}
+            />
+            <div className="sv-s360 job-sites-page">
+                <header className="sv-s360-header">
+                    <div className="sv-s360-heading">
+                        <span className="sv-s360-emblem" aria-hidden>
+                            <EnvironmentOutlined />
+                        </span>
+                        <div>
+                            <h1>Job Sites</h1>
+                            <p>Manage job sites, services and assignments.</p>
+                        </div>
+                    </div>
+                    {!isDeletedTab && (checkRole("ADMIN") || checkRole("EDIT")) ? (
+                        <button
+                            type="button"
+                            className="sv-s360-primary"
+                            onClick={() => handleOnClick(actionType.ADD)}
                         >
-                            <ActionBTN />
-                        </Col>
-                    </StatusRow>
-                </Form>
-                <UsernameRow></UsernameRow>
-                <InformationDiv>
-                    <TableComponent
-                        heightTable="650px"
-                        onTableChange={onTableChange}
-                        expandedRowRender={expandedRowRender}
-                        expandRowByClick={false}
-                        pagination={true}
-                        columns={columns}
-                        keys="id"
-                        page={page}
-                        count={displayCount}
-                        limit={limit}
-                        totalUnit="sites"
-                        data={displayRows}
-                        loading={loading}
-                        tableClassName="job-sites-main-table"
-                    />
-                </InformationDiv>
-            </UsersDiv>
+                            <FileAddOutlined /> New Job Site
+                        </button>
+                    ) : null}
+                </header>
+
+                <section className="sv-s360-metrics" aria-label="Job Sites summary">
+                    {metrics.map((metric) => (
+                        <article
+                            key={metric.label}
+                            className={`sv-s360-metric sv-s360-metric--${metric.tone}`}
+                        >
+                            <span className="sv-s360-metric-icon">{metric.icon}</span>
+                            <div>
+                                <span className="sv-s360-metric-label">{metric.label}</span>
+                                <span className="sv-s360-metric-value">{metric.value}</span>
+                            </div>
+                        </article>
+                    ))}
+                </section>
+
+                <div className="sv-s360-panel">
+                    {showDeletedTabs ? (
+                        <Tabs
+                            className="sv-s360-tabs"
+                            activeKey={listTab}
+                            onChange={(key) => {
+                                setPage(pageData);
+                                setListTab(key as "active" | "deleted");
+                            }}
+                            items={[
+                                { key: "active", label: "Job Sites" },
+                                { key: "deleted", label: `Deleted (${deletedCount})` },
+                            ]}
+                        />
+                    ) : null}
+
+                    <Form form={form} layout="vertical" className="sv-s360-toolbar">
+                        <Form.Item name="Name" label="Keyword">
+                            <Input
+                                allowClear
+                                maxLength={200}
+                                placeholder="Search job sites..."
+                                prefix={<SearchOutlined style={{ color: "#8aa094" }} />}
+                            />
+                        </Form.Item>
+                        <div className="sv-s360-toolbar-actions">
+                            <Button
+                                type="primary"
+                                className="sv-s360-btn-search"
+                                icon={<SearchOutlined />}
+                                loading={loading}
+                                onClick={() => {
+                                    setPage(pageData);
+                                    handleOnClick(actionType.SEARCH);
+                                }}
+                            >
+                                Search
+                            </Button>
+                            <Button className="sv-s360-btn-reset" onClick={() => resetFilters()}>
+                                Reset
+                            </Button>
+                        </div>
+                    </Form>
+
+                    <div className="sv-s360-table-panel">
+                        <TableComponent
+                            heightTable="650px"
+                            onTableChange={onTableChange}
+                            expandedRowRender={expandedRowRender}
+                            expandRowByClick={false}
+                            pagination={true}
+                            columns={columns}
+                            keys="id"
+                            page={page}
+                            count={displayCount}
+                            limit={limit}
+                            totalUnit="sites"
+                            data={displayRows}
+                            loading={loading}
+                            tableClassName="job-sites-main-table"
+                        />
+                    </div>
+                </div>
+            </div>
             {modalType ? (
                 <SiteModal
                     title={modalType === actionType.ADD ? "Add new job site" : "Update job site"}
@@ -755,7 +898,7 @@ const JobSite = (props: IProps) => {
                     staffs={staffs}
                     getDataInit={getDataInit}
                 />
-            ) : ""}
+            ) : null}
         </Layout>
     );
 };

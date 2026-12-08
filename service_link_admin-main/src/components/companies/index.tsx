@@ -67,7 +67,9 @@ const CompanyModal = (props: IProps) => {
             <ActionBtn
                 type="secondary"
                 icon={<CloseCircleOutlined />}
-                onClick={() => dispatch({ type: actions.MODAL, payload: { modalType: null, row: null } })}
+                onClick={() =>
+                    dispatch({ type: actions.MODAL, payload: { modalType: null, row: null } })
+                }
             >
                 {intl.formatMessage({ id: 'button.Close' })}
             </ActionBtn>
@@ -77,7 +79,9 @@ const CompanyModal = (props: IProps) => {
     return (
         <Modal
             visible={!!modalType}
-            onCancel={() => dispatch({ type: actions.MODAL, payload: null })}
+            onCancel={() =>
+                dispatch({ type: actions.MODAL, payload: { modalType: null, row: null } })
+            }
             title={title}
             closable={false}
             width={520}

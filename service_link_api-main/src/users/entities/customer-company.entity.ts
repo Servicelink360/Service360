@@ -11,4 +11,8 @@ export class CustomerCompany {
 
   @Column({ name: 'normalized_name', length: 255, unique: true })
   normalizedName: string;
+
+  /** Soft-delete for admin Active/Deleted tabs. */
+  @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt?: Date | null;
 }

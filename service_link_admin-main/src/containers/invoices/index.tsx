@@ -954,9 +954,14 @@ const InvoicesPage: React.FC = () => {
     <Layout title="Invoices">
       <div className="ast-page">
         <header className="ast-heading">
-          <div>
-            <h1>Invoices</h1>
-            <p>Manage invoices, payments and customer billing records</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
+            <span className="ast-emblem" aria-hidden>
+              <FileTextOutlined />
+            </span>
+            <div>
+              <h1>Invoices</h1>
+              <p>Manage invoices, payments and customer billing records</p>
+            </div>
           </div>
           {isAdmin && !isDeletedTab ? (
             <button type="button" className="ast-primary" onClick={openCreate}>
@@ -965,11 +970,11 @@ const InvoicesPage: React.FC = () => {
           ) : null}
         </header>
 
-        <section className="ast-metrics">
+        <section className="ast-metrics" aria-label="Invoice summary">
           {metrics.map(([label, value, tone]) => (
             <article key={label} className={`ast-metric ${tone}`.trim()}>
-              <strong>{value}</strong>
               <span>{label}</span>
+              <strong>{value}</strong>
             </article>
           ))}
         </section>

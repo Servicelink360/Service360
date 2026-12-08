@@ -26,6 +26,10 @@ export class Site extends BaseEntity {
     @Column({ name: 'dropdown_sort_order', type: 'int', nullable: true })
     dropdownSortOrder?: number | null
 
+    /** Soft-delete for admin Active/Deleted tabs. */
+    @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+    deletedAt?: Date | null
+
     @OneToMany(() => SiteItem, t => t.site, { cascade: true })
     items?: SiteItem[]
 

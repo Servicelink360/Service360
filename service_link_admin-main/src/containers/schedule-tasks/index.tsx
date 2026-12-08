@@ -444,9 +444,14 @@ const TaskToday: React.FC = () => {
         <Layout title="Schedule tasks">
             <div className="ast-page">
                 <header className="ast-heading">
-                    <div>
-                        <h1>Schedule tasks</h1>
-                        <p>Plan and assign site tasks by month, job site and service</p>
+                    <div style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 0 }}>
+                        <span className="ast-emblem" aria-hidden>
+                            <CalendarOutlined />
+                        </span>
+                        <div>
+                            <h1>Schedule tasks</h1>
+                            <p>Plan and assign site tasks by month, job site and service</p>
+                        </div>
                     </div>
                     {canCreate ? (
                         <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
@@ -455,11 +460,11 @@ const TaskToday: React.FC = () => {
                     ) : null}
                 </header>
 
-                <section className="ast-metrics">
+                <section className="ast-metrics" aria-label="Schedule summary">
                     {metrics.map(([label, value, tone]) => (
                         <article key={label} className={`ast-metric ${tone}`.trim()}>
-                            <strong>{value}</strong>
                             <span>{label}</span>
+                            <strong>{value}</strong>
                         </article>
                     ))}
                 </section>

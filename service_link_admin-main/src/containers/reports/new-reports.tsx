@@ -6,11 +6,11 @@ import { UploadImageMultilHandle } from "@app/components/common/upload-image-mul
 import { UsersDiv } from "@app/components/common/container.style";
 import endPoint from "@app/constants/endPoint";
 import serviceType from "@app/constants/serviceType";
-import { ArrowLeftOutlined, CheckCircleFilled, ClockCircleOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, EyeOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined, MailOutlined, SaveOutlined, SearchOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, EyeOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined, MailOutlined, MoreOutlined, SaveOutlined, SearchOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { callAPIAsync } from "../../library/helpers/api";
 import { getStaffLocationDetailed } from "@app/library/helpers/geolocation";
-import { Button, Checkbox, Col, DatePicker, Divider, Empty, Form, Image, Input, InputNumber, message, Modal, Pagination, Popconfirm, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
+import { Button, Checkbox, Col, DatePicker, Divider, Dropdown, Empty, Form, Image, Input, InputNumber, Menu, message, Modal, Pagination, Popconfirm, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import * as FileSaver from "file-saver";
 import moment from "moment";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,10 +22,14 @@ import { ReportsMobileAppShellStyles } from "./reports-mobile-app-shell";
 import MobileReportPdfOverlay from "@app/components/common/MobileReportPdfOverlay";
 import useMobilePortrait from "@app/lib/hooks/useMobilePortrait";
 import { useColorModeOptional } from "@app/context/ColorModeContext";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { useIntl } from "react-intl";
 import dashboardActions from "@app/redux/dashboard/actions";
 import "../assets/asset-register.css";
+import "./new-reports-s360.css";
+import { ServiceIcon, ServiceIconGlyph } from "./ServiceIcon";
+
+const REPORT_METRIC_TONES = ["green", "blue", "neutral"] as const;
 import {
   dJobStatus,
   userType,
@@ -85,6 +89,7 @@ import {
   fetchCustomReportById,
   fetchCustomReportDeletedCount,
   fetchCustomReportsList,
+  fetchCustomReportsSummary,
   isDuplicateReportFieldNameError,
   markAllCustomReportsOpened,
   markCustomReportOpened,
@@ -1405,52 +1410,41 @@ function isReportReadForViewer(row: any, viewerType: number): boolean {
   return false;
 }
 
-/** Closed book with a notification-style cross badge (unread). */
-const UnreadBookIcon: React.FC = () => (
-  <svg width={22} height={22} viewBox="0 0 24 24" fill="none" aria-hidden style={{ display: "block" }}>
-    <defs>
-      <filter id="unreadBookShadow" x="-15%" y="-15%" width="130%" height="130%">
-        <feDropShadow dx="0" dy="0.75" stdDeviation="0.55" floodColor="#003a8c" floodOpacity="0.22" />
-      </filter>
-      <linearGradient id="unreadBookCover" x1="10.6" y1="4.25" x2="22.5" y2="19.5" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#69b1ff" />
-        <stop offset="1" stopColor="#1677ff" />
-      </linearGradient>
-    </defs>
-    <g filter="url(#unreadBookShadow)">
-      <path
-        d="M4 4.25h5.35c.69 0 1.25.56 1.25 1.25v14.5c0 .69-.56 1.25-1.25 1.25H4.75A1.75 1.75 0 0 1 3 19.5V4.25z"
-        fill="#0958d9"
-      />
-      <path
-        d="M10.6 4.25h9.65c1.24 0 2.25 1.01 2.25 2.25v12.75c0 1.24-1.01 2.25-2.25 2.25H10.6V4.25z"
-        fill="url(#unreadBookCover)"
-        stroke="#1677ff"
-        strokeWidth="0.35"
-      />
-      <path d="M10.6 4.25v17.5" stroke="#0958d9" strokeWidth="0.85" />
-      <path
-        d="M19.05 6.55v11.05c0 .42-.33.75-.75.75"
-        stroke="#0958d9"
-        strokeWidth="0.6"
-        strokeLinecap="round"
-        opacity="0.45"
-      />
-      <path
-        d="M12.85 8.35h4.95M12.85 11.05h4.95M12.85 13.75h3.85M12.85 16.15h2.55"
-        stroke="#fff"
-        strokeWidth="0.75"
-        strokeLinecap="round"
-        opacity="0.9"
-      />
-    </g>
-    <circle cx="18.25" cy="6.15" r="5.35" fill="#ff4d4f" stroke="#fff" strokeWidth="1.4" />
+/** Exact mock: green document + check badge (Read). */
+const ReadDocIcon: React.FC<{ size?: number }> = ({ size = 28 }) => (
+  <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden style={{ display: "block" }}>
     <path
-      d="M15.4 6.15h5.7M18.25 3.3v5.7"
-      stroke="#fff"
-      strokeWidth="1.65"
-      strokeLinecap="round"
+      d="M12 6h16l10 10v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z"
+      stroke="#146438"
+      strokeWidth="2.75"
+      strokeLinejoin="round"
     />
+    <path d="M28 6v10h10" stroke="#146438" strokeWidth="2.75" strokeLinejoin="round" />
+    <path d="M16 22h16M16 28h16M16 34h10" stroke="#A8B8B0" strokeWidth="2.4" strokeLinecap="round" />
+    <circle cx="34" cy="36" r="8.5" fill="#146438" stroke="#FFFFFF" strokeWidth="2.5" />
+    <path
+      d="m29.8 36.1 2.7 2.7 5.5-5.7"
+      stroke="#FFFFFF"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/** Exact mock: blue document + unread badge (Unread). */
+const UnreadDocIcon: React.FC<{ size?: number }> = ({ size = 28 }) => (
+  <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden style={{ display: "block" }}>
+    <path
+      d="M12 6h16l10 10v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z"
+      stroke="#2169AA"
+      strokeWidth="2.75"
+      strokeLinejoin="round"
+    />
+    <path d="M28 6v10h10" stroke="#2169AA" strokeWidth="2.75" strokeLinejoin="round" />
+    <path d="M16 22h16M16 28h16M16 34h10" stroke="#A8B4C0" strokeWidth="2.4" strokeLinecap="round" />
+    <circle cx="34" cy="36" r="8.5" fill="#2169AA" stroke="#FFFFFF" strokeWidth="2.5" />
+    <circle cx="34" cy="36" r="3.1" fill="#FFFFFF" />
   </svg>
 );
 
@@ -1466,17 +1460,21 @@ const ReadUnreadStatusIcon: React.FC<{ read: boolean; showTooltip?: boolean }> =
   read,
   showTooltip = true,
 }) => {
-  const inner = read ? (
-    <CheckCircleFilled style={{ color: "#52c41a", fontSize: 18 }} aria-label="Read" />
-  ) : (
-    <span aria-label="Unread" style={{ display: "inline-flex", lineHeight: 0 }}>
-      <UnreadBookIcon />
+  const inner = (
+    <span
+      className={`nr-read-chip${read ? " nr-read-chip--read" : " nr-read-chip--unread"}`}
+      aria-label={read ? "Read" : "Unread"}
+    >
+      {read ? <ReadDocIcon size={22} /> : <UnreadDocIcon size={22} />}
+      <span className="nr-read-chip-text">
+        <span className="nr-read-chip-label">{read ? "Read" : "Unread"}</span>
+      </span>
     </span>
   );
   if (!showTooltip) return inner;
   return (
-    <Tooltip title={read ? "Read" : "Unread"}>
-      <span style={{ display: "inline-flex", lineHeight: 0 }}>{inner}</span>
+    <Tooltip title={read ? "Report has been viewed" : "Report not yet viewed"}>
+      {inner}
     </Tooltip>
   );
 };
@@ -1902,6 +1900,15 @@ const NewReports: React.FC<{
   const [monthlyCompanies, setMonthlyCompanies] = useState<{ id: number; name: string }[]>([]);
   const [reportListTab, setReportListTab] = useState<ReportListTab>("active");
   const [deletedReportCount, setDeletedReportCount] = useState(0);
+  const [summaryTotal, setSummaryTotal] = useState(0);
+  const [reportSummary, setReportSummary] = useState<{
+    total: number;
+    services: { name: string; count: number }[];
+    companies: { name: string; count: number }[];
+  }>({ total: 0, services: [], companies: [] });
+  const dashboardState = useSelector((state: any) => state?.dashboard);
+  const summaryUnread = Math.max(0, +(dashboardState?.data?.newReportsCount ?? 0));
+  const summaryRead = Math.max(0, summaryTotal - summaryUnread);
   const [incidentStats, setIncidentStats] = useState<IncidentStats>(EMPTY_INCIDENT_STATS);
   const [listSort, setListSort] = useState({ orderBy: "submittedAt", orderValue: "DESC" });
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -2026,6 +2033,20 @@ const NewReports: React.FC<{
     })();
   }, [monthly, isAdminUser]);
   const isDeletedReportTab = showReportDeletedTabs && reportListTab === "deleted";
+  const canShowReportBreakdown =
+    !monthly && !lockedTemplateCategory && (isAdminUser || isCustomerUser);
+
+  const loadReportSummary = useCallback(async () => {
+    if (!canShowReportBreakdown) {
+      setReportSummary({ total: 0, services: [], companies: [] });
+      return;
+    }
+    const data = await fetchCustomReportsSummary();
+    setReportSummary(data);
+    if (data.total > 0) {
+      setSummaryTotal(data.total);
+    }
+  }, [canShowReportBreakdown]);
 
   const patchRowReadState = useCallback(
     (id: number) => {
@@ -2290,6 +2311,12 @@ const NewReports: React.FC<{
 
         setRows(list);
         setCount(reportIdFromUrl ? list.length : total);
+        if (!reportIdFromUrl && tab === "active") {
+          setSummaryTotal(total);
+          if (canShowReportBreakdown) {
+            void loadReportSummary();
+          }
+        }
         if (reportIdFromUrl) setPage(1);
         const visibleIds = new Set(list.map((r: any) => r.id));
         setSelectedRowKeys((prev) => prev.filter((k) => visibleIds.has(k)));
@@ -2316,6 +2343,8 @@ const NewReports: React.FC<{
       lockedTemplateCategory,
       isSafetyAuditMode,
       monthly,
+      canShowReportBreakdown,
+      loadReportSummary,
     ],
   );
 
@@ -2374,6 +2403,10 @@ const NewReports: React.FC<{
   useEffect(() => {
     if (showReportDeletedTabs) void loadDeletedReportCount();
   }, [showReportDeletedTabs, loadDeletedReportCount]);
+
+  useEffect(() => {
+    void loadReportSummary();
+  }, [loadReportSummary]);
 
   const refreshIncidentStats = useCallback(async () => {
     if (!isIncidentReportMode) {
@@ -2545,6 +2578,15 @@ const NewReports: React.FC<{
 
   const onSearchList = async () => {
     await applyListFiltersFromForm();
+  };
+
+  const onResetListFilters = async () => {
+    listForm.resetFields();
+    setListSearchDraft("");
+    tableSearchKeywordRef.current = "";
+    setListFilters({});
+    setPage(1);
+    await loadFilterServices();
   };
 
   const openView = useCallback(async (row: any) => {
@@ -4547,137 +4589,151 @@ const NewReports: React.FC<{
   );
 
   const renderReportActions = useCallback(
-    (r: any) => (
-      <Space
-        size={4}
-        wrap={false}
-        className="new-reports-row-actions"
-        style={{ width: "100%", justifyContent: "space-evenly" }}
-      >
-        {+profileType !== userType.CUSTOMER && !isDeletedReportTab ? (
-          <Button
-            type="link"
-            size="small"
+    (r: any) => {
+      const pdfHref = resolveReportPdfHref(getReportPdfField(r));
+      const menuItems: React.ReactNode[] = [];
+
+      if (+profileType !== userType.CUSTOMER && !isDeletedReportTab) {
+        menuItems.push(
+          <Menu.Item
+            key="edit"
+            className="nr-more-edit"
             icon={<EditOutlined />}
-            aria-label="Edit report"
-            title={intl.formatMessage({ id: "button.Edit" }, { defaultMessage: "Edit" })}
             onClick={() => openEdit(r)}
-          />
-        ) : null}
-        <Button
-          type="link"
-          size="small"
-          icon={<EyeOutlined />}
-          aria-label="View report"
-          title="View report"
-          onClick={() => openView(r)}
-        />
-        {(+profileType === userType.CUSTOMER || +profileType === userType.ADMIN) && !isDeletedReportTab ? (
-          <Link to={`/messages?userTaskId=${r.id}`} title="Message about this report">
-            <Button type="link" size="small" icon={<MailOutlined />} aria-label="Message about this report" />
-          </Link>
-        ) : null}
-        {+profileType === userType.ADMIN && !isDeletedReportTab ? (
-          <Popconfirm
-            overlayStyle={{ zIndex: POPCONFIRM_ABOVE_TOOLTIP_Z }}
-            title={
-              <span>
-                Move this report to Deleted?
-                <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
-                  You can permanently delete it later from the Deleted tab.
-                </div>
-              </span>
-            }
-            okText="Move to Deleted"
-            okButtonProps={{ danger: true }}
-            cancelText="Cancel"
-            onConfirm={() => deleteReport(r)}
           >
-            {popconfirmTrigger(
-              "Delete report",
-              <Button type="link" danger size="small" icon={<DeleteOutlined />} />,
-            )}
-          </Popconfirm>
-        ) : null}
-        {isDeletedReportTab && isAdminUser ? (
-          <Popconfirm
-            overlayStyle={{ zIndex: POPCONFIRM_ABOVE_TOOLTIP_Z }}
-            title={
-              <span>
-                Permanently delete this report?
-                <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
-                  This cannot be undone.
-                </div>
-              </span>
-            }
-            okText="Delete permanently"
-            okButtonProps={{ danger: true }}
-            cancelText="Cancel"
-            onConfirm={() => deleteReport(r)}
-          >
-            {popconfirmTrigger(
-              "Permanently delete report",
-              <Button type="link" danger size="small" icon={<DeleteOutlined />} />,
-            )}
-          </Popconfirm>
-        ) : null}
-        {isDeletedReportTab &&
-        (isAdminUser || ((isCustomerUser || isStaffUser) && canSoftDeleteReport(r))) ? (
-          <Popconfirm
-            overlayStyle={{ zIndex: POPCONFIRM_ABOVE_TOOLTIP_Z }}
-            title={
-              isAdminUser
-                ? "Restore this report to the Reports list?"
-                : "Restore this report to your list?"
-            }
-            okText="Restore"
-            cancelText="Cancel"
-            onConfirm={() => restoreReport(r)}
-          >
-            {popconfirmTrigger(
-              "Restore report",
-              <Button type="link" size="small" icon={<UndoOutlined />} />,
-            )}
-          </Popconfirm>
-        ) : null}
-        {!isDeletedReportTab && (+profileType === userType.CUSTOMER || +profileType === userType.STAFF) ? (
-          canSoftDeleteReport(r) ? (
+            Edit report
+          </Menu.Item>,
+        );
+      }
+      if ((+profileType === userType.CUSTOMER || +profileType === userType.ADMIN) && !isDeletedReportTab) {
+        menuItems.push(
+          <Menu.Item key="email" className="nr-more-email" icon={<MailOutlined />}>
+            <Link to={`/messages?userTaskId=${r.id}`} style={{ color: "inherit" }}>
+              Email report
+            </Link>
+          </Menu.Item>,
+        );
+      }
+      if (isDeletedReportTab && (isAdminUser || ((isCustomerUser || isStaffUser) && canSoftDeleteReport(r)))) {
+        menuItems.push(
+          <Menu.Item key="restore" icon={<UndoOutlined />} onClick={() => restoreReport(r)}>
+            Restore report
+          </Menu.Item>,
+        );
+      }
+
+      const showDeleteAdmin = +profileType === userType.ADMIN && !isDeletedReportTab;
+      const showDeleteHard = isDeletedReportTab && isAdminUser;
+      const showDeleteSoft =
+        !isDeletedReportTab &&
+        (+profileType === userType.CUSTOMER || +profileType === userType.STAFF) &&
+        canSoftDeleteReport(r);
+
+      if (showDeleteAdmin || showDeleteHard || showDeleteSoft) {
+        if (menuItems.length) menuItems.push(<Menu.Divider key="div" />);
+        menuItems.push(
+          <Menu.Item key="delete" className="nr-more-delete" danger icon={<DeleteOutlined />}>
             <Popconfirm
               overlayStyle={{ zIndex: POPCONFIRM_ABOVE_TOOLTIP_Z }}
               title={
-                <span>
-                  Remove this report from your list?
-                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
-                    The report moves to Deleted. You can restore it from the Deleted tab.
-                  </div>
-                </span>
+                showDeleteHard ? (
+                  <span>
+                    Permanently delete this report?
+                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
+                      This cannot be undone.
+                    </div>
+                  </span>
+                ) : showDeleteAdmin ? (
+                  <span>
+                    Move this report to Deleted?
+                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
+                      You can permanently delete it later from the Deleted tab.
+                    </div>
+                  </span>
+                ) : (
+                  <span>
+                    Remove this report from your list?
+                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: "#595959" }}>
+                      The report moves to Deleted. You can restore it from the Deleted tab.
+                    </div>
+                  </span>
+                )
               }
-              okText="Remove"
+              okText={showDeleteHard ? "Delete permanently" : showDeleteAdmin ? "Move to Deleted" : "Remove"}
               okButtonProps={{ danger: true }}
               cancelText="Cancel"
               onConfirm={() => deleteReport(r)}
             >
-              {popconfirmTrigger(
-                "Remove report",
-                <Button type="link" danger size="small" icon={<DeleteOutlined />} />,
-              )}
+              <span onClick={(e) => e.stopPropagation()} role="presentation">
+                {showDeleteHard ? "Delete report" : showDeleteAdmin ? "Delete report" : "Delete report"}
+              </span>
             </Popconfirm>
-          ) : null
-        ) : null}
-      </Space>
-    ),
+          </Menu.Item>,
+        );
+      }
+
+      return (
+        <div className="nr-action-row new-reports-row-actions">
+          {pdfHref ? (
+            <a
+              className="nr-action-btn nr-action-btn--pdf"
+              href={pdfHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open report PDF"
+              title="PDF"
+              onClick={() => {
+                void markReportOpenedForViewer(r);
+              }}
+            >
+              <FilePdfOutlined />
+            </a>
+          ) : pendingPdfIds.has(+r.id) ? (
+            <button type="button" className="nr-action-btn nr-action-btn--pdf" disabled aria-label="Preparing PDF" title="PDF">
+              <FilePdfOutlined />
+            </button>
+          ) : (
+            <button type="button" className="nr-action-btn nr-action-btn--pdf" disabled aria-label="PDF unavailable" title="PDF">
+              <FilePdfOutlined style={{ opacity: 0.35 }} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="nr-action-btn nr-action-btn--view"
+            aria-label="View report"
+            title="View"
+            onClick={() => openView(r)}
+          >
+            <EyeOutlined />
+          </button>
+          {menuItems.length ? (
+            <Dropdown
+              overlay={<Menu className="nr-s360-more-menu">{menuItems}</Menu>}
+              trigger={["click"]}
+              placement="bottomRight"
+              getPopupContainer={() => document.body}
+            >
+              <button type="button" className="nr-action-btn nr-action-btn--more" aria-label="More actions" title="More">
+                <MoreOutlined />
+              </button>
+            </Dropdown>
+          ) : null}
+        </div>
+      );
+    },
     [
       profileType,
       isDeletedReportTab,
       isCustomerUser,
       isStaffUser,
-      intl,
       openEdit,
       openView,
       isAdminUser,
       deleteReport,
       restoreReport,
       canSoftDeleteReport,
+      markReportOpenedForViewer,
+      pendingPdfIds,
     ],
   );
 
@@ -5090,6 +5146,7 @@ const NewReports: React.FC<{
           <Button
             type="link"
             size="small"
+            className="nr-pdf-col-btn"
             href={href}
             target="_blank"
             rel="noopener noreferrer"
@@ -5133,10 +5190,10 @@ const NewReports: React.FC<{
             key: "readStatus",
             columnKey: "readStatus",
             dataIndex: "readStatus",
-            width: 72,
+            width: 100,
             align: "center" as const,
             sorter: true,
-            sortDirections: ["ascend", "descend"],
+            sortDirections: ["ascend", "descend"] as ("ascend" | "descend")[],
             sortOrder: sortOrderFor("readStatus"),
             render: (_: unknown, r: any) => (
               <ReportReadStatusCell
@@ -5157,7 +5214,7 @@ const NewReports: React.FC<{
   const actionColumn = {
     title: "Action",
     key: "actions",
-    width: 140,
+    width: 110,
     align: "right" as const,
     render: (_: any, r: any) => renderReportActions(r),
   };
@@ -5217,11 +5274,10 @@ const NewReports: React.FC<{
           render: (_: unknown, r: any) => renderClamp2(formatPpeResult(r)),
         },
         submittedColumn,
-        pdfColumn,
         ...readColumn,
         actionColumn,
       ]
-    : isAssetReportMode
+      : isAssetReportMode
       ? [
           ...submittedByColumn,
           {
@@ -5261,11 +5317,11 @@ const NewReports: React.FC<{
             render: (_: unknown, r: any) => renderClamp2(formatAssetStatus(r)),
           },
           submittedColumn,
-          pdfColumn,
           ...readColumn,
           actionColumn,
         ]
       : [
+          submittedColumn,
           ...submittedByColumn,
           {
             title: "Job Site",
@@ -5273,7 +5329,9 @@ const NewReports: React.FC<{
             width: 280,
             ...tableSorter,
             sortOrder: sortOrderFor("siteName"),
-            render: (_: unknown, r: any) => renderClamp2(r.siteName),
+            render: (_: unknown, r: any) => (
+              <span className="nr-site-cell nr-clamp-2">{r.siteName || EM_DASH}</span>
+            ),
           },
           ...(isIncidentReportMode
             ? [
@@ -5291,10 +5349,11 @@ const NewReports: React.FC<{
                 {
                   title: "Service",
                   dataIndex: "serviceName",
-                  width: 200,
+                  width: 220,
                   ...tableSorter,
                   sortOrder: sortOrderFor("serviceName"),
-                  render: (_: unknown, r: any) => renderClamp2(r.serviceName),
+                  render: (_: unknown, r: any) =>
+                    r.serviceName ? <ServiceIcon serviceName={r.serviceName} /> : EM_DASH,
                 },
               ]
             : []),
@@ -5311,8 +5370,6 @@ const NewReports: React.FC<{
                 },
               ]
             : []),
-          submittedColumn,
-          pdfColumn,
           ...readColumn,
           actionColumn,
         ];
@@ -5587,6 +5644,7 @@ const NewReports: React.FC<{
   const fromMessages =
     new URLSearchParams(location.search).get("from") === "messages";
   const useAssetsListChrome = isIncidentReportMode && !isMobilePortrait;
+  const useS360Chrome = !isMobilePortrait && !monthly && !isIncidentReportMode;
   const canCreateReport = +profileType !== userType.CUSTOMER;
   const incidentMetrics: [string, number, string][] = [
     ["Total Incidents", incidentStats.total, ""],
@@ -5596,6 +5654,74 @@ const NewReports: React.FC<{
     ["High / Critical", incidentStats.highCritical, "red"],
     ["Needs Investigation", incidentStats.investigation, "blue"],
   ];
+  const s360Metrics = useMemo(() => {
+    if (isDeletedReportTab) {
+      return [
+        {
+          label: "Total Reports",
+          value: deletedReportCount,
+          tone: "green" as const,
+          icon: <FileTextOutlined />,
+        },
+      ];
+    }
+    const totalValue =
+      reportSummary.total > 0
+        ? reportSummary.total
+        : reportListTab === "active"
+          ? count
+          : summaryTotal;
+    const serviceMetrics = canShowReportBreakdown
+      ? reportSummary.services.map((service, index) => ({
+          label: service.name,
+          value: service.count,
+          tone: REPORT_METRIC_TONES[index % REPORT_METRIC_TONES.length],
+          icon: <ServiceIconGlyph serviceName={service.name} size={22} />,
+        }))
+      : [];
+    const companyMetrics = canShowReportBreakdown
+      ? reportSummary.companies.map((company, index) => ({
+          label: company.name,
+          value: company.count,
+          tone: REPORT_METRIC_TONES[(index + 1) % REPORT_METRIC_TONES.length],
+          icon: <BankOutlined />,
+        }))
+      : [];
+    return [
+      {
+        label: "Total Reports",
+        value: totalValue,
+        tone: "green" as const,
+        icon: <FileTextOutlined />,
+      },
+      {
+        label: "Read Reports",
+        value: summaryRead,
+        tone: "green" as const,
+        icon: <ReadDocIcon size={28} />,
+      },
+      {
+        label: "Unread Reports",
+        value: summaryUnread,
+        tone: "blue" as const,
+        icon: <UnreadDocIcon size={28} />,
+      },
+      ...serviceMetrics,
+      ...companyMetrics,
+    ];
+  }, [
+    canShowReportBreakdown,
+    count,
+    deletedReportCount,
+    isDeletedReportTab,
+    reportListTab,
+    reportSummary.companies,
+    reportSummary.services,
+    reportSummary.total,
+    summaryRead,
+    summaryTotal,
+    summaryUnread,
+  ]);
 
   return (
     <Layout title={pageTitle}>
@@ -5635,7 +5761,46 @@ const NewReports: React.FC<{
             <span>Back to messages</span>
           </button>
         ) : null}
-        <div className={useAssetsListChrome ? "ast-page nr-list-page" : "nr-list-page"}>
+        <div
+          className={
+            useS360Chrome
+              ? "nr-s360 nr-list-page"
+              : useAssetsListChrome
+                ? "ast-page nr-list-page"
+                : "nr-list-page"
+          }
+        >
+        {useS360Chrome ? (
+          <>
+            <header className="nr-s360-header">
+              <div className="nr-s360-heading">
+                <span className="nr-s360-emblem" aria-hidden>
+                  <FileTextOutlined />
+                </span>
+                <div>
+                  <h1>New Reports</h1>
+                  <p>Manage and distribute submitted field reports.</p>
+                </div>
+              </div>
+              {canCreateReport && !isDeletedReportTab ? (
+                <button type="button" className="nr-s360-primary" onClick={() => openCreate()}>
+                  <FileTextOutlined /> New Report
+                </button>
+              ) : null}
+            </header>
+            <section className="nr-s360-metrics" aria-label="Report summary">
+              {s360Metrics.map((metric) => (
+                <article key={metric.label} className={`nr-s360-metric nr-s360-metric--${metric.tone}`}>
+                  <span className="nr-s360-metric-icon">{metric.icon}</span>
+                  <div>
+                    <span className="nr-s360-metric-label">{metric.label}</span>
+                    <span className="nr-s360-metric-value">{metric.value}</span>
+                  </div>
+                </article>
+              ))}
+            </section>
+          </>
+        ) : null}
         {useAssetsListChrome ? (
           <>
             <header className="ast-heading">
@@ -5652,8 +5817,8 @@ const NewReports: React.FC<{
             <section className="ast-metrics">
               {incidentMetrics.map(([label, value, tone]) => (
                 <article key={label} className={`ast-metric ${tone}`.trim()}>
-                  <strong>{value}</strong>
                   <span>{label}</span>
+                  <strong>{value}</strong>
                 </article>
               ))}
             </section>
@@ -5666,8 +5831,10 @@ const NewReports: React.FC<{
         ) : null}
         <div
           className={
-            useAssetsListChrome
-              ? "ast-panel"
+            useAssetsListChrome || useS360Chrome
+              ? useS360Chrome
+                ? "nr-s360-panel"
+                : "ast-panel"
               : `nr-list-chrome${mobileUiDark ? " nr-list-chrome--dark" : ""}${
                   isMobilePortrait ? " nr-list-chrome--mobile nr-app-chrome" : ""
                 }`
@@ -5701,8 +5868,8 @@ const NewReports: React.FC<{
             ) : null}
           </>
         ) : showReportDeletedTabs ? (
-          <div className={isMobilePortrait ? undefined : "nr-list-chrome-top"}>
-            {!isMobilePortrait ? (
+          <div className={isMobilePortrait ? undefined : useS360Chrome ? undefined : "nr-list-chrome-top"}>
+            {!isMobilePortrait && !useS360Chrome ? (
               <div>
                 <h2 className="nr-list-chrome-title">
                   {intl.formatMessage({ id: pageTitle })}
@@ -5728,14 +5895,14 @@ const NewReports: React.FC<{
                 setPage(1);
                 setSelectedRowKeys([]);
               }}
-              style={{ marginBottom: 0 }}
+              style={{ marginBottom: useS360Chrome ? 12 : 0 }}
               items={[
                 { key: "active", label: "Reports" },
                 { key: "deleted", label: `Deleted (${deletedReportCount})` },
               ]}
             />
           </div>
-        ) : !isMobilePortrait ? (
+        ) : !isMobilePortrait && !useS360Chrome ? (
           <div className="nr-list-chrome-top">
             <div>
               <h2 className="nr-list-chrome-title">
@@ -5958,6 +6125,11 @@ const NewReports: React.FC<{
               </Form.Item>
             ) : (
               <Form.Item className="nr-toolbar-actions">
+                {useS360Chrome ? (
+                  <Button onClick={() => void onResetListFilters()} disabled={listLoading}>
+                    Reset filters
+                  </Button>
+                ) : null}
                 <Button
                   type="primary"
                   className="nr-btn-search"
@@ -5966,7 +6138,7 @@ const NewReports: React.FC<{
                 >
                   Search
                 </Button>
-                {!useAssetsListChrome && +profileType !== userType.CUSTOMER ? (
+                {!useAssetsListChrome && !useS360Chrome && +profileType !== userType.CUSTOMER ? (
                   <Button
                     className="nr-btn-new"
                     icon={<FileTextOutlined />}
@@ -6202,7 +6374,7 @@ const NewReports: React.FC<{
 
         <div
           className={`${
-            useAssetsListChrome ? "ast-scroll ast-register-table-panel " : ""
+            useAssetsListChrome || useS360Chrome ? "ast-scroll ast-register-table-panel " : ""
           }nr-list-table-panel${showMobileCards ? " nr-list-table-panel--mobile" : ""}`}
         >
         {showMobileCards ? (

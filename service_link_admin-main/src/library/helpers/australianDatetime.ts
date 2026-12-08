@@ -17,7 +17,7 @@ export function formatAuDate(value?: string | Date | null): string {
 
 export function formatAuTime(value?: string | Date | null): string {
   const m = momentAu(value);
-  return m ? m.format('HH:mm') : '—';
+  return m ? m.format('HH:mm:ss') : '—';
 }
 
 export function formatAuDateTime(value?: string | Date | null): string {
@@ -25,11 +25,13 @@ export function formatAuDateTime(value?: string | Date | null): string {
   return m ? m.format(dateTimeFormat) : '—';
 }
 
-/** Ant Design DatePicker value (DD/MM/YYYY HH:mm). */
+const AU_DATE_TIME_WITH_SECONDS = 'DD/MM/YYYY HH:mm:ss';
+
+/** Ant Design DatePicker value (DD/MM/YYYY HH:mm:ss). */
 export function toAuDatePickerValue(value?: string | Date | null): Moment | null {
   const m = momentAu(value);
   if (!m) return null;
-  return moment(m.format(dateTimeFormat), dateTimeFormat);
+  return moment(m.format(AU_DATE_TIME_WITH_SECONDS), AU_DATE_TIME_WITH_SECONDS);
 }
 
 /** Persist picker wall-clock time as UTC ISO for the API. */

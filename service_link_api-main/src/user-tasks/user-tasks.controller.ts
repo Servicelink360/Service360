@@ -127,6 +127,14 @@ export class UserTasksController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Get('customReportsSummary')
+  async customReportsSummary(@Res() res, @Request() req) {
+    const userInfo: IUserInfo = req.user;
+    return customHttpCode(res, await this.userTasksService.summaryCustomReports(userInfo));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Patch('markAllNewReportsOpened')
   async markAllNewReportsOpened(@Res() res, @Request() req) {
     const user: IUserInfo = req.user;

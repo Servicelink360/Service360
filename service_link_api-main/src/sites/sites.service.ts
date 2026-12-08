@@ -1,7 +1,7 @@
 
 
 import { Inject, Injectable, forwardRef } from '@nestjs/common';
-import { Repository, SelectQueryBuilder } from 'typeorm';
+import { IsNull, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { errorCode } from '../constants/errorCode';
 import { Logger } from 'winston';
@@ -345,9 +345,18 @@ export class SitesService {
     return +incoming.customerId === +existing.customerId;
   }
 
+  /** Deleted tab (admin only): status=deleted or includeDeleted=1|true. */
+  private siteListDeletedTab(userInfo: IUserInfo, body: GetSitesDto): boolean {
+    if (+userInfo?.type !== userType.ADMIN) return false;
+    if (String(body.status || '').trim().toLowerCase() === 'deleted') return true;
+    const inc = String(body.includeDeleted ?? '').trim().toLowerCase();
+    return inc === '1' || inc === 'true';
+  }
+
   async getAll() {
     const data = await this.sitesRepository.createQueryBuilder('sites')
       .select(['sites.id', 'sites.name', 'sites.location', 'sites.addressName'])
+      .where('sites.deletedAt IS NULL')
       .getMany();
     return { ...errorCode.SUCCESS, data };
   }
@@ -356,6 +365,12 @@ export class SitesService {
     try {
       const checkId = await this.sitesRepository.findOne({ where: { name: body.name } });
       if (checkId) {
+        if (checkId.deletedAt) {
+          return {
+            ...errorCode.CODE_EXIST,
+            message: 'A job site with this name is in Deleted. Restore it from the Deleted tab instead.',
+          };
+        }
         return errorCode.CODE_EXIST
       }
       const data = new Site();
@@ -413,6 +428,11 @@ export class SitesService {
     userInfo: IUserInfo,
     body: GetSitesDto,
   ): void {
+    query.andWhere(
+      this.siteListDeletedTab(userInfo, body)
+        ? 'sites.deletedAt IS NOT NULL'
+        : 'sites.deletedAt IS NULL',
+    );
     const keyword = this.normalizedSiteKeyword(body);
     if (keyword) {
       query.andWhere(
@@ -496,7 +516,9 @@ export class SitesService {
     userInfo: IUserInfo,
     body: GetSitesDto,
   ): { sql: string; params: unknown[] } {
-    const clauses: string[] = [];
+    const clauses: string[] = [
+      this.siteListDeletedTab(userInfo, body) ? 's.deleted_at IS NOT NULL' : 's.deleted_at IS NULL',
+    ];
     const params: unknown[] = [];
     let n = 1;
     const next = () => `$${n++}`;
@@ -1014,7 +1036,7 @@ export class SitesService {
       }
 
       const data = await this.sitesRepository.findOne({ where: { id } });
-      if (!data) {
+      if (!data || data.deletedAt) {
         return errorCode.NOT_FOUND;
       }
       if (body.name !== undefined)
@@ -1145,13 +1167,21 @@ export class SitesService {
     }
   }
 
-  async remove(id: string) {
+  /** First delete = soft (Deleted tab). Second delete on a soft-deleted row = permanent. */
+  async remove(userInfo: IUserInfo | undefined, id: string) {
     try {
       const data = await this.sitesRepository.findOne({ where: { id: +id } });
       if (!data) {
         return errorCode.NOT_FOUND;
       }
-      await this.sitesRepository.delete(+id);
+      if (data.deletedAt) {
+        await this.sitesRepository.delete(+id);
+        return errorCode.SUCCESS;
+      }
+      data.deletedAt = new Date();
+      if (userInfo?.userId) data.updatedBy = userInfo.userId;
+      data.updatedAt = new Date();
+      await this.sitesRepository.save(data);
       return errorCode.SUCCESS;
     } catch (error) {
       console.log("error", error);
@@ -1160,9 +1190,82 @@ export class SitesService {
     }
   }
 
+  async restore(userInfo: IUserInfo | undefined, id: string) {
+    try {
+      const data = await this.sitesRepository.findOne({ where: { id: +id } });
+      if (!data?.deletedAt) {
+        return errorCode.NOT_FOUND;
+      }
+      data.deletedAt = null;
+      if (userInfo?.userId) data.updatedBy = userInfo.userId;
+      data.updatedAt = new Date();
+      await this.sitesRepository.save(data);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      console.log("error", error);
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async countDeletedTab(userInfo?: IUserInfo) {
+    try {
+      if (userInfo && +userInfo.type !== userType.ADMIN) {
+        return { ...errorCode.SUCCESS, data: 0 };
+      }
+      const count = await this.sitesRepository.count({ where: { deletedAt: Not(IsNull()) } });
+      return { ...errorCode.SUCCESS, data: count };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  /** Active sites total + distinct site counts per customer company (Job Sites metric badges). */
+  async summaryCounts(userInfo?: IUserInfo) {
+    try {
+      if (userInfo && +userInfo.type !== userType.ADMIN) {
+        return { ...errorCode.SUCCESS, data: { total: 0, companies: [] } };
+      }
+      const totalRows = await this.sitesRepository.manager.query(
+        `SELECT COUNT(*)::int AS total FROM sites WHERE deleted_at IS NULL`,
+      );
+      const companyRows = await this.sitesRepository.manager.query(
+        `SELECT COALESCE(
+             NULLIF(TRIM(co.name), ''),
+             NULLIF(TRIM(cc.company_name), ''),
+             '(no company)'
+           ) AS company,
+           COUNT(DISTINCT s.id)::int AS sites
+         FROM sites s
+         INNER JOIN site_items si ON si.site_id = s.id
+         INNER JOIN users cu ON cu.id = si.customer_id AND cu.status <> 4
+         LEFT JOIN customers cc ON cc.user_id = cu.id
+         LEFT JOIN customer_companies co ON co.id = COALESCE(si.company_id, cc.company_id)
+         INNER JOIN services dep ON dep.id = si.service_id
+         WHERE s.deleted_at IS NULL
+         GROUP BY 1
+         ORDER BY sites DESC, company ASC`,
+      );
+      return {
+        ...errorCode.SUCCESS,
+        data: {
+          total: +(totalRows?.[0]?.total ?? 0),
+          companies: (companyRows || []).map((row: { company?: string; sites?: number }) => ({
+            name: String(row.company || '').trim() || '(no company)',
+            count: +(row.sites ?? 0),
+          })),
+        },
+      };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
   async count() {
     try {
-      const count = await this.sitesRepository.count();
+      const count = await this.sitesRepository.count({ where: { deletedAt: IsNull() } });
       return { ...errorCode.SUCCESS, data: count };
     } catch (error) {
       console.log("error", error);
@@ -1181,6 +1284,7 @@ export class SitesService {
         .leftJoin('items.service', 'service').addSelect(['service.id', 'service.name', 'service.frequencyType'])
         .leftJoin('items.customer', 'customer', 'customer.status!=4').addSelect(['customer.id', 'customer.fullName'])
         .innerJoin('tasks.staff', 'staff').addSelect(['staff.id', 'staff.fullName', 'staff.email'])
+        .where('sites.deletedAt IS NULL')
         .getMany();
 
       for (const site of sties) {
@@ -1273,6 +1377,7 @@ export class SitesService {
         .innerJoin('items.service', 'service').addSelect(['service.id', 'service.name', 'service.frequencyType'])
         .innerJoin('items.customer', 'customer', 'customer.status!=4').addSelect(['customer.id', 'customer.fullName'])
         .leftJoin('customer.customerInfo', 'customerInfo').addSelect(['customerInfo.companyName'])
+        .where('sites.deletedAt IS NULL')
       if (+siteId) {
         query.andWhere(' items.siteId =:siteId ', { siteId })
       }
@@ -1395,6 +1500,7 @@ export class SitesService {
     const query = this.sitesRepository.createQueryBuilder('sites')
 
     query.innerJoin('sites.items', 'items')
+    query.andWhere('sites.deletedAt IS NULL')
 
 
 
@@ -1453,9 +1559,11 @@ export class SitesService {
     try {
       const startDate = moment().format('YYYY-MM-DD 00:00:00');
       const endDate = moment().format('YYYY-MM-DD 23:59:59');
+      const staffId = +userinfo.userId;
       const query = this.sitesRepository.createQueryBuilder('sites')
         .innerJoin('sites.items', 'items')
-        .innerJoin('items.staffs', 'staffs', 'staffs.staff_id = :staffId', { staffId: userinfo.userId })
+        .innerJoin('items.staffs', 'staffs', 'staffs.staff_id = :staffId', { staffId })
+        .where('sites.deletedAt IS NULL')
         .distinct(true);
       const sites = await query.getMany();
       if (!sites?.length) {
@@ -1468,7 +1576,7 @@ export class SitesService {
         .innerJoinAndSelect('items.userDailyJob', 'job')
         .where('items.type = 1')
         .andWhere('items.check_out IS NULL')
-        .andWhere('job.staff_id = :staffId', { staffId: userinfo.userId })
+        .andWhere('job.staff_id = :staffId', { staffId })
         .andWhere('job.site_id IN (:...siteIds)', { siteIds })
         .andWhere('job.date >= :startDate AND job.date <= :endDate', { startDate, endDate })
         .getMany();
@@ -1481,8 +1589,42 @@ export class SitesService {
         }
       }
 
+      /** Company + primary service for this staff's site items (icons / client badges). */
+      const metaRows: Array<{
+        site_id: number;
+        company: string | null;
+        service_name: string | null;
+      }> = await this.sitesRepository.manager.query(
+        `SELECT si.site_id,
+                MIN(COALESCE(
+                  NULLIF(TRIM(co.name), ''),
+                  NULLIF(TRIM(cc.company_name), ''),
+                  NULLIF(TRIM(cu.full_name), '')
+                )) AS company,
+                MIN(NULLIF(TRIM(dep.name), '')) AS service_name
+         FROM site_items si
+         INNER JOIN site_item_staffs sis ON sis.site_item_id = si.id AND sis.staff_id = $1
+         INNER JOIN users cu ON cu.id = si.customer_id AND cu.status <> 4
+         LEFT JOIN customers cc ON cc.user_id = cu.id
+         LEFT JOIN customer_companies co ON co.id = COALESCE(si.company_id, cc.company_id)
+         INNER JOIN services dep ON dep.id = si.service_id
+         WHERE si.site_id = ANY($2::int[])
+         GROUP BY si.site_id`,
+        [staffId, siteIds],
+      );
+      const metaBySiteId = new Map(
+        (metaRows || []).map((row) => [
+          +row.site_id,
+          {
+            companyName: String(row.company || '').trim(),
+            serviceName: String(row.service_name || '').trim(),
+          },
+        ]),
+      );
+
       const rows = sites.map((site) => {
         const open = openBySiteId.get(site.id);
+        const meta = metaBySiteId.get(site.id);
         return {
           id: site.id,
           name: site.name,
@@ -1492,6 +1634,8 @@ export class SitesService {
           openCheckInId: open?.id ?? null,
           isCheckedIn: !!open,
           checkInTime: open?.checkIn ?? null,
+          companyName: meta?.companyName || '',
+          serviceName: meta?.serviceName || '',
         };
       });
 
@@ -1716,6 +1860,7 @@ export class SitesService {
       const query = this.sitesRepository.createQueryBuilder('sites')
         .leftJoinAndSelect('sites.items', 'items')
         .leftJoinAndSelect('items.tasks', 'tasks')
+        .where('sites.deletedAt IS NULL')
       if (userInfo.type === userType.CUSTOMER) {
         applyCustomerScopeToQuery(query, userInfo, 'items.customerId');
       }
@@ -1780,6 +1925,7 @@ export class SitesService {
         query.innerJoinAndSelect('items.staffs', 'staffs', 'staffs.staffId = :staffId', { staffId: body.staffId })
           .innerJoin('staffs.staff', 'staff', 'staff.status!=4').addSelect(['staff.id', 'staff.fullName'])
       }
+      query.andWhere('site.deletedAt IS NULL')
       query.leftJoinAndSelect('staffs.staffShifts', 'staffShifts')
       if (+body.limit) {
         query.take(body.limit).skip((body.page - 1) * body.limit)

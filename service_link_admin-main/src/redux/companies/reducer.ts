@@ -28,12 +28,21 @@ const companiesReducer = (state = initialState, action: any) => {
             return { ...state, loadingAction: false, loading: false, success: false }
         case actions.CLEAR_DATA:
             return { ...initialState }
-        case actions.MODAL:
+        case actions.MODAL: {
+            // Use != null checks so explicit `modalType: null` closes the dialog
+            // (`null ?? payload` would wrongly keep the payload object and leave the modal open).
+            if (action.payload == null) {
+                return { ...state, modalType: null, row: {} }
+            }
             return {
                 ...state,
-                modalType: action.payload?.modalType ?? action.payload,
-                row: action.payload?.row ?? {},
+                modalType:
+                    action.payload.modalType !== undefined
+                        ? action.payload.modalType
+                        : action.payload,
+                row: action.payload.row !== undefined ? action.payload.row : {},
             }
+        }
         case actions.SAVE_INTO:
             return {
                 ...state,

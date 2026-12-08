@@ -3183,9 +3183,13 @@ export default function ConsumablesPage() {
           <div className="consumables-list-chrome">
             <div className="consumables-list-chrome-top">
               <div>
-                <h2 className="consumables-list-chrome-title">Consumables</h2>
+                <h2 className="consumables-list-chrome-title">
+                  {isCustomerDeletedTab ? 'Deleted' : 'Consumables'}
+                </h2>
                 <p className="consumables-list-chrome-sub">
-                  Deliveries sent to your company
+                  {isCustomerDeletedTab
+                    ? 'Removed deliveries'
+                    : 'Deliveries sent to your company'}
                 </p>
               </div>
               <Space wrap>
@@ -3200,23 +3204,23 @@ export default function ConsumablesPage() {
                     void loadHistory(historyListTab, value);
                   }}
                 />
-                <Tabs
-                  className="consumables-list-chrome-tabs"
-                  activeKey={historyListTab}
-                  onChange={(key) => {
-                    const next = key as 'active' | 'deleted';
-                    setHistoryListTab(next);
-                    clearHistorySelection();
-                    setHistory([]);
-                    void loadHistory(next);
-                  }}
-                  items={[
-                    { key: 'active', label: 'Orders' },
-                    { key: 'deleted', label: `Deleted (${deletedCount})` },
-                  ]}
-                />
               </Space>
             </div>
+            <Tabs
+              activeKey={historyListTab}
+              onChange={(key) => {
+                const next = key as 'active' | 'deleted';
+                setHistoryListTab(next);
+                clearHistorySelection();
+                setHistory([]);
+                void loadHistory(next);
+              }}
+              style={{ marginBottom: 8 }}
+              items={[
+                { key: 'active', label: 'Orders' },
+                { key: 'deleted', label: `Deleted (${deletedCount})` },
+              ]}
+            />
             <div className="consumables-list-table-panel">
               {historyBulkBar}
               <Table
@@ -3228,7 +3232,7 @@ export default function ConsumablesPage() {
                 pagination={{ pageSize: 20 }}
                 locale={{
                   emptyText: isCustomerDeletedTab
-                    ? 'No deleted orders'
+                    ? 'No deleted orders.'
                     : 'No consumables sent to your company yet',
                 }}
               />
@@ -3342,7 +3346,7 @@ export default function ConsumablesPage() {
             <p>Order supplies, manage catalog and suppliers</p>
           </div>
         </div>
-        {tab === 'catalog' ? (
+        {tab === 'catalog' && !isCatalogDeletedTab ? (
           <button
             type="button"
             className="consumables-primary"
@@ -3752,9 +3756,13 @@ export default function ConsumablesPage() {
               <div className="consumables-list-chrome">
                 <div className="consumables-list-chrome-top">
                   <div>
-                    <h2 className="consumables-list-chrome-title">Order history</h2>
+                    <h2 className="consumables-list-chrome-title">
+                      {isDeletedHistoryTab ? 'Deleted' : 'Order history'}
+                    </h2>
                     <p className="consumables-list-chrome-sub">
-                      Consumables emails sent to suppliers
+                      {isDeletedHistoryTab
+                        ? 'Removed consumables orders'
+                        : 'Consumables emails sent to suppliers'}
                     </p>
                   </div>
                   <Space wrap>
@@ -3769,23 +3777,23 @@ export default function ConsumablesPage() {
                         void loadHistory(historyListTab, value);
                       }}
                     />
-                    <Tabs
-                      className="consumables-list-chrome-tabs"
-                      activeKey={historyListTab}
-                      onChange={(key) => {
-                        const next = key as 'active' | 'deleted';
-                        setHistoryListTab(next);
-                        clearHistorySelection();
-                        setHistory([]);
-                        void loadHistory(next);
-                      }}
-                      items={[
-                        { key: 'active', label: 'Orders' },
-                        { key: 'deleted', label: `Deleted (${deletedCount})` },
-                      ]}
-                    />
                   </Space>
                 </div>
+                <Tabs
+                  activeKey={historyListTab}
+                  onChange={(key) => {
+                    const next = key as 'active' | 'deleted';
+                    setHistoryListTab(next);
+                    clearHistorySelection();
+                    setHistory([]);
+                    void loadHistory(next);
+                  }}
+                  style={{ marginBottom: 8 }}
+                  items={[
+                    { key: 'active', label: 'Orders' },
+                    { key: 'deleted', label: `Deleted (${deletedCount})` },
+                  ]}
+                />
                 <div className="consumables-list-table-panel">
                   {historyBulkBar}
                   <Table
@@ -3798,7 +3806,7 @@ export default function ConsumablesPage() {
                     scroll={{ x: 1100 }}
                     locale={{
                       emptyText: isDeletedHistoryTab
-                        ? 'No deleted orders'
+                        ? 'No deleted orders.'
                         : 'No orders yet',
                     }}
                   />
@@ -3810,9 +3818,13 @@ export default function ConsumablesPage() {
               <div className="consumables-list-chrome">
                 <div className="consumables-list-chrome-top">
                   <div>
-                    <h2 className="consumables-list-chrome-title">Catalog</h2>
+                    <h2 className="consumables-list-chrome-title">
+                      {isCatalogDeletedTab ? 'Deleted' : 'Catalog'}
+                    </h2>
                     <p className="consumables-list-chrome-sub">
-                      Consumable items available to order
+                      {isCatalogDeletedTab
+                        ? 'Removed consumable items'
+                        : 'Consumable items available to order'}
                     </p>
                   </div>
                   <Space wrap>
@@ -3827,30 +3839,15 @@ export default function ConsumablesPage() {
                         void loadCatalog({ keyword: value });
                       }}
                     />
-                    <Select
-                      style={{ minWidth: 180 }}
-                      value={catalogCategoryFilter}
-                      options={catalogFilterOptions}
-                      onChange={(value) => setCatalogCategoryFilter(String(value))}
-                      placeholder="Category"
-                    />
-                    <Tabs
-                      className="consumables-list-chrome-tabs"
-                      activeKey={catalogListTab}
-                      onChange={(key) => {
-                        const next = key as 'active' | 'deleted';
-                        setCatalogListTab(next);
-                        clearCatalogSelection();
-                        setCatalog([]);
-                        void loadCatalog({ listTab: next });
-                      }}
-                      items={[
-                        { key: 'active', label: 'Catalog' },
-                        { key: 'deleted', label: `Deleted (${catalogDeletedCount})` },
-                      ]}
-                    />
                     {!isCatalogDeletedTab ? (
                       <>
+                        <Select
+                          style={{ minWidth: 180 }}
+                          value={catalogCategoryFilter}
+                          options={catalogFilterOptions}
+                          onChange={(value) => setCatalogCategoryFilter(String(value))}
+                          placeholder="Category"
+                        />
                         <Button
                           icon={<PlusOutlined />}
                           onClick={() => {
@@ -3860,17 +3857,25 @@ export default function ConsumablesPage() {
                         >
                           Add category
                         </Button>
-                        <Button
-                          type="primary"
-                          icon={<PlusOutlined />}
-                          onClick={() => openCatalogModal()}
-                        >
-                          Add consumable
-                        </Button>
                       </>
                     ) : null}
                   </Space>
                 </div>
+                <Tabs
+                  activeKey={catalogListTab}
+                  onChange={(key) => {
+                    const next = key as 'active' | 'deleted';
+                    setCatalogListTab(next);
+                    clearCatalogSelection();
+                    setCatalog([]);
+                    void loadCatalog({ listTab: next });
+                  }}
+                  style={{ marginBottom: 8 }}
+                  items={[
+                    { key: 'active', label: 'Catalog' },
+                    { key: 'deleted', label: `Deleted (${catalogDeletedCount})` },
+                  ]}
+                />
                 <div className="consumables-list-table-panel">
                   {catalogBulkBar}
                   <Table
@@ -3882,7 +3887,7 @@ export default function ConsumablesPage() {
                     pagination={{ pageSize: 20 }}
                     locale={{
                       emptyText: isCatalogDeletedTab
-                        ? 'No deleted catalog items'
+                        ? 'No deleted catalog items.'
                         : catalogCategoryFilter !== 'All categories'
                           ? `No items in ${catalogCategoryFilter}`
                           : 'No catalog items yet',
@@ -3913,9 +3918,6 @@ export default function ConsumablesPage() {
                         void loadSuppliers({ keyword: value });
                       }}
                     />
-                    <Button type="primary" icon={<PlusOutlined />} onClick={() => openSupplierModal()}>
-                      Add supplier
-                    </Button>
                   </Space>
                 </div>
                 <div className="consumables-list-table-panel">

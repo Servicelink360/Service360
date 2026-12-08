@@ -39,6 +39,22 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.getAll());
   }
 
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get('deleted/count')
+  async deletedCount(@Res() res, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.sitesService.countDeletedTab(user));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get('summary')
+  async summary(@Res() res, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.sitesService.summaryCounts(user));
+  }
+
   @Post("scheduleSendReminderEmail")
   async scheduleSendReminderEmail(@Res() res, @Request() req) {
     return customHttpCode(res, await this.sitesService.scheduleSendReminderEmail());
@@ -233,8 +249,17 @@ export class SitesController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Delete(':id')
-  async remove(@Res() res, @Param('id') id: string) {
-    return customHttpCode(res, await this.sitesService.remove(id));
+  async remove(@Res() res, @Param('id') id: string, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.sitesService.remove(user, id));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Patch(':id/restore')
+  async restore(@Res() res, @Param('id') id: string, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.sitesService.restore(user, id));
   }
 }
 

@@ -33,7 +33,6 @@ import {
   SnippetsOutlined,
   SolutionOutlined,
   TeamOutlined,
-  ToolOutlined,
   UserOutlined,
   VideoCameraOutlined,
   WarningOutlined,
@@ -43,6 +42,7 @@ import IntlMessages from "@app/components/utility/intlMessages";
 import { ReactComponent as DashboardSVG } from "@app/assets/images/svg/Dashboard.svg";
 import { ReactComponent as CommonSVG } from "@app/assets/images/svg/Common.svg";
 import { ReactComponent as AdminSVG } from "@app/assets/images/svg/Admin.svg";
+import { ProfessorBookIcon } from "@app/containers/toolbox/ProfessorBookIcon";
 
 export const stripTrailingSlash = (str: string) => {
   if (str.substr(-1) === "/") {
@@ -135,7 +135,11 @@ export function SidebarIcon({ name }: { name?: string }) {
     case "icon-checkin":
       return <EnvironmentOutlined />;
     case "icon-toolbox":
-      return <ToolOutlined />;
+      return (
+        <span className="anticon" style={{ display: "inline-flex", lineHeight: 0 }}>
+          <ProfessorBookIcon size={20} variant="inherit" />
+        </span>
+      );
     case "icon-training":
       return <ReadOutlined />;
     default:

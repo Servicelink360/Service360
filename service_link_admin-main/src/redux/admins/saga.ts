@@ -76,6 +76,9 @@ function* saveInto({ payload }: any) {
             case actionType.UPDATE:
                 response = yield callAPI(serviceType.COMMON, `${endPoint.USERS}/${data.id}`, method.PATCH, data);
                 break;
+            case actionType.RESTORE:
+                response = yield callAPI(serviceType.COMMON, `${endPoint.USERS}/${data.id}/restore`, method.PATCH, {});
+                break;
             case actionType.CHANGE_STATUS:
                 response = yield callAPI(serviceType.COMMON, `${endPoint.USERS}/changeStatus/${data.id}`, method.PUT, data);
                 break;
@@ -98,9 +101,10 @@ function* saveInto({ payload }: any) {
             notificationComponent('success', 3, intl.formatMessage({ id: 'notification.success' }), '');
         } else {
             if (
-                response.message.indexOf('index_email') > -1 ||
+                actionName !== actionType.RESTORE &&
+                (response.message.indexOf('index_email') > -1 ||
                 response.message.indexOf('users_email') > -1 ||
-                response.code === errorCode.EMAIL_EXIST
+                response.code === errorCode.EMAIL_EXIST)
             ) {
                 notificationComponent('error', 3, "Email already exists", '');
             }

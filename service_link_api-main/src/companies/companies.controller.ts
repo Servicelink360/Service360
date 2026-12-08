@@ -44,9 +44,23 @@ export class CompaniesController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Get('deleted/count')
+  async deletedCount(@Res() res) {
+    return customHttpCode(res, await this.companiesService.countDeletedTab());
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Post()
   async create(@Res() res, @Body() body: CreateCompanyDto, @Request() req) {
     return customHttpCode(res, await this.companiesService.create(body));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Patch(':id/restore')
+  async restore(@Res() res, @Param('id', ParseIntPipe) id: number) {
+    return customHttpCode(res, await this.companiesService.restore(id));
   }
 
   @UseGuards(JwtAuthGuard)

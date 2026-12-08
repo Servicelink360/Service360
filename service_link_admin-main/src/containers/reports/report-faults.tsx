@@ -1,7 +1,6 @@
 ﻿/* eslint-disable react-hooks/rules-of-hooks, react-hooks/exhaustive-deps */
 import {
     ArrowLeftOutlined,
-    CheckCircleFilled,
     DeleteOutlined,
     EditOutlined,
     EyeOutlined,
@@ -10,11 +9,13 @@ import {
     FileTextOutlined,
     MailOutlined,
     MessageOutlined,
+    EllipsisOutlined,
     SearchOutlined,
     FilterOutlined,
     DownOutlined,
     UpOutlined,
     UndoOutlined,
+    WarningOutlined,
 } from "@ant-design/icons";
 import {
     ActionBtn,
@@ -23,7 +24,7 @@ import {
 import Layout from "@app/components/layout/Layout";
 import { dateTimeFormat, limitData, pageData } from "@app/config/data.config";
 import urlConfig from "@app/config/site.config";
-import { Col, Popconfirm, Row, Form, Image, DatePicker, Input, Tooltip, Spin, message, Button, Select, Typography, Table, Empty, Pagination, Checkbox, Tabs } from "antd";
+import { Col, Popconfirm, Row, Form, Image, DatePicker, Input, Tooltip, Spin, message, Button, Select, Typography, Table, Empty, Pagination, Checkbox, Tabs, Dropdown, Menu } from "antd";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled, { css } from "styled-components";
 import useMobilePortrait from "@app/lib/hooks/useMobilePortrait";
@@ -36,7 +37,7 @@ import { ColDef } from "ag-grid-community";
 import actions from "@app/redux/report-faults/actions";
 import dashboardActions from "@app/redux/dashboard/actions";
 import TableComponent from "@app/components/common/Table/index";
-import { ButtonDiv, ButtonMR, InformationDiv, StatusRow, UsernameRow, UsersDiv, Fieldset } from "@app/components/common/container.style";
+import { ButtonDiv, InformationDiv, StatusRow, UsernameRow, UsersDiv, Fieldset } from "@app/components/common/container.style";
 import ReportFaultModal from "@app/components/report-faults";
 import ReportFaultAnswerModal from "@app/components/report-faults/answer";
 import FaultReportViewModal from "@app/components/report-faults/fault-report-view";
@@ -57,6 +58,8 @@ import { Link } from "react-router-dom";
 import { ReportsMobileDarkPageStyles } from "./reports-mobile-dark-styles";
 import { ReportsMobileAppShellStyles } from "./reports-mobile-app-shell";
 import { ReportsMobileFormModalStyles } from "./reports-mobile-form-modal-styles";
+import { ServiceIcon } from "./ServiceIcon";
+import "./new-reports-s360.css";
 
 const { RangePicker } = DatePicker;
 
@@ -160,52 +163,55 @@ const MobileFaultCardActions = styled.div<MobileStyledDark>`
   background: transparent;
 `;
 
-const UnreadBookIcon: React.FC = () => (
-    <svg width={22} height={22} viewBox="0 0 24 24" fill="none" aria-hidden style={{ display: "block" }}>
-        <defs>
-            <filter id="faultUnreadBookShadow" x="-15%" y="-15%" width="130%" height="130%">
-                <feDropShadow dx="0" dy="0.75" stdDeviation="0.55" floodColor="#003a8c" floodOpacity="0.22" />
-            </filter>
-            <linearGradient id="faultUnreadBookCover" x1="10.6" y1="4.25" x2="22.5" y2="19.5" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#69b1ff" />
-                <stop offset="1" stopColor="#1677ff" />
-            </linearGradient>
-        </defs>
-        <g filter="url(#faultUnreadBookShadow)">
-            <path
-                d="M4 4.25h5.35c.69 0 1.25.56 1.25 1.25v14.5c0 .69-.56 1.25-1.25 1.25H4.75A1.75 1.75 0 0 1 3 19.5V4.25z"
-                fill="#0958d9"
-            />
-            <path
-                d="M10.6 4.25h9.65c1.24 0 2.25 1.01 2.25 2.25v12.75c0 1.24-1.01 2.25-2.25 2.25H10.6V4.25z"
-                fill="url(#faultUnreadBookCover)"
-                stroke="#1677ff"
-                strokeWidth="0.35"
-            />
-            <path d="M10.6 4.25v17.5" stroke="#0958d9" strokeWidth="0.85" />
-            <circle cx="18.25" cy="6.15" r="5.35" fill="#ff4d4f" stroke="#fff" strokeWidth="1.4" />
-            <path
-                d="M15.4 6.15h5.7M18.25 3.3v5.7"
-                stroke="#fff"
-                strokeWidth="1.65"
-                strokeLinecap="round"
-            />
-        </g>
+const ReadDocIcon: React.FC<{ size?: number }> = ({ size = 28 }) => (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden style={{ display: "block" }}>
+        <path
+            d="M12 6h16l10 10v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z"
+            stroke="#146438"
+            strokeWidth="2.75"
+            strokeLinejoin="round"
+        />
+        <path d="M28 6v10h10" stroke="#146438" strokeWidth="2.75" strokeLinejoin="round" />
+        <path d="M16 22h16M16 28h16M16 34h10" stroke="#A8B8B0" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="34" cy="36" r="8.5" fill="#146438" stroke="#FFFFFF" strokeWidth="2.5" />
+        <path
+            d="m29.8 36.1 2.7 2.7 5.5-5.7"
+            stroke="#FFFFFF"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+        />
     </svg>
 );
 
-const ReadUnreadStatusIcon: React.FC<{ read: boolean }> = ({ read }) =>
-    read ? (
-        <Tooltip title="Read">
-            <CheckCircleFilled style={{ color: "#52c41a", fontSize: 18 }} aria-label="Read" />
-        </Tooltip>
-    ) : (
-        <Tooltip title="Unread">
-            <span aria-label="Unread" style={{ display: "inline-flex", lineHeight: 0 }}>
-                <UnreadBookIcon />
+const UnreadDocIcon: React.FC<{ size?: number }> = ({ size = 28 }) => (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden style={{ display: "block" }}>
+        <path
+            d="M12 6h16l10 10v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z"
+            stroke="#2169AA"
+            strokeWidth="2.75"
+            strokeLinejoin="round"
+        />
+        <path d="M28 6v10h10" stroke="#2169AA" strokeWidth="2.75" strokeLinejoin="round" />
+        <path d="M16 22h16M16 28h16M16 34h10" stroke="#A8B4C0" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="34" cy="36" r="8.5" fill="#2169AA" stroke="#FFFFFF" strokeWidth="2.5" />
+        <circle cx="34" cy="36" r="3.1" fill="#FFFFFF" />
+    </svg>
+);
+
+const ReadUnreadStatusIcon: React.FC<{ read: boolean }> = ({ read }) => (
+    <Tooltip title={read ? "Fault has been viewed" : "Fault not yet viewed"}>
+        <span
+            className={`nr-read-chip${read ? " nr-read-chip--read" : " nr-read-chip--unread"}`}
+            aria-label={read ? "Read" : "Unread"}
+        >
+            {read ? <ReadDocIcon size={22} /> : <UnreadDocIcon size={22} />}
+            <span className="nr-read-chip-text">
+                <span className="nr-read-chip-label">{read ? "Read" : "Unread"}</span>
             </span>
-        </Tooltip>
-    );
+        </span>
+    </Tooltip>
+);
 
 const stopRowOpen = (e: React.MouseEvent | React.SyntheticEvent) => {
     e.stopPropagation();
@@ -368,6 +374,7 @@ const ReportFaults: React.FC = () => {
     }, []);
     const { loading, rows: reduxRows, row, success, modalType, count, loadingAction, lastQuery } =
         useSelector((state: any) => state?.reportFaults);
+    const dashboardState = useSelector((state: any) => state?.dashboard);
     const dispatch = useDispatch();
     const [sites, setSites] = useState<any[]>([]);
     const [viewFaultOpen, setViewFaultOpen] = useState(false);
@@ -835,117 +842,147 @@ const ReportFaults: React.FC = () => {
         ],
     );
 
-    const renderFaultActionCell = (record: any) => (
-        <div className="report-faults-row-actions" onClick={(e) => e.stopPropagation()}>
-            <Tooltip title="View">
-                <ButtonMR className="btnLink" onClick={() => openFaultView(record)}>
-                    <EyeOutlined />
-                </ButtonMR>
-            </Tooltip>
-            <Tooltip title={pdfBusyId === +reportFaultIdOf(record) ? "Generating PDF…" : "PDF"}>
-                <ButtonMR
-                    className="btnLink"
-                    disabled={pdfBusyId === +reportFaultIdOf(record)}
-                    onClick={() => void openFaultPdf(record)}
-                    style={
-                        pdfBusyId === +reportFaultIdOf(record)
-                            ? { opacity: 0.55, cursor: "wait" }
-                            : undefined
-                    }
-                >
-                    <FilePdfOutlined />
-                </ButtonMR>
-            </Tooltip>
-            {+profile?.type === userType.STAFF && checkRole("EDIT") ? (
-                <ButtonMR onClick={() => handleOnClick(actionType.UPDATE, record)} className="btnLink">
-                    <EditOutlined />
-                </ButtonMR>
-            ) : null}
-            {+profile?.type === userType.STAFF &&
-            +record.sender === reportFaultSender.STAFF ? (
-                <ButtonMR
+    const renderFaultActionCell = (record: any) => {
+        const faultId = reportFaultIdOf(record);
+        const pdfBusy = pdfBusyId === +faultId;
+        const moreItems: React.ReactNode[] = [];
+
+        if (+profile?.type === userType.STAFF && checkRole("EDIT")) {
+            moreItems.push(
+                <Menu.Item key="edit" icon={<EditOutlined />} onClick={() => handleOnClick(actionType.UPDATE, record)}>
+                    Edit
+                </Menu.Item>,
+            );
+        }
+        if (+profile?.type === userType.STAFF && +record.sender === reportFaultSender.STAFF) {
+            moreItems.push(
+                <Menu.Item
+                    key="answer"
+                    icon={<MessageOutlined />}
                     onClick={() =>
                         handleOnClick(actionType.ADD_ITEM, {
-                            reportFaultId: reportFaultIdOf(record),
+                            reportFaultId: faultId,
                         })
                     }
-                    className="btnLink"
                 >
-                    <MessageOutlined />
-                </ButtonMR>
-            ) : null}
-            {(+profile?.type === userType.CUSTOMER || +profile?.type === userType.ADMIN) ? (
-                <Link
-                    to={`/messages?reportFaultId=${reportFaultIdOf(record)}`}
-                    className="btnLink"
-                    title="Message about this report"
+                    Answer
+                </Menu.Item>,
+            );
+        }
+        if (+profile?.type === userType.CUSTOMER || +profile?.type === userType.ADMIN) {
+            moreItems.push(
+                <Menu.Item key="message" icon={<MailOutlined />}>
+                    <Link to={`/messages?reportFaultId=${faultId}`} style={{ color: "inherit" }}>
+                        Message
+                    </Link>
+                </Menu.Item>,
+            );
+        }
+        if (isDeletedFaultTab && isAdminUser) {
+            moreItems.push(
+                <Menu.Item key="restore" icon={<UndoOutlined />}>
+                    <Popconfirm
+                        title="Restore this fault to the Report faults list?"
+                        okText="Restore"
+                        cancelText={intl.formatMessage({ id: "button.No" })}
+                        placement="topRight"
+                        onConfirm={() => void restoreFault(record)}
+                    >
+                        <span>Restore</span>
+                    </Popconfirm>
+                </Menu.Item>,
+            );
+        }
+        if (canDeleteReportFault(profile, record)) {
+            moreItems.push(
+                <Menu.Item key="delete" icon={<DeleteOutlined />} danger>
+                    <Popconfirm
+                        title={
+                            isDeletedFaultTab && isAdminUser
+                                ? "Permanently delete this fault?"
+                                : profileType === userType.ADMIN
+                                  ? "Move this fault to Deleted?"
+                                  : intl.formatMessage({ id: "notification.confirm_delete" })
+                        }
+                        okText={
+                            isDeletedFaultTab && isAdminUser
+                                ? "Delete permanently"
+                                : profileType === userType.ADMIN
+                                  ? "Move to Deleted"
+                                  : intl.formatMessage({ id: "button.Yes" })
+                        }
+                        cancelText={intl.formatMessage({ id: "button.No" })}
+                        placement="topRight"
+                        onConfirm={() => {
+                            dispatch(
+                                actions.saveInto(
+                                    {
+                                        id: faultId,
+                                        ...(profileType === userType.ADMIN
+                                            ? {}
+                                            : { answerId: record?.answerId }),
+                                    },
+                                    actionType.DELETE,
+                                    false,
+                                ),
+                            );
+                        }}
+                    >
+                        <span>
+                            {isDeletedFaultTab && isAdminUser
+                                ? "Delete permanently"
+                                : profileType === userType.ADMIN
+                                  ? "Move to Deleted"
+                                  : "Delete"}
+                        </span>
+                    </Popconfirm>
+                </Menu.Item>,
+            );
+        }
+
+        return (
+            <div className="nr-action-row report-faults-row-actions" onClick={(e) => e.stopPropagation()}>
+                <button
+                    type="button"
+                    className="nr-action-btn nr-action-btn--pdf"
+                    disabled={pdfBusy}
+                    aria-label={pdfBusy ? "Generating PDF" : "PDF"}
+                    title={pdfBusy ? "Generating PDF…" : "PDF"}
+                    onClick={() => void openFaultPdf(record)}
                 >
-                    <ButtonMR className="btnLink">
-                        <MailOutlined />
-                    </ButtonMR>
-                </Link>
-            ) : null}
-            {isDeletedFaultTab && isAdminUser ? (
-                <Popconfirm
-                    title="Restore this fault to the Report faults list?"
-                    okText="Restore"
-                    cancelText={intl.formatMessage({ id: "button.No" })}
-                    placement="topRight"
-                    onConfirm={() => void restoreFault(record)}
+                    <FilePdfOutlined />
+                </button>
+                <button
+                    type="button"
+                    className="nr-action-btn nr-action-btn--view"
+                    aria-label="View fault"
+                    title="View"
+                    onClick={() => openFaultView(record)}
                 >
-                    <button type="button" className="btnLink" title="Restore fault">
-                        <UndoOutlined />
-                    </button>
-                </Popconfirm>
-            ) : null}
-            {canDeleteReportFault(profile, record) ? (
-                <Popconfirm
-                    title={
-                        isDeletedFaultTab && isAdminUser
-                            ? "Permanently delete this fault?"
-                            : profileType === userType.ADMIN
-                              ? "Move this fault to Deleted?"
-                              : intl.formatMessage({ id: "notification.confirm_delete" })
-                    }
-                    okText={
-                        isDeletedFaultTab && isAdminUser
-                            ? "Delete permanently"
-                            : profileType === userType.ADMIN
-                              ? "Move to Deleted"
-                              : intl.formatMessage({ id: "button.Yes" })
-                    }
-                    cancelText={intl.formatMessage({ id: "button.No" })}
-                    placement="topRight"
-                    onConfirm={() => {
-                        dispatch(
-                            actions.saveInto(
-                                {
-                                    id: reportFaultIdOf(record),
-                                    // Admin always deletes the whole fault (→ Deleted tab), not one message row.
-                                    ...(profileType === userType.ADMIN
-                                        ? {}
-                                        : { answerId: record?.answerId }),
-                                },
-                                actionType.DELETE,
-                                false,
-                            ),
-                        );
-                    }}
-                >
-                    <button type="button" className="btnDelete">
-                        <DeleteOutlined />
-                    </button>
-                </Popconfirm>
-            ) : null}
-        </div>
-    );
+                    <EyeOutlined />
+                </button>
+                {moreItems.length ? (
+                    <Dropdown
+                        overlay={<Menu className="nr-s360-more-menu">{moreItems}</Menu>}
+                        trigger={["click"]}
+                        placement="bottomRight"
+                        getPopupContainer={() => document.body}
+                    >
+                        <button type="button" className="nr-action-btn nr-action-btn--more" aria-label="More actions" title="More">
+                            <EllipsisOutlined />
+                        </button>
+                    </Dropdown>
+                ) : null}
+            </div>
+        );
+    };
 
     const readStatusColumn = {
         title: isMobilePortrait ? "" : "Read",
         key: "readStatus",
         columnKey: "readStatus",
         dataIndex: "readStatus",
-        width: isMobilePortrait ? 44 : 72,
+        width: isMobilePortrait ? 44 : 100,
         align: "center" as const,
         sorter: true,
         sortDirections: ["ascend", "descend"] as ("ascend" | "descend")[],
@@ -980,9 +1017,9 @@ const ReportFaults: React.FC = () => {
     const columns: ColDef[] | any = useMemo(() => {
         const actionColumn = {
             title: isMobilePortrait ? "" : intl.formatMessage({ id: "table.column.action" }),
-            width: isMobilePortrait ? 128 : 210,
+            width: isMobilePortrait ? 128 : 120,
             ...(isMobilePortrait ? {} : { fixed: "right" as const }),
-            align: "center" as const,
+            align: "right" as const,
             dataIndex: "action",
             render: (_: string, record: any) => renderFaultActionCell(record),
         };
@@ -1221,9 +1258,12 @@ const ReportFaults: React.FC = () => {
                     key: "serviceName",
                     columnKey: "serviceName",
                     dataIndex: "serviceName",
+                    width: 220,
                     sorter: true,
                     sortDirections: ["ascend", "descend"] as ("ascend" | "descend")[],
                     sortOrder: faultColumnSortOrder(listSort, "serviceName"),
+                    render: (_: string, r: any) =>
+                        r.serviceName ? <ServiceIcon serviceName={r.serviceName} /> : "—",
                 }]
                 : []),
             ...(showReadUnread ? [readStatusColumn] : []),
@@ -1771,9 +1811,39 @@ const ReportFaults: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [location.search]);
 
+    const useS360Chrome = !showMobileFaultCards;
+    const summaryUnread = Math.max(0, +(dashboardState?.data?.reportFaultsCount ?? 0));
+    const summaryTotal = Math.max(0, +count || 0);
+    const summaryRead = Math.max(0, summaryTotal - summaryUnread);
+    const s360Metrics = [
+        {
+            label: "Total Faults",
+            value: isDeletedFaultTab ? deletedFaultCount : summaryTotal,
+            tone: "green" as const,
+            icon: <WarningOutlined />,
+        },
+        ...(showReadUnread
+            ? [
+                  {
+                      label: "Read Faults",
+                      value: summaryRead,
+                      tone: "green" as const,
+                      icon: <ReadDocIcon size={28} />,
+                  },
+                  {
+                      label: "Unread Faults",
+                      value: summaryUnread,
+                      tone: "blue" as const,
+                      icon: <UnreadDocIcon size={28} />,
+                  },
+              ]
+            : []),
+    ];
+
     const searchButton = (
         <ActionBtn
             type="primary"
+            className={useS360Chrome ? "nr-btn-search" : undefined}
             onClick={() => handleOnClick(actionType.SEARCH)}
             loading={loading}
             icon={<SearchOutlined />}
@@ -1834,7 +1904,7 @@ const ReportFaults: React.FC = () => {
     const ActionBTN = () => (
         <ButtonDiv>
             {searchButton}
-            {!isMobilePortrait ? newFaultButton : null}
+            {!isMobilePortrait && !useS360Chrome ? newFaultButton : null}
         </ButtonDiv>
     );
 
@@ -1858,9 +1928,9 @@ const ReportFaults: React.FC = () => {
     const reportFaultMainTabsEl = showReportFaultMainTabs ? (
         <Tabs
             className={
-                isMobilePortrait
+                showMobileFaultCards
                     ? `new-reports-mobile-tabs${mobileUiDark ? " new-reports-mobile-tabs--dark" : ""}`
-                    : undefined
+                    : "nr-list-chrome-tabs"
             }
             activeKey={mainFaultTab}
             onChange={(k) => {
@@ -1884,7 +1954,7 @@ const ReportFaults: React.FC = () => {
                     search: search ? `?${search}` : "",
                 });
             }}
-            style={{ marginBottom: isMobilePortrait ? 0 : 12 }}
+            style={{ marginBottom: showMobileFaultCards ? 0 : undefined }}
             items={[
                 { key: "list", label: "Report faults" },
                 { key: "urgent", label: "Urgent reports" },
@@ -1959,7 +2029,9 @@ const ReportFaults: React.FC = () => {
                 style={mobilePortraitBleed}
                 className={`report-faults-list-wrap${
                     showMobileFaultCards ? " report-faults-list-wrap--mobile-portrait" : ""
-                }${faultsPageDark ? " new-reports-page-dark new-reports-theme-dark" : ""}`}
+                }${faultsPageDark ? " new-reports-page-dark new-reports-theme-dark" : ""}${
+                    useS360Chrome ? " nr-s360 nr-list-page" : ""
+                }`}
             >
                 {fromMessages && !viewFaultOpen ? (
                     <button
@@ -1986,12 +2058,58 @@ const ReportFaults: React.FC = () => {
                         <span>Back to messages</span>
                     </button>
                 ) : null}
+                {useS360Chrome ? (
+                    <>
+                        <header className="nr-s360-header">
+                            <div className="nr-s360-heading">
+                                <span className="nr-s360-emblem" aria-hidden>
+                                    <WarningOutlined />
+                                </span>
+                                <div>
+                                    <h1>Faults Reports</h1>
+                                    <p>Track, prioritise and resolve site fault reports.</p>
+                                </div>
+                            </div>
+                            {canCreateFault && !isDeletedFaultTab ? (
+                                <button
+                                    type="button"
+                                    className="nr-s360-primary"
+                                    onClick={() => handleOnClick(actionType.ADD)}
+                                >
+                                    <FileAddOutlined /> New Fault
+                                </button>
+                            ) : null}
+                        </header>
+                        <section className="nr-s360-metrics" aria-label="Fault summary">
+                            {s360Metrics.map((metric) => (
+                                <article
+                                    key={metric.label}
+                                    className={`nr-s360-metric nr-s360-metric--${metric.tone}`}
+                                >
+                                    <span className="nr-s360-metric-icon">{metric.icon}</span>
+                                    <div>
+                                        <span className="nr-s360-metric-label">{metric.label}</span>
+                                        <span className="nr-s360-metric-value">{metric.value}</span>
+                                    </div>
+                                </article>
+                            ))}
+                        </section>
+                    </>
+                ) : null}
                 {isUrgentReportsTab ? (
-                    <TasksFaultsPanel tabsAboveTable={reportFaultMainTabsEl} />
+                    <div className={useS360Chrome ? "nr-s360-panel" : undefined}>
+                        <TasksFaultsPanel tabsAboveTable={reportFaultMainTabsEl} />
+                    </div>
                 ) : (
                 <>
                 <div
-                    className={showMobileFaultCards ? "nr-list-page" : undefined}
+                    className={
+                        useS360Chrome
+                            ? "nr-s360-panel"
+                            : showMobileFaultCards
+                              ? "nr-list-page"
+                              : undefined
+                    }
                     style={showMobileFaultCards ? { width: "100%", alignSelf: "stretch" } : undefined}
                 >
                 <div
@@ -2003,10 +2121,13 @@ const ReportFaults: React.FC = () => {
                     }
                 >
                 {showMobileFaultCards ? reportFaultMainTabsEl : null}
+                {useS360Chrome && showReportFaultMainTabs ? reportFaultMainTabsEl : null}
                 <div
                     className={`new-reports-list-filters${
                         mobileUiDark ? " new-reports-list-filters--dark" : ""
-                    }${showMobileFaultCards ? " report-faults-mobile-toolbar" : ""}`}
+                    }${showMobileFaultCards ? " report-faults-mobile-toolbar" : ""}${
+                        useS360Chrome ? " nr-toolbar-card" : ""
+                    }`}
                     style={{ width: "100%", alignSelf: "stretch" }}
                 >
                     {showMobileFaultCards ? (
@@ -2254,7 +2375,7 @@ const ReportFaults: React.FC = () => {
                     </Form>
                 </div>
                 </div>
-                {!isMobilePortrait ? <UsernameRow /> : null}
+                {!isMobilePortrait && !useS360Chrome ? <UsernameRow /> : null}
                 <InformationDiv style={isMobilePortrait ? { overflow: "visible" } : undefined}>
                     {searchResultsSummary}
                     {canUseBulkDelete && (!isMobilePortrait || selectedRowKeys.length > 0) ? (
@@ -2429,7 +2550,9 @@ const ReportFaults: React.FC = () => {
                             </Popconfirm>
                         </div>
                     ) : null}
-                    {showReportFaultMainTabs && !isMobilePortrait ? reportFaultMainTabsEl : null}
+                    {showReportFaultMainTabs && !showMobileFaultCards && !useS360Chrome
+                        ? reportFaultMainTabsEl
+                        : null}
                     {showMobileFaultCards ? (
                         <Spin spinning={loading}>
                             {!loading && listRows.length === 0 ? (
@@ -2468,6 +2591,7 @@ const ReportFaults: React.FC = () => {
                             ) : null}
                         </Spin>
                     ) : (
+                    <div className={useS360Chrome ? "nr-list-table-panel" : undefined}>
                     <TableComponent
                         heightTable="650px"
                         tableClassName={
@@ -2493,7 +2617,7 @@ const ReportFaults: React.FC = () => {
                                 const el = e.target as HTMLElement;
                                 if (
                                     el.closest(
-                                        ".report-fault-read-status, .report-fault-read-status-cell, .ant-checkbox-wrapper, .ant-table-selection-column",
+                                        ".report-fault-read-status, .report-fault-read-status-cell, .report-faults-row-actions, .ant-checkbox-wrapper, .ant-table-selection-column",
                                     )
                                 ) {
                                     return;
@@ -2508,6 +2632,7 @@ const ReportFaults: React.FC = () => {
                                 : ""
                         }
                     />
+                    </div>
                     )}
                 </InformationDiv>
                 </div>

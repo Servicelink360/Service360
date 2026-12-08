@@ -80,6 +80,16 @@ export class UsersController {
         return customHttpCode(res, await this.userService.getAll(user, body));
     }
 
+    /** Deleted-tab badge: GET users/deleted/count?type=1|2|3 */
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @Get("deleted/count")
+    @ApiTags("Admins")
+    async deletedCount(@Res() res, @Request() req, @Query('type') type?: string): Promise<IErrorData> {
+        const user: IUserInfo = req.user;
+        return customHttpCode(res, await this.userService.countDeletedTab(user, type ? +type : undefined));
+    }
+
     @UseGuards(JwtAuthGuard)
     @ApiBearerAuth()
     @Post()
@@ -88,6 +98,15 @@ export class UsersController {
         const user: IUserInfo = req.user;
         // if (+user.type !== userType.ADMIN) throw new UnauthorizedException();
         return customHttpCode(res, await this.userService.create(user, body, userType.ADMIN));
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @ApiBearerAuth()
+    @Patch(":id/restore")
+    @ApiTags("Admins")
+    async restore(@Res() res, @Request() req, @Param('id') id: string): Promise<IErrorData> {
+        const user: IUserInfo = req.user;
+        return customHttpCode(res, await this.userService.restore(user, +id));
     }
 
     @UseGuards(JwtAuthGuard)

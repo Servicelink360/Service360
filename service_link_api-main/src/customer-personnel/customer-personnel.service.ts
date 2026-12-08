@@ -236,7 +236,46 @@ export class CustomerPersonnelService {
     };
   }
 
-  async list(userInfo: IUserInfo, faultId?: number) {
+  async countDeletedTab(userInfo: IUserInfo) {
+    try {
+      if (+userInfo.type !== userType.CUSTOMER) {
+        return { ...errorCode.SUCCESS, data: 0 };
+      }
+      const companyId = await this.resolveCompanyIdForCustomerUser(+userInfo.userId);
+      if (!companyId) {
+        return { ...errorCode.SUCCESS, data: 0 };
+      }
+      const count = await this.personnelRepository.count({
+        where: { companyId, isActive: false },
+      });
+      return { ...errorCode.SUCCESS, data: count };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async restore(userInfo: IUserInfo, id: number) {
+    try {
+      const row = await this.personnelRepository.findOne({ where: { id } });
+      if (!row || row.isActive) return errorCode.NOT_FOUND;
+      if (+userInfo.type !== userType.CUSTOMER) {
+        return { ...errorCode.EXCEPTION, message: 'Customer only' };
+      }
+      if (!(await this.canManagePersonnel(userInfo, row))) {
+        return errorCode.CAN_NOT_DELETE;
+      }
+      row.isActive = true;
+      await this.personnelRepository.save(row);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  /** status=deleted lists inactive (soft-deleted) personnel; default lists active only. */
+  async list(userInfo: IUserInfo, faultId?: number, status?: string) {
     try {
       if (+userInfo.type === userType.ADMIN && (!faultId || +faultId <= 0)) {
         return { ...errorCode.EXCEPTION, message: 'Customer or admin with faultId required' };
@@ -251,8 +290,9 @@ export class CustomerPersonnelService {
         return { ...errorCode.SUCCESS, data: [] };
       }
 
+      const deletedTab = String(status ?? '').trim().toLowerCase() === 'deleted';
       const rows = await this.personnelRepository.find({
-        where: { companyId, isActive: true },
+        where: { companyId, isActive: !deletedTab },
         order: { name: 'ASC' },
       });
       return { ...errorCode.SUCCESS, data: rows.map((r) => this.mapRow(r)) };
@@ -349,6 +389,15 @@ export class CustomerPersonnelService {
       }
       if (!(await this.canManagePersonnel(userInfo, row))) {
         return errorCode.CAN_NOT_DELETE;
+      }
+      if (!row.isActive) {
+        // Already in Deleted: permanent removal (clean up fault-access tokens first).
+        await this.personnelRepository.manager.query(
+          `DELETE FROM public.personnel_fault_access_tokens WHERE personnel_id = $1`,
+          [id],
+        );
+        await this.personnelRepository.delete(id);
+        return errorCode.SUCCESS;
       }
       row.isActive = false;
       await this.personnelRepository.save(row);

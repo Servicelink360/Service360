@@ -5,15 +5,24 @@ import urlConfig from '@app/config/site.config';
 import { callAPIAsync } from '@app/library/helpers/api';
 import { userType } from '@app/constants/statusUser';
 import {
+  AudioMutedOutlined,
+  AudioOutlined,
   CloseOutlined,
   DeleteOutlined,
+  DesktopOutlined,
+  EllipsisOutlined,
   HistoryOutlined,
+  MessageOutlined,
+  PhoneOutlined,
+  SettingOutlined,
   TeamOutlined,
   UserAddOutlined,
+  UserOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
-import { Modal, message } from 'antd';
+import { Dropdown, Menu, Modal, Tooltip, message } from 'antd';
 import '../assets/asset-register.css';
+import './meetings-s360.css';
 import {
   ConnectionQuality,
   ConnectionState,
@@ -366,8 +375,8 @@ const MeetingPage: React.FC = () => {
   const facingRef = useRef<'user' | 'environment'>('user');
   const flipLock = useRef(false);
   const soundRef = useRef(true);
-  const camWanted = useRef(true);
-  const micWanted = useRef(true);
+  const camWanted = useRef(false);
+  const micWanted = useRef(false);
   const speakersRef = useRef<string[]>([]);
   const handsRef = useRef<string[]>([]);
   const admin = profileType() === userType.ADMIN;
@@ -375,8 +384,8 @@ const MeetingPage: React.FC = () => {
   const [phase, setPhase] = useState<Phase>('ready');
   const [notice, setNotice] = useState('');
   const [tick, setTick] = useState(0);
-  const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
+  const [micOn, setMicOn] = useState(false);
+  const [camOn, setCamOn] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [isHost, setIsHost] = useState(false);
   const [hostName, setHostName] = useState('');
@@ -396,8 +405,113 @@ const MeetingPage: React.FC = () => {
   const [selfVideo, setSelfVideo] = useState<LocalVideoTrack | null>(null);
   const selfVideoRef = useRef<LocalVideoTrack | null>(null);
   const devicesRef = useRef<Promise<MediaStream> | null>(null);
+  const lobbyStreamRef = useRef<MediaStream | null>(null);
+  const lobbyVideoRef = useRef<HTMLVideoElement | null>(null);
+  const joiningFromLobbyRef = useRef(false);
+  const [lobbyCamOn, setLobbyCamOn] = useState(false);
+  const [lobbyMicOn, setLobbyMicOn] = useState(false);
+  const [lobbyBusy, setLobbyBusy] = useState(false);
+  const [showLobbySettings, setShowLobbySettings] = useState(false);
+  const [showAdminMenu, setShowAdminMenu] = useState(false);
 
   const bump = () => setTick((value) => value + 1);
+
+  const attachLobbyPreview = (stream: MediaStream | null) => {
+    const el = lobbyVideoRef.current;
+    if (!el) return;
+    el.srcObject = stream;
+    if (stream) void el.play().catch(() => undefined);
+  };
+
+  const stopLobbyStream = () => {
+    if (joiningFromLobbyRef.current) return;
+    const stream = lobbyStreamRef.current;
+    lobbyStreamRef.current = null;
+    stream?.getTracks().forEach((track) => track.stop());
+    attachLobbyPreview(null);
+  };
+
+  useEffect(() => () => {
+    joiningFromLobbyRef.current = false;
+    stopLobbyStream();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (phase === 'live') return;
+    const stream = lobbyStreamRef.current;
+    if (!stream) {
+      attachLobbyPreview(null);
+      return;
+    }
+    stream.getVideoTracks().forEach((track) => { track.enabled = lobbyCamOn; });
+    stream.getAudioTracks().forEach((track) => { track.enabled = lobbyMicOn; });
+    attachLobbyPreview(lobbyCamOn ? stream : null);
+  }, [lobbyCamOn, lobbyMicOn, phase]);
+
+  const ensureLobbyMedia = async (wantVideo: boolean, wantAudio: boolean) => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('This device has no camera or microphone');
+    }
+    let stream = lobbyStreamRef.current;
+    const hasLiveVideo = !!stream?.getVideoTracks().some((t) => t.readyState === 'live');
+    const hasLiveAudio = !!stream?.getAudioTracks().some((t) => t.readyState === 'live');
+    if ((wantVideo && !hasLiveVideo) || (wantAudio && !hasLiveAudio)) {
+      const fresh = await navigator.mediaDevices.getUserMedia({
+        audio: wantAudio && !hasLiveAudio,
+        video: wantVideo && !hasLiveVideo ? { facingMode: { ideal: facingRef.current } } : false,
+      });
+      if (!stream) {
+        stream = fresh;
+        lobbyStreamRef.current = fresh;
+      } else {
+        fresh.getTracks().forEach((track) => {
+          const hasKind = stream!.getTracks().some((existing) => existing.kind === track.kind && existing.readyState === 'live');
+          if (!hasKind) stream!.addTrack(track);
+          else track.stop();
+        });
+      }
+    }
+    stream = lobbyStreamRef.current;
+    if (!stream) throw new Error('Could not open the camera or microphone');
+    devicesRef.current = Promise.resolve(stream);
+    return stream;
+  };
+
+  const toggleLobbyMic = async () => {
+    if (phase === 'connecting' || lobbyBusy) return;
+    const next = !lobbyMicOn;
+    setLobbyBusy(true);
+    try {
+      if (next) await ensureLobbyMedia(false, true);
+      const stream = lobbyStreamRef.current;
+      stream?.getAudioTracks().forEach((track) => { track.enabled = next; });
+      setLobbyMicOn(next);
+      micWanted.current = next;
+    } catch (error: any) {
+      message.error(cameraErrorText(error) || 'Could not open the microphone');
+    } finally {
+      setLobbyBusy(false);
+    }
+  };
+
+  const toggleLobbyCam = async () => {
+    if (phase === 'connecting' || lobbyBusy) return;
+    const next = !lobbyCamOn;
+    setLobbyBusy(true);
+    try {
+      if (next) await ensureLobbyMedia(true, false);
+      const stream = lobbyStreamRef.current;
+      stream?.getVideoTracks().forEach((track) => { track.enabled = next; });
+      setLobbyCamOn(next);
+      camWanted.current = next;
+      attachLobbyPreview(next && stream ? stream : null);
+    } catch (error: any) {
+      message.error(cameraErrorText(error) || 'Could not open the camera');
+    } finally {
+      setLobbyBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (phase !== 'live' || !startedAt) return undefined;
@@ -431,13 +545,22 @@ const MeetingPage: React.FC = () => {
     }
     setPhase('connecting');
     setNotice('Joining the meeting…');
+    joiningFromLobbyRef.current = true;
     const room = new Room(buildRoomOptions());
     roomRef.current = room;
     void room.startVideo().catch(() => setNeedsTap(true));
     void room.startAudio().catch(() => setNeedsTap(true));
-    const devices = navigator.mediaDevices?.getUserMedia
-      ? navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: { ideal: 'user' } } })
-      : Promise.reject(new Error('This phone has no camera'));
+    const wantCam = camWanted.current;
+    const wantMic = micWanted.current;
+    const lobbyStream = lobbyStreamRef.current;
+    const devices = lobbyStream
+      ? Promise.resolve(lobbyStream)
+      : navigator.mediaDevices?.getUserMedia
+        ? navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: { facingMode: { ideal: facingRef.current } },
+          })
+        : Promise.reject(new Error('This phone has no camera'));
     devicesRef.current = devices;
     const bumpRoom = () => {
       bump();
@@ -541,21 +664,34 @@ const MeetingPage: React.FC = () => {
         rawVideo = stream.getVideoTracks()[0];
         rawAudio = stream.getAudioTracks()[0];
         if (rawVideo) {
-          videoTrack = new LocalVideoTrack(rawVideo, { facingMode: 'user' }, true);
+          rawVideo.enabled = wantCam;
+          videoTrack = new LocalVideoTrack(rawVideo, { facingMode: facingRef.current }, true);
           videoTrack.source = Track.Source.Camera;
           keepSelfVideo(videoTrack);
-          camWanted.current = true;
-          setCamOn(true);
+          camWanted.current = wantCam;
+          setCamOn(wantCam);
+          if (!wantCam) void videoTrack.mute().catch(() => undefined);
+        } else {
+          camWanted.current = false;
+          setCamOn(false);
         }
         if (rawAudio) {
+          rawAudio.enabled = wantMic;
           audioTrack = new LocalAudioTrack(rawAudio, undefined, true);
           audioTrack.source = Track.Source.Microphone;
-          micWanted.current = true;
-          setMicOn(true);
+          micWanted.current = wantMic;
+          setMicOn(wantMic);
+          if (!wantMic) void audioTrack.mute().catch(() => undefined);
+        } else {
+          micWanted.current = false;
+          setMicOn(false);
         }
+        lobbyStreamRef.current = null;
+        attachLobbyPreview(null);
       } catch (error: any) {
         camWanted.current = false;
         setCamOn(false);
+        joiningFromLobbyRef.current = false;
         message.error(cameraErrorText(error) || 'The camera did not start');
       }
       // First-offer inject is iPhone-only (keeps Join gesture). On Android it can send a
@@ -582,9 +718,15 @@ const MeetingPage: React.FC = () => {
       if (videoTrack && room.state === ConnectionState.Connected) {
         try {
           const pub = await room.localParticipant.publishTrack(videoTrack, cameraPublishOptions());
-          if (pub?.isMuted) await pub.unmute();
-          if (videoTrack.isMuted) await videoTrack.unmute();
-          if (videoTrack.mediaStreamTrack) videoTrack.mediaStreamTrack.enabled = true;
+          if (wantCam) {
+            if (pub?.isMuted) await pub.unmute();
+            if (videoTrack.isMuted) await videoTrack.unmute();
+            if (videoTrack.mediaStreamTrack) videoTrack.mediaStreamTrack.enabled = true;
+          } else {
+            await pub?.mute();
+            await videoTrack.mute();
+            if (videoTrack.mediaStreamTrack) videoTrack.mediaStreamTrack.enabled = false;
+          }
         } catch (error: any) {
           try {
             // Fallback codec if the preferred one fails on this phone.
@@ -592,9 +734,14 @@ const MeetingPage: React.FC = () => {
               ? { ...cameraPublishOptions(), videoCodec: 'h264' as const }
               : { ...cameraPublishOptions(), videoCodec: 'vp8' as const };
             const pub = await room.localParticipant.publishTrack(videoTrack, fallback);
-            if (pub?.isMuted) await pub.unmute();
-            if (videoTrack.isMuted) await videoTrack.unmute();
-            if (videoTrack.mediaStreamTrack) videoTrack.mediaStreamTrack.enabled = true;
+            if (wantCam) {
+              if (pub?.isMuted) await pub.unmute();
+              if (videoTrack.isMuted) await videoTrack.unmute();
+              if (videoTrack.mediaStreamTrack) videoTrack.mediaStreamTrack.enabled = true;
+            } else {
+              await pub?.mute();
+              await videoTrack.mute();
+            }
           } catch (fallbackError: any) {
             message.error(cameraErrorText(fallbackError || error) || 'The camera did not start');
           }
@@ -606,9 +753,15 @@ const MeetingPage: React.FC = () => {
             source: Track.Source.Microphone,
             red: false,
           });
-          if (mic?.isMuted) await mic.unmute();
-          setMicOn(true);
-          micWanted.current = true;
+          if (wantMic) {
+            if (mic?.isMuted) await mic.unmute();
+            setMicOn(true);
+            micWanted.current = true;
+          } else {
+            await mic?.mute();
+            setMicOn(false);
+            micWanted.current = false;
+          }
         } catch (error: any) {
           setMicOn(false);
           micWanted.current = false;
@@ -618,6 +771,7 @@ const MeetingPage: React.FC = () => {
         setMicOn(false);
         micWanted.current = false;
       }
+      joiningFromLobbyRef.current = false;
       room.remoteParticipants.forEach((person) => {
         person.trackPublications.forEach((publication) => {
           if (publication.kind === Track.Kind.Video && !publication.isSubscribed) publication.setSubscribed(true);
@@ -625,6 +779,7 @@ const MeetingPage: React.FC = () => {
       });
       bump();
     } catch (error: any) {
+      joiningFromLobbyRef.current = false;
       devices.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined);
       keepSelfVideo(null);
       room.disconnect();
@@ -855,10 +1010,13 @@ const MeetingPage: React.FC = () => {
           .svc-meet__btn--light { background: #fff; color: #143d24; }
           .svc-meet__btn--green { background: #1f6b3a; color: #fff; }
           .svc-meet__btn--dark { background: #2a2a2a; color: #fff; }
-          .svc-meet__btn--danger { background: #8b1e1e; color: #fff; }
+          .svc-meet__btn--danger { background: #dc4141; color: #fff; }
           .svc-meet__btn:disabled { opacity: 0.6; cursor: default; }
-          .svc-meet__controls { display: flex; gap: 8px; justify-content: center; align-items: center; padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px)); flex-wrap: nowrap; flex-shrink: 0; background: linear-gradient(180deg, rgba(11,11,11,0) 0%, rgba(11,11,11,0.92) 28%, #0b0b0b 100%); }
-          .svc-meet__controls .svc-meet__btn { flex: 1; min-width: 0; max-width: 160px; padding: 0 6px; font-size: 13px; }
+          .svc-meet__controls { display: flex; gap: 8px; justify-content: center; align-items: center; padding: 12px 10px calc(12px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; flex-shrink: 0; background: linear-gradient(180deg, rgba(11,11,11,0) 0%, rgba(11,11,11,0.92) 28%, #0b0b0b 100%); }
+          .svc-meet__controls .svc-meet__btn { min-width: 44px; height: 44px; padding: 0 12px; font-size: 13px; }
+          .svc-meet__icon-btn { width: 48px; min-width: 48px; height: 48px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; font-size: 18px; }
+          .svc-meet__icon-btn.is-off { background: #dc4141; color: #fff; }
+          .svc-meet__leave { min-width: 120px !important; background: #dc4141 !important; color: #fff !important; }
           .svc-meet__sheet { position: absolute; inset: 0; z-index: 6; background: rgba(0,0,0,0.35); display: flex; align-items: flex-end; justify-content: center; padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
           .svc-meet__sheet-card { width: min(420px, 100%); background: rgba(22,22,22,0.88); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.08); border-radius: 18px; padding: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
           .svc-meet__sheet-card .svc-meet__btn { width: 100%; height: 44px; margin: 0; font-size: 13px; }
@@ -906,106 +1064,199 @@ const MeetingPage: React.FC = () => {
           }
         `;
 
+  const statusLabel =
+    phase === 'connecting' ? 'Joining…' : phase === 'error' ? 'Needs attention' : 'Ready to join';
+  const connectionLabel =
+    phase === 'connecting' ? 'Connecting' : phase === 'error' ? 'Issue' : 'Not joined';
+  const adminMenu = (
+    <Menu
+      className="tm-s360-more-menu"
+      onClick={({ key }) => {
+        setShowAdminMenu(false);
+        if (key === 'clear') clearMeetings();
+        if (key === 'close') history.push('/dashboard');
+      }}
+    >
+      {admin ? (
+        <Menu.Item key="clear" icon={<DeleteOutlined />} disabled={phase === 'connecting'}>
+          Move all to Deleted
+        </Menu.Item>
+      ) : null}
+      <Menu.Item key="close" icon={<CloseOutlined />} disabled={phase === 'connecting'}>
+        Close
+      </Menu.Item>
+    </Menu>
+  );
+
   if (phase !== 'live') {
     return (
       <Layout title="Team Meeting">
         <style>{meetCss}</style>
         <div ref={audioHost} style={{ display: 'none' }} />
-        <div className="ast-page">
-          <header className="ast-heading">
-            <div>
-              <h1>Team Meeting {meetingId}</h1>
-              <p>Join with camera and microphone, invite people, or open meeting history</p>
-            </div>
-            <button
-              type="button"
-              className="ast-primary"
-              onClick={() => void join()}
-              disabled={phase === 'connecting'}
-            >
-              <VideoCameraOutlined /> {phase === 'connecting' ? 'Joining…' : 'Join'}
-            </button>
-          </header>
+        <div className="tm-s360">
+          <div className="tm-s360-card">
+            <header className="tm-s360-header">
+              <div className="tm-s360-heading">
+                <span className="tm-s360-emblem" aria-hidden>
+                  <VideoCameraOutlined />
+                </span>
+                <div>
+                  <h1>Team Meeting {meetingId}</h1>
+                  <p>Connect and collaborate with your team.</p>
+                </div>
+              </div>
+              <span
+                className={`tm-s360-status${
+                  phase === 'connecting' ? ' tm-s360-status--busy' : phase === 'error' ? ' tm-s360-status--error' : ''
+                }`}
+              >
+                {statusLabel}
+              </span>
+            </header>
 
-          <section className="ast-metrics">
-            <article className="ast-metric">
-              <strong>{meetingId || '—'}</strong>
-              <span>Meeting ID</span>
-            </article>
-            <article className={`ast-metric ${phase === 'connecting' ? 'amber' : ''}`.trim()}>
-              <strong>{phase === 'connecting' ? 'Joining' : 'Ready'}</strong>
-              <span>Status</span>
-            </article>
-            <article className="ast-metric blue">
-              <strong>{hostName || (admin ? 'You' : '—')}</strong>
-              <span>Host</span>
-            </article>
-            <article className="ast-metric">
-              <strong>{admin ? 'Admin' : 'Guest'}</strong>
-              <span>Your role</span>
-            </article>
-            <article className="ast-metric">
-              <strong>{admin ? 'Yes' : 'No'}</strong>
-              <span>Can invite</span>
-            </article>
-            <article className="ast-metric amber">
-              <strong>{phase === 'error' ? 'Issue' : 'OK'}</strong>
-              <span>Connection</span>
-            </article>
-          </section>
+            <dl className="tm-s360-infobar" aria-label="Meeting details">
+              <div>
+                <dt>Meeting ID</dt>
+                <dd>#{meetingId || '—'}</dd>
+              </div>
+              <div>
+                <dt>Host</dt>
+                <dd>{hostName || (admin ? 'You' : '—')}</dd>
+              </div>
+              <div>
+                <dt>Your role</dt>
+                <dd>{admin ? 'Admin' : 'Guest'}</dd>
+              </div>
+              <div>
+                <dt>Connection</dt>
+                <dd>{connectionLabel}</dd>
+              </div>
+            </dl>
 
-          <nav className="ast-tabs" aria-label="Team meeting sections">
-            <button type="button" className="active">
-              <VideoCameraOutlined /> Team Meeting
-            </button>
-            <button type="button" onClick={() => history.push('/meeting-history')}>
-              <HistoryOutlined /> Meeting history
-            </button>
-          </nav>
+            <nav className="tm-s360-tabs" aria-label="Team meeting sections">
+              <button type="button" className="tm-s360-tab is-on">
+                <VideoCameraOutlined /> Team Meeting
+              </button>
+              <button type="button" className="tm-s360-tab" onClick={() => history.push('/meeting-history')}>
+                <HistoryOutlined /> Meeting History
+              </button>
+            </nav>
 
-          <section className="ast-panel">
-            <div className="ast-toolbar">
+            <div className="tm-s360-join-label">
               <h2>{phase === 'connecting' ? 'Joining the meeting' : 'Join meeting'}</h2>
-              <div className="ast-tools">
-                {admin ? (
-                  <button type="button" onClick={() => setShowInvite(true)} disabled={phase === 'connecting'}>
-                    <UserAddOutlined /> Invite people
-                  </button>
-                ) : null}
-                {admin ? (
-                  <button type="button" onClick={() => clearMeetings()} disabled={phase === 'connecting'}>
-                    <DeleteOutlined /> Move all to Deleted
-                  </button>
-                ) : null}
+              <Tooltip title="Device settings">
                 <button
                   type="button"
-                  onClick={() => history.push('/dashboard')}
+                  className="tm-s360-ctrl"
+                  style={{ position: 'static', background: '#eef1f0', color: '#083d29', borderColor: '#dce5df' }}
+                  aria-label="Device settings"
                   disabled={phase === 'connecting'}
+                  onClick={() => setShowLobbySettings((open) => !open)}
                 >
-                  <CloseOutlined /> Close
+                  <SettingOutlined />
                 </button>
+              </Tooltip>
+            </div>
+
+            <div className="tm-s360-preview" aria-label="Camera preview">
+              <video
+                ref={lobbyVideoRef}
+                autoPlay
+                muted
+                playsInline
+                style={{ display: lobbyCamOn ? 'block' : 'none' }}
+              />
+              {!lobbyCamOn ? (
+                <div className="tm-s360-preview-empty">
+                  <span className="tm-s360-avatar" aria-hidden>
+                    <UserOutlined />
+                  </span>
+                  <span>Camera is off</span>
+                </div>
+              ) : null}
+              <div className="tm-s360-preview-controls">
+                <Tooltip title={lobbyMicOn ? 'Mute microphone' : 'Unmute microphone'}>
+                  <button
+                    type="button"
+                    className={`tm-s360-ctrl${!lobbyMicOn ? ' is-off' : ''}`}
+                    aria-label={lobbyMicOn ? 'Mute microphone' : 'Unmute microphone'}
+                    disabled={phase === 'connecting' || lobbyBusy}
+                    onClick={() => void toggleLobbyMic()}
+                  >
+                    {lobbyMicOn ? <AudioOutlined /> : <AudioMutedOutlined />}
+                  </button>
+                </Tooltip>
+                <Tooltip title={lobbyCamOn ? 'Turn camera off' : 'Turn camera on'}>
+                  <button
+                    type="button"
+                    className={`tm-s360-ctrl${!lobbyCamOn ? ' is-off' : ''}`}
+                    aria-label={lobbyCamOn ? 'Turn camera off' : 'Turn camera on'}
+                    disabled={phase === 'connecting' || lobbyBusy}
+                    onClick={() => void toggleLobbyCam()}
+                  >
+                    <VideoCameraOutlined />
+                  </button>
+                </Tooltip>
+                <Tooltip title="Device settings">
+                  <button
+                    type="button"
+                    className="tm-s360-ctrl"
+                    aria-label="Device settings"
+                    disabled={phase === 'connecting'}
+                    onClick={() => setShowLobbySettings((open) => !open)}
+                  >
+                    <SettingOutlined />
+                  </button>
+                </Tooltip>
               </div>
             </div>
 
-            <div style={{ maxWidth: 480, margin: '8px auto 0', textAlign: 'center' }}>
-              <p style={{ color: '#65756d', margin: '0 0 18px', lineHeight: 1.45 }}>
-                {notice || 'Tap Join and allow the camera and microphone when the phone asks.'}
+            {showLobbySettings ? (
+              <p className="tm-s360-note">
+                Camera and microphone are requested only when you turn them on, or when you join.
+                {admin ? ' Admins can invite people before joining.' : ''}
               </p>
+            ) : null}
+
+            {notice ? <p className="tm-s360-note">{notice}</p> : null}
+
+            <div className="tm-s360-actions">
               <button
                 type="button"
-                className="ast-primary"
+                className="tm-s360-btn tm-s360-btn--primary"
                 onClick={() => void join()}
                 disabled={phase === 'connecting'}
-                style={{ minWidth: 200 }}
               >
                 <VideoCameraOutlined /> {phase === 'connecting' ? 'Joining…' : 'Join meeting'}
               </button>
-              <p style={{ margin: '16px 0 0', color: '#65756d', fontSize: 13 }}>
-                <TeamOutlined /> Team Meeting {meetingId}
-                {hostName ? ` · ${hostName}` : ''}
-              </p>
+              {admin ? (
+                <button
+                  type="button"
+                  className="tm-s360-btn tm-s360-btn--ghost"
+                  onClick={() => setShowInvite(true)}
+                  disabled={phase === 'connecting'}
+                >
+                  <UserAddOutlined /> Invite people
+                </button>
+              ) : null}
+              <Dropdown
+                overlay={adminMenu}
+                trigger={['click']}
+                visible={showAdminMenu}
+                onVisibleChange={setShowAdminMenu}
+                placement="bottomRight"
+              >
+                <button
+                  type="button"
+                  className="tm-s360-btn tm-s360-btn--icon"
+                  aria-label="More actions"
+                  disabled={phase === 'connecting'}
+                >
+                  <EllipsisOutlined />
+                </button>
+              </Dropdown>
             </div>
-          </section>
+          </div>
         </div>
         {admin && showInvite ? (
           <div
@@ -1141,12 +1392,83 @@ const MeetingPage: React.FC = () => {
           </div>
         ) : null}
         <div className="svc-meet__controls">
-          {needsTap ? <button type="button" className="svc-meet__btn svc-meet__btn--green" onClick={() => void showVideo()}>Show video</button> : null}
-          <button type="button" className="svc-meet__btn svc-meet__btn--light" onClick={() => react('👍')}>Like</button>
-          <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowChat((open) => !open)}>Chat</button>
-          <button type="button" className="svc-meet__btn svc-meet__btn--light" onClick={() => void flipCamera()}>Flip</button>
-          <button type="button" className="svc-meet__btn svc-meet__btn--dark" onClick={() => setShowSettings((open) => !open)}>Settings</button>
-          <button type="button" className={`svc-meet__btn ${isHost ? 'svc-meet__btn--danger' : 'svc-meet__btn--green'}`} onClick={() => void leave()}>{isHost ? 'End' : 'Leave'}</button>
+          {needsTap ? (
+            <button type="button" className="svc-meet__btn svc-meet__btn--green" onClick={() => void showVideo()}>
+              Show video
+            </button>
+          ) : null}
+          <Tooltip title={micOn ? 'Mute microphone' : 'Unmute microphone'}>
+            <button
+              type="button"
+              className={`svc-meet__btn svc-meet__btn--dark svc-meet__icon-btn${!micOn ? ' is-off' : ''}`}
+              aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}
+              onClick={() => void toggleMic()}
+            >
+              {micOn ? <AudioOutlined /> : <AudioMutedOutlined />}
+            </button>
+          </Tooltip>
+          <Tooltip title={camOn ? 'Turn camera off' : 'Turn camera on'}>
+            <button
+              type="button"
+              className={`svc-meet__btn svc-meet__btn--dark svc-meet__icon-btn${!camOn ? ' is-off' : ''}`}
+              aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}
+              onClick={() => void toggleCam()}
+            >
+              <VideoCameraOutlined />
+            </button>
+          </Tooltip>
+          {typeof navigator.mediaDevices?.getDisplayMedia === 'function' ? (
+            <Tooltip title={screenOn ? 'Stop sharing screen' : 'Share screen'}>
+              <button
+                type="button"
+                className={`svc-meet__btn svc-meet__btn--dark svc-meet__icon-btn${screenOn ? ' is-off' : ''}`}
+                aria-label={screenOn ? 'Stop sharing screen' : 'Share screen'}
+                onClick={() => void toggleShare()}
+              >
+                <DesktopOutlined />
+              </button>
+            </Tooltip>
+          ) : null}
+          <Tooltip title="Participants">
+            <button
+              type="button"
+              className="svc-meet__btn svc-meet__btn--dark svc-meet__icon-btn"
+              aria-label="Participants"
+              onClick={() => setShowPeople((open) => !open)}
+            >
+              <TeamOutlined />
+            </button>
+          </Tooltip>
+          <Tooltip title="Meeting chat">
+            <button
+              type="button"
+              className="svc-meet__btn svc-meet__btn--dark svc-meet__icon-btn"
+              aria-label="Meeting chat"
+              onClick={() => setShowChat((open) => !open)}
+            >
+              <MessageOutlined />
+            </button>
+          </Tooltip>
+          <Tooltip title="Device settings">
+            <button
+              type="button"
+              className="svc-meet__btn svc-meet__btn--dark svc-meet__icon-btn"
+              aria-label="Device settings"
+              onClick={() => setShowSettings((open) => !open)}
+            >
+              <SettingOutlined />
+            </button>
+          </Tooltip>
+          <Tooltip title={isHost ? 'End meeting' : 'Leave meeting'}>
+            <button
+              type="button"
+              className="svc-meet__btn svc-meet__leave"
+              aria-label={isHost ? 'End meeting' : 'Leave meeting'}
+              onClick={() => void leave()}
+            >
+              <PhoneOutlined /> {isHost ? 'End' : 'Leave'}
+            </button>
+          </Tooltip>
         </div>
       </div>
     </Layout>

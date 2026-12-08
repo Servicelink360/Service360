@@ -1,6 +1,6 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Like, Not, Raw } from 'typeorm';
+import { In, IsNull, Like, Not, Raw } from 'typeorm';
 import { errorCode } from 'src/constants/errorCode';
 import { Repository } from 'typeorm';
 import { User } from './entities/user.entity';
@@ -96,8 +96,10 @@ export class UsersService {
       company = await repo.save(
         repo.create({ name: display, normalizedName: key }),
       );
-    } else if (company.name !== display) {
+    } else if (company.name !== display || company.deletedAt) {
       company.name = display;
+      // Creating/updating a customer for this organisation brings it back from Deleted.
+      company.deletedAt = null;
       await repo.save(company);
     }
     return company.id;
@@ -575,7 +577,11 @@ export class UsersService {
       body.includeDeleted === true ||
       body.includeDeleted === 'true' ||
       body.includeDeleted === '1';
-    if (!includeDeleted) {
+    const deletedTab = String(body.status ?? '').trim().toLowerCase() === 'deleted';
+    if (deletedTab) {
+      // Deleted tab: only soft-deleted accounts (status = 4).
+      query.andWhere('users.status = :deletedStatus', { deletedStatus: userStatus.DELETE });
+    } else if (!includeDeleted) {
       query.andWhere('users.status != :deletedStatus', { deletedStatus: userStatus.DELETE });
     }
     if (body.orderBy) {
@@ -1233,7 +1239,7 @@ export class UsersService {
   async getCustomerCompanies() {
     const companies = await this.userRepository.manager
       .getRepository(CustomerCompany)
-      .find({ order: { name: 'ASC' } });
+      .find({ where: { deletedAt: IsNull() }, order: { name: 'ASC' } });
     const result: Array<{
       id: number;
       name: string;
@@ -1617,10 +1623,94 @@ export class UsersService {
     }
   }
 
+  /** Count of soft-deleted accounts (status = 4) for the Deleted tab badge. Optional ?type=1|2|3. */
+  async countDeletedTab(userInfo: IUserInfo, type?: number) {
+    try {
+      if (+userInfo?.type !== userType.ADMIN) {
+        return { ...errorCode.SUCCESS, data: 0 };
+      }
+      const query = this.userRepository
+        .createQueryBuilder('users')
+        .where('users.status = :deletedStatus', { deletedStatus: userStatus.DELETE });
+      if (+type) {
+        query.andWhere('users.type = :type', { type: +type });
+      }
+      return { ...errorCode.SUCCESS, data: await query.getCount() };
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  /** Clears the soft delete (status 4 -> Active). */
+  async restore(userInfo: IUserInfo, userId: number) {
+    try {
+      if (+userInfo?.type !== userType.ADMIN) {
+        return errorCode.FORBIDDEN;
+      }
+      const info = await this.userRepository.findOne({ where: { id: userId } });
+      if (!info || +info.status !== userStatus.DELETE) {
+        return errorCode.NOT_FOUND;
+      }
+      const email = String(info.email ?? '').trim().toLowerCase();
+      if (email) {
+        // Active emails are unique (users_email_unique_active); someone may have reused it while deleted.
+        const clash = await this.userRepository
+          .createQueryBuilder('users')
+          .where('users.status = :active', { active: userStatus.ACTIVE })
+          .andWhere('users.id != :id', { id: userId })
+          .andWhere('LOWER(TRIM(users.email)) = :email', { email })
+          .getCount();
+        if (clash > 0) {
+          return {
+            ...errorCode.EMAIL_EXIST,
+            message: 'Cannot restore: another active account already uses this email address.',
+          };
+        }
+      }
+      await this.userRepository.update(userId, {
+        status: userStatus.ACTIVE,
+        updatedBy: userInfo.userId,
+        updatedAt: new Date(),
+      });
+      return errorCode.SUCCESS;
+    } catch (error) {
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  /**
+   * First DELETE soft-deletes (status = 4, login blocked, hidden from every picker that already
+   * filters status <> 4). A second DELETE on a soft-deleted account permanently removes it.
+   */
   async delete(userInfo: IUserInfo, userId: number) {
+    if (+userInfo?.type !== userType.ADMIN) {
+      return errorCode.FORBIDDEN;
+    }
     const info = await this.userRepository.findOne({ where: { id: userId } });
     if (!info) {
       return errorCode.NOT_FOUND;
+    }
+    if (+info.status !== userStatus.DELETE) {
+      if (+userId === +userInfo.userId) {
+        return { ...errorCode.VALIDATION_ERROR, message: 'You cannot delete your own account' };
+      }
+      if (userId === 1 || info.username === 'admin') {
+        return { ...errorCode.VALIDATION_ERROR, message: 'Cannot delete the primary admin account' };
+      }
+      try {
+        await this.userRepository.update(userId, {
+          status: userStatus.DELETE,
+          updatedBy: userInfo.userId,
+          updatedAt: new Date(),
+        });
+        this.logger.info(`User ${userId} moved to Deleted by admin ${userInfo.userId}`);
+        return errorCode.SUCCESS;
+      } catch (error) {
+        this.logger.error(`softDeleteUser ${userId}: ${(error as Error).message}`);
+        return { ...errorCode.EXCEPTION, message: (error as Error).message };
+      }
     }
     if (+info.type === userType.CUSTOMER) {
       return this.hardDeleteCustomer(userInfo, userId);

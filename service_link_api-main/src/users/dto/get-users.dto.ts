@@ -14,4 +14,8 @@ export class GetUsersDto extends BaseRequest {
     /** When true, include soft-deleted users (status=4). Used on Customers admin list. */
     @ApiProperty({ required: false, default: false })
     includeDeleted?: boolean | string
+
+    /** active (default) | deleted — Deleted tab lists only status=4 accounts. */
+    @ApiProperty({ required: false, description: 'active | deleted' })
+    status?: string
 }

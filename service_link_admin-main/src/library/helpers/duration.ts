@@ -1,14 +1,16 @@
 import { momentAu } from './australianDatetime';
 
-/** Format elapsed time as "48 h 25 min" (total hours, not days:hours). */
+/** Format elapsed time as classical clock "HH:MM:SS" (total hours, not days:hours). */
 export function formatDurationMs(distanceMs: number): string {
   if (!Number.isFinite(distanceMs) || distanceMs <= 0) {
     return '—';
   }
-  const totalMinutes = Math.floor(distanceMs / (1000 * 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return `${hours} h ${minutes} min`;
+  const totalSeconds = Math.floor(distanceMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }
 
 export function formatHoursBetween(checkIn?: string, checkOut?: string): string {

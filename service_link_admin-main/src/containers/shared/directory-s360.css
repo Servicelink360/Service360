@@ -1,0 +1,360 @@
+/* Service360 — Services directory chrome */
+.sv-s360 {
+  --sv-green: #146438;
+  --sv-dark: #083d29;
+  --sv-bg: #f5f7f6;
+  --sv-light: #e5f3ea;
+  --sv-accent: #91d64b;
+  --sv-border: #dce5df;
+  --sv-alt: #f5f8f6;
+  --sv-hover: #e8f3ec;
+  --sv-blue: #2169aa;
+  --sv-text: #17352a;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 20px;
+  background: var(--sv-bg);
+  color: var(--sv-text);
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+}
+
+.sv-s360 *,
+.sv-s360 *::before,
+.sv-s360 *::after {
+  box-sizing: border-box;
+}
+
+.sv-s360-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.sv-s360-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sv-s360-emblem {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--sv-light);
+  color: var(--sv-green);
+  flex-shrink: 0;
+  font-size: 22px;
+}
+
+.sv-s360-heading h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  color: var(--sv-dark);
+  line-height: 1.2;
+}
+
+.sv-s360-heading p {
+  margin: 0;
+  font-size: 14px;
+  color: #65736d;
+}
+
+.sv-s360-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--sv-green);
+  background: var(--sv-green);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sv-s360-primary:hover {
+  background: #0c502d;
+  border-color: #0c502d;
+}
+
+.sv-s360-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.sv-s360-metric {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 88px;
+  padding: 14px 16px;
+  border: 1px solid var(--sv-border);
+  border-radius: 12px;
+  background: linear-gradient(115deg, #fff, #f4faf6);
+  box-shadow: 0 5px 16px rgba(16, 55, 35, 0.05);
+}
+
+.sv-s360-metric-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--sv-light);
+  color: var(--sv-green);
+  font-size: 20px;
+}
+
+.sv-s360-metric--blue .sv-s360-metric-icon {
+  background: #e8f0fc;
+  color: var(--sv-blue);
+}
+
+.sv-s360-metric--neutral .sv-s360-metric-icon {
+  background: #eef1f0;
+  color: #58665f;
+}
+
+.sv-s360-metric-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: #65736d;
+  margin-bottom: 2px;
+}
+
+.sv-s360-metric-value {
+  display: block;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--sv-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-s360-metric--blue .sv-s360-metric-value {
+  color: var(--sv-blue);
+}
+
+.sv-s360-panel {
+  background: #fff;
+  border: 1px solid var(--sv-border);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 5px 16px rgba(16, 55, 35, 0.04);
+}
+
+/* Match New Reports pill tabs (Services | Deleted) — not full-width buttons */
+.sv-s360-tabs.ant-tabs {
+  margin-bottom: 12px !important;
+}
+
+.sv-s360-tabs .ant-tabs-nav {
+  margin: 0 !important;
+}
+
+.sv-s360-tabs .ant-tabs-nav::before {
+  border-bottom: none !important;
+}
+
+.sv-s360-tabs .ant-tabs-nav-list {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.sv-s360-tabs .ant-tabs-tab {
+  margin: 0 !important;
+  padding: 6px 16px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.sv-s360-tabs .ant-tabs-tab + .ant-tabs-tab {
+  margin-left: 0 !important;
+}
+
+.sv-s360-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sv-s360-tabs .ant-tabs-tab-active {
+  background: var(--sv-green) !important;
+}
+
+.sv-s360-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: #fff !important;
+  font-weight: 600;
+  text-shadow: none;
+}
+
+.sv-s360-tabs .ant-tabs-ink-bar {
+  display: none !important;
+}
+
+.sv-s360-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--sv-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.sv-s360-toolbar .ant-form-item {
+  margin: 0 !important;
+  flex: 1;
+  min-width: 160px;
+}
+
+.sv-s360-toolbar .ant-form-item-label {
+  padding-bottom: 4px !important;
+}
+
+.sv-s360-toolbar .ant-form-item-label > label {
+  font-size: 11px !important;
+  font-weight: 600;
+  color: #6b7280 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sv-s360-toolbar-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sv-s360-btn-search {
+  background: var(--sv-green) !important;
+  border-color: var(--sv-green) !important;
+  color: #fff !important;
+  border-radius: 8px;
+  height: 36px;
+  font-weight: 600;
+}
+
+.sv-s360-btn-reset {
+  height: 36px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.sv-s360-freq--simple {
+  color: var(--sv-green);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.sv-s360-freq--detailed {
+  color: var(--sv-blue);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.sv-s360-table-panel {
+  border: 1px solid var(--sv-border);
+  border-radius: 10px;
+  overflow: auto;
+  background: #fff;
+}
+
+.sv-s360-table-panel .ant-table-thead > tr > th {
+  background: var(--sv-green) !important;
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  height: 42px;
+  padding: 8px 12px !important;
+  border-bottom: none !important;
+  white-space: nowrap;
+}
+
+.sv-s360-table-panel .ant-table-tbody > tr > td {
+  font-size: 12px;
+  height: 52px;
+  padding: 8px 12px !important;
+  border-bottom: 1px solid var(--sv-border) !important;
+  vertical-align: middle;
+  color: var(--sv-text);
+}
+
+.sv-s360-table-panel .ant-table-tbody > tr:nth-child(even) > td {
+  background: var(--sv-alt);
+}
+
+.sv-s360-table-panel .ant-table-tbody > tr:hover > td {
+  background: var(--sv-hover) !important;
+}
+
+.sv-s360-action-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.sv-s360-action-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent !important;
+  color: var(--sv-dark);
+  cursor: pointer;
+  box-shadow: none !important;
+  line-height: 1;
+}
+
+.sv-s360-action-btn:hover {
+  background: var(--sv-hover) !important;
+}
+
+.sv-s360-action-btn--view {
+  color: var(--sv-green);
+}
+
+.sv-s360-action-btn--more {
+  color: #4a5a52;
+}
+
+.sv-s360-action-btn .anticon {
+  font-size: 16px;
+}
+
+.sv-s360-more-menu.ant-dropdown-menu {
+  border-radius: 10px;
+  padding: 6px;
+  border: 1px solid var(--sv-border);
+}
+
+@media (max-width: 560px) {
+  .sv-s360 {
+    padding: 12px;
+  }
+}

@@ -656,9 +656,8 @@ const MeetingHistory: React.FC = () => {
       ['Ended', ended, ''],
       ['Attendees', attendees, 'blue'],
       ['Hosts', hosts, ''],
-      ['Deleted', deletedCount, 'blue'],
     ];
-  }, [filtered, deletedCount]);
+  }, [filtered]);
 
   const columns = [
     {

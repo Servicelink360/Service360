@@ -1,6 +1,7 @@
 import {
     CalendarOutlined,
     CheckCircleOutlined,
+    CheckSquareOutlined,
     ClockCircleOutlined,
     DeleteOutlined,
     EditOutlined,
@@ -29,7 +30,7 @@ import { ColDef } from "ag-grid-community";
 import actions from "@app/redux/tasks/actions";
 import TableComponent from "@app/components/common/Table/index";
 import UserTaskModal from "@app/components/tasks/user-task-create-report";
-import { ButtonDiv, ButtonMR, InformationDiv, StatusRow, UsernameRow, UsersDiv } from "@app/components/common/container.style";
+import { ButtonDiv, InformationDiv, StatusRow, UsernameRow, UsersDiv } from "@app/components/common/container.style";
 import { GlobalHotKeys } from "react-hotkeys";
 import actionType from "../../constants/actionType";
 import endPoint from "../../constants/endPoint";
@@ -272,43 +273,50 @@ const Task = (props: IProps) => {
             render: (text: string, row: any) => {
                 if (profile && +profile.type === userType.ADMIN) {
                     return (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                        <div className="ast-actions">
                             <Tooltip title="View">
-                                <ButtonMR
-                                    className="btnLink"
+                                <button
+                                    type="button"
+                                    className="ast-icon-btn"
+                                    title="View"
+                                    aria-label="View"
                                     onClick={() => handleOnClick(actionType.VIEW, row)}
                                 >
                                     <EyeOutlined />
-                                </ButtonMR>
+                                </button>
                             </Tooltip>
                             <Tooltip title="Generate PDF from database">
-                                <Button
-                                    type="link"
-                                    icon={<FilePdfOutlined />}
-                                    loading={pdfBusyId === +row.id}
+                                <button
+                                    type="button"
+                                    className="ast-icon-btn"
+                                    title="PDF"
+                                    aria-label="PDF"
                                     disabled={!row?.id || pdfBusyId === +row.id}
                                     onClick={() => void openTaskPdfFromDb(+row.id)}
-                                />
+                                >
+                                    <FilePdfOutlined />
+                                </button>
                             </Tooltip>
                             <Tooltip title="Message about this task">
                                 <Link to={`/messages?userTaskId=${row.id}`}>
-                                    <Button
-                                        type="link"
-                                        icon={<MailOutlined />}
-                                        aria-label="Message about this task"
-                                    />
+                                    <button type="button" className="ast-icon-btn" title="Message" aria-label="Message">
+                                        <MailOutlined />
+                                    </button>
                                 </Link>
                             </Tooltip>
                             {(checkRole('ADMIN') || checkRole('EDIT')) &&
                             +row.status !== dJobStatus.COMPLETED &&
                             row.reportTemplateId ? (
                                 <Tooltip title="Edit report">
-                                    <ButtonMR
+                                    <button
+                                        type="button"
+                                        className="ast-icon-btn"
+                                        title="Edit"
+                                        aria-label="Edit"
                                         onClick={() => { handleOnClick(actionType.CREATE_REPORT, row); }}
-                                        className="btnLink"
                                     >
                                         <EditOutlined />
-                                    </ButtonMR>
+                                    </button>
                                 </Tooltip>
                             ) : null}
                             {+row.status === dJobStatus.COMPLETED &&
@@ -329,7 +337,9 @@ const Task = (props: IProps) => {
                                             );
                                         }}
                                     >
-                                        <Button type="link" icon={<UndoOutlined />} aria-label="Reopen task" />
+                                        <button type="button" className="ast-icon-btn" title="Reopen" aria-label="Reopen">
+                                            <UndoOutlined />
+                                        </button>
                                     </Popconfirm>
                                 </Tooltip>
                             ) : null}
@@ -342,15 +352,22 @@ const Task = (props: IProps) => {
                                     dispatch(actions.saveInto({ id: row?.id }, actionType.DELETE, false));
                                 }}
                             >
-                                <button className="btnDelete"><DeleteOutlined /></button>
+                                <button
+                                    type="button"
+                                    className="ast-icon-btn ast-icon-btn--danger"
+                                    title="Delete"
+                                    aria-label="Delete"
+                                >
+                                    <DeleteOutlined />
+                                </button>
                             </Popconfirm>
                         </div>
                     );
                 }
 
-                return <div>
-                    {
-                        (+row.status === 0 || +row.status === 2) ?
+                return (
+                    <div className="ast-actions">
+                        {(+row.status === 0 || +row.status === 2) ? (
                             <Popconfirm
                                 title={"do you want to check in?"}
                                 okText={intl.formatMessage({ id: "button.Yes" })}
@@ -358,30 +375,52 @@ const Task = (props: IProps) => {
                                 placement="topRight"
                                 onConfirm={() => { dispatch(actions.saveInto({ ...row, status: 3 }, actionType.CHECK_IN, false)); }}
                             >
-                                <ButtonMR className="btnLink" ><SaveOutlined /></ButtonMR>
+                                <button type="button" className="ast-icon-btn" title="Check in" aria-label="Check in">
+                                    <SaveOutlined />
+                                </button>
                             </Popconfirm>
-                            : (row.status === 3) ?
-                                <>
-                                    <ButtonMR className="btnLink" style={{ marginBottom: 6 }} onClick={() => { handleOnClick(actionType.CREATE_REPORT, row); }} >{row.items && row.items.length > 0 ? <FormOutlined /> : <FileAddOutlined />}</ButtonMR>
-                                    <Popconfirm
-                                        title={"Are you sure you want to change to completed?"}
-                                        okText={intl.formatMessage({ id: "button.Yes" })}
-                                        cancelText={intl.formatMessage({ id: "button.No" })}
-                                        placement="topRight"
-                                        onConfirm={() => {
-                                            if (!row.items || row.items.length === 0) {
-                                                notification('error', 'Please create a report first')
-                                                return;
-                                            }
-                                            dispatch(actions.saveInto({ ...row, status: 1 }, actionType.CHECK_OUT, false));
-                                        }}
-                                    >
-                                        <ButtonMR className="btnLink" ><CheckCircleOutlined /></ButtonMR>
-                                    </Popconfirm>
-                                </>
-                                : <ButtonMR className="btnLink" style={{ marginBottom: 6 }} onClick={() => { handleOnClick(actionType.VIEW, row); }} ><EyeOutlined /></ButtonMR>
-                    }
-                </div>
+                        ) : (row.status === 3) ? (
+                            <>
+                                <button
+                                    type="button"
+                                    className="ast-icon-btn"
+                                    title="Report"
+                                    aria-label="Report"
+                                    onClick={() => { handleOnClick(actionType.CREATE_REPORT, row); }}
+                                >
+                                    {row.items && row.items.length > 0 ? <FormOutlined /> : <FileAddOutlined />}
+                                </button>
+                                <Popconfirm
+                                    title={"Are you sure you want to change to completed?"}
+                                    okText={intl.formatMessage({ id: "button.Yes" })}
+                                    cancelText={intl.formatMessage({ id: "button.No" })}
+                                    placement="topRight"
+                                    onConfirm={() => {
+                                        if (!row.items || row.items.length === 0) {
+                                            notification('error', 'Please create a report first')
+                                            return;
+                                        }
+                                        dispatch(actions.saveInto({ ...row, status: 1 }, actionType.CHECK_OUT, false));
+                                    }}
+                                >
+                                    <button type="button" className="ast-icon-btn" title="Complete" aria-label="Complete">
+                                        <CheckCircleOutlined />
+                                    </button>
+                                </Popconfirm>
+                            </>
+                        ) : (
+                            <button
+                                type="button"
+                                className="ast-icon-btn"
+                                title="View"
+                                aria-label="View"
+                                onClick={() => { handleOnClick(actionType.VIEW, row); }}
+                            >
+                                <EyeOutlined />
+                            </button>
+                        )}
+                    </div>
+                );
             },
         },
     ]);
@@ -619,20 +658,25 @@ const Task = (props: IProps) => {
 
             <div className="ast-page">
                 <header className="ast-heading">
-                    <div>
-                        <h1>Tasks</h1>
-                        <p>Track scheduled work across Pending, In Progress and Completed</p>
+                    <div style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 0 }}>
+                        <span className="ast-emblem" aria-hidden>
+                            <CheckSquareOutlined />
+                        </span>
+                        <div>
+                            <h1>Tasks</h1>
+                            <p>Track scheduled work across Pending, In Progress and Completed</p>
+                        </div>
                     </div>
                     <button type="button" className="ast-primary" onClick={() => history.push("/schedule-tasks")}>
                         <CalendarOutlined /> Schedule tasks
                     </button>
                 </header>
 
-                <section className="ast-metrics">
+                <section className="ast-metrics" aria-label="Task summary">
                     {metrics.map(([label, value, tone]) => (
                         <article key={label} className={`ast-metric ${tone}`.trim()}>
-                            <strong>{value}</strong>
                             <span>{label}</span>
+                            <strong>{value}</strong>
                         </article>
                     ))}
                 </section>

@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Param, Patch, Post, Body, Res, Request, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, Param, Patch, Post, Body, Query, Res, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { customHttpCode } from '../helpers/util';
@@ -40,9 +40,25 @@ export class AdminPersonnelController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Get()
-  async list(@Res() res, @Request() req) {
+  async list(@Res() res, @Request() req, @Query('status') status?: string) {
     const user: IUserInfo = req.user;
-    return customHttpCode(res, await this.service.list(user));
+    return customHttpCode(res, await this.service.list(user, status));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get('deleted/count')
+  async deletedCount(@Res() res, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.service.countDeletedTab(user));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Patch(':id/restore')
+  async restore(@Res() res, @Request() req, @Param('id') id: string) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.service.restore(user, +id));
   }
 
   @UseGuards(JwtAuthGuard)

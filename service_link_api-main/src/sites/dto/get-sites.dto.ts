@@ -22,6 +22,12 @@ export class GetSitesDto extends BaseRequest {
     @ApiProperty({ default: '' })
     staffId: string
 
+    @ApiProperty({ required: false, description: 'active | deleted (admin Deleted tab)' })
+    status?: string
+
+    @ApiProperty({ required: false, description: '1 | true — Deleted tab (same as status=deleted)' })
+    includeDeleted?: string | boolean
+
 }
 
 export class GetStaffsBySiteDto {

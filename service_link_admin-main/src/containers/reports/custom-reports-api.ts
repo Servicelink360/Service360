@@ -99,6 +99,38 @@ export async function fetchCustomReportById(reportId: number) {
   return res?.code === 1 ? res.data : null;
 }
 
+export type CustomReportSummaryBucket = { name: string; count: number };
+
+export type CustomReportSummary = {
+  total: number;
+  services: CustomReportSummaryBucket[];
+  companies: CustomReportSummaryBucket[];
+};
+
+export async function fetchCustomReportsSummary(): Promise<CustomReportSummary> {
+  const res = await callAPIAsync(
+    serviceType.COMMON,
+    `${endPoint.USER_TASKS}/customReportsSummary`,
+    "GET",
+    {},
+  );
+  if (res?.code !== 1 || !res.data) {
+    return { total: 0, services: [], companies: [] };
+  }
+  const mapBuckets = (rows: any[]): CustomReportSummaryBucket[] =>
+    (Array.isArray(rows) ? rows : [])
+      .map((row) => ({
+        name: String(row?.name ?? "").trim(),
+        count: +(row?.count ?? 0),
+      }))
+      .filter((row) => row.name && row.count > 0);
+  return {
+    total: +(res.data.total ?? 0),
+    services: mapBuckets(res.data.services),
+    companies: mapBuckets(res.data.companies),
+  };
+}
+
 export async function fetchCustomReportDeletedCount(
   filters: CustomReportListFilters & { templateCategory?: string },
   staffId?: number,
