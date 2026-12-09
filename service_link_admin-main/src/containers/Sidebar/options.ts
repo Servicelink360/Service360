@@ -165,7 +165,7 @@ export const staffNavGroups: NavGroupDef[] = [
 	},
 	{
 		id: 'nav-staff',
-		label: 'sidebar.navStaffManagement',
+		label: 'sidebar.navTrainingSafety',
 		color: '#ce9aff',
 		section: 'workspace',
 		icon: 'icon-training',
