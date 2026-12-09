@@ -54,12 +54,17 @@ const hawbReducer = (state = initialState, action: any) => {
             return {
                 ...initialState,
             }
-        case actions.MODAL:
+        case actions.MODAL: {
+            const payload =
+                action.payload && typeof action.payload === 'object'
+                    ? action.payload
+                    : { modalType: null, row: null };
             return {
                 ...state,
-                modalType: action.payload.modalType,
-                row: action.payload.row,
-            }
+                modalType: payload.modalType ?? null,
+                row: payload.row ?? null,
+            };
+        }
 
         case actions.GET_INFO_SUCCESS:
             return {

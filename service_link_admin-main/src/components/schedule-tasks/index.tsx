@@ -7,8 +7,9 @@ import {
 } from '@app/components/common/Common.styles'
 import TextArea from '@app/components/common/FormItem/TextArea'
 import { BodyModalWrap } from '@app/components/common/modal.style'
-import { dateServerFormat, dateTimeFormat } from '@app/config/data.config'
+import { dateServerFormat } from '@app/config/data.config'
 import { sprintf } from '@app/lib/helpers/utility'
+import { formatAuDateTime } from '@app/library/helpers/australianDatetime'
 import actions from '@app/redux/tasks/actions'
 import { Button, Checkbox, Col, Form, Modal, Row, DatePicker, Tooltip, Input } from 'antd'
 import moment from 'moment'
@@ -23,6 +24,25 @@ import serviceType from '../../constants/serviceType'
 import endPoint from '../../constants/endPoint'
 import { boolStatus, userType } from '../../constants/statusUser'
 import { notification } from '@app/components'
+import '../common/s360-form-modal.css'
+
+const Section = ({
+    title,
+    note,
+    children,
+}: {
+    title: string
+    note?: string
+    children: React.ReactNode
+}) => (
+    <section className="s360-user-section">
+        <header className="s360-user-section-head">
+            <h3>{title}</h3>
+            {note ? <p>{note}</p> : null}
+        </header>
+        {children}
+    </section>
+)
 
 /** Job site Select value for a custom / free-text site (not a real sites.id). */
 const OTHER_JOB_SITE = '__other__'
@@ -355,300 +375,345 @@ const Index = (props: IProps) => {
 
 
     const ActionBTN = () => {
-        return (<>
-            <ActionHeaderModalWrap>
-                <ActionBtn
-                    type="primary"
-                    icon={<SaveOutlined />}
-                    onClick={() => {
-                        onFinishSave(false)
-                        // setChanged(false)
-                    }}
-                    disabled={!changed}
-                    loading={loadingAction}
-                >
-                    {intl.formatMessage({ id: 'button.Save' })}
-                </ActionBtn>
-                <ActionBtn
-                    type="secondary"
-                    icon={<CloseCircleOutlined />}
-                    onClick={() => dispatch({ type: actions.MODAL, payload: '' })}
-                >
-                    {intl.formatMessage({ id: 'button.Close' })}
-                </ActionBtn>
-            </ActionHeaderModalWrap>
-        </>)
+        return (
+            <div className="s360-user-modal-actions">
+                <ActionHeaderModalWrap>
+                    <ActionBtn
+                        type="primary"
+                        icon={<SaveOutlined />}
+                        onClick={() => {
+                            onFinishSave(false)
+                        }}
+                        disabled={!changed}
+                        loading={loadingAction}
+                    >
+                        {intl.formatMessage({ id: 'button.Save' })}
+                    </ActionBtn>
+                    <ActionBtn
+                        type="secondary"
+                        icon={<CloseCircleOutlined />}
+                        onClick={() => dispatch({ type: actions.MODAL, payload: { modalType: null, row: null } })}
+                    >
+                        {intl.formatMessage({ id: 'button.Close' })}
+                    </ActionBtn>
+                </ActionHeaderModalWrap>
+            </div>
+        )
     }
 
     return (
         <Modal
+            className="s360-user-modal"
             open={Boolean(modalType)}
-            onCancel={() => dispatch({ type: actions.MODAL, payload: null })}
+            onCancel={() => dispatch({ type: actions.MODAL, payload: { modalType: null, row: null } })}
             title={title}
-            closable={false}
-            width={560}
-            style={{ top: 24 }}
+            closable
+            maskClosable={false}
+            width={720}
+            style={{ top: 48 }}
             footer={null}
             destroyOnClose
         >
-            <BodyModalWrap>
+            <BodyModalWrap className="s360-user-modal-body">
                 <Form
                     form={form}
                     onFieldsChange={() => {
                         setChanged(true)
                     }}
                     validateMessages={validateMessages}
-                    style={{ width: '100%' }} layout="vertical"
+                    style={{ width: '100%' }}
+                    layout="vertical"
                     className="add-task-form"
+                    requiredMark="optional"
                 >
-                    {
-                        modalType !== actionType.UPDATE_TASK ? <>
-                            <Row gutter={[12, 4]}>
-                                {/* 1–2: place */}
-                                <Col span={12} xs={24} sm={12}>
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='siteId'
-                                            allowClear={true}
-                                            label={"Sites"}
-                                            options={siteOptions}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'name'}
-                                            isRequired={true}
-                                            onChange={async (value) => {
-                                                form.setFieldsValue({
-                                                    staffId: null,
-                                                    serviceId: null,
-                                                    customerId: null,
-                                                    siteName: '',
-                                                    siteAddress: '',
-                                                });
-                                                setStaffs([]);
-                                                setCustomers([]);
-                                                if (!value) {
-                                                    setServices([]);
-                                                    return;
-                                                }
-                                                if (isOtherJobSite(value.id)) {
-                                                    await loadAllServices();
-                                                    return;
-                                                }
-                                                const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getServicesBySite", 'GET', { siteId: value.id });
-                                                if (res && res.data) {
-                                                    setServices(res.data)
-                                                } else {
-                                                    setServices([])
-                                                }
-                                            }}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col span={12} xs={24} sm={12}>
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='serviceId'
-                                            allowClear={true}
-                                            label={"Service"}
-                                            options={services.map(c => {
-                                                const n = { ...c };
-                                                if (items.findIndex(t => t.serviceId === c.id) > -1) {
-                                                    n.disabled = true
-                                                }
-                                                return n;
-                                            })}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'name'}
-                                            isRequired={true}
-                                            disable={!siteIdWatch}
-                                            onChange={async (value) => {
-                                                form.setFieldsValue({ staffId: null, customerId: null });
-                                                setStaffs([]);
-                                                if (!value) {
-                                                    setCustomers([]);
-                                                    return;
-                                                }
-                                                if (isOtherJobSite(form.getFieldValue('siteId'))) {
-                                                    await loadOtherSiteCustomers();
-                                                    return;
-                                                }
-                                                const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getCustomersBySite", 'GET', { siteId: form.getFieldValue('siteId'), serviceId: value.id });
-                                                if (res && res.data) {
-                                                    setCustomers(res.data)
-                                                } else {
-                                                    setCustomers([])
-                                                }
-                                            }}
-                                        />
-                                    </Fieldset>
-                                </Col>
-
-                                {isOtherSite ? (
-                                    <>
-                                        <Col span={12} xs={24} sm={12}>
-                                            <Fieldset>
-                                                <Form.Item name="siteName" label="Site name">
-                                                    <Input
-                                                        placeholder="Enter site name"
-                                                        onChange={() => setChanged(true)}
-                                                    />
-                                                </Form.Item>
-                                            </Fieldset>
-                                        </Col>
-                                        <Col span={12} xs={24} sm={12}>
-                                            <Fieldset>
-                                                <Form.Item name="siteAddress" label="Site address">
-                                                    <Input
-                                                        placeholder="Enter site address"
-                                                        onChange={() => setChanged(true)}
-                                                    />
-                                                </Form.Item>
-                                            </Fieldset>
-                                        </Col>
-                                    </>
-                                ) : null}
-
-                                {/* 3–4: who */}
-                                <Col span={12} xs={24} sm={12}>
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='customerId'
-                                            allowClear={false}
-                                            label={"Customer"}
-                                            options={customers.map(c => {
-                                                const label =
-                                                    String(c.companyName || c.name || c.fullName || '').trim();
-                                                const n = {
-                                                    ...c,
-                                                    name: label,
-                                                    companyName: label,
-                                                };
-                                                if (items.findIndex(t => t.customerId === c.id) > -1) {
-                                                    n.disabled = true
-                                                }
-                                                return n;
-                                            })}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'companyName'}
-                                            isRequired={true}
-                                            disable={!serviceIdWatch}
-                                            onChange={(data) => {
-                                                form.setFieldsValue({ staffId: null });
-                                                getStaff(form.getFieldValue('siteId'), form.getFieldValue('serviceId'), data.id)
-                                            }}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col span={12} xs={24} sm={12}>
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='staffId'
-                                            allowClear={true}
-                                            label={"Staff"}
-                                            options={staffs}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'fullName'}
-                                            isRequired={true}
-                                            disable={!customerIdWatch}
-                                        />
-                                    </Fieldset>
-                                </Col>
-
-                                {modalType === actionType.UPDATE ? (
-                                    <Col span={24}>
+                    {modalType !== actionType.UPDATE_TASK ? (
+                        <>
+                            <Section title="Location" note="Job site and service for this task.">
+                                <Row gutter={[16, 0]}>
+                                    <Col md={12} sm={12} xs={24}>
                                         <Fieldset>
                                             <FormSelect
-                                                name='reportTemplateId'
+                                                name='siteId'
                                                 allowClear={true}
-                                                label={"Report template"}
-                                                options={reportTemplates ? reportTemplates.map(c => {
-                                                    const n = { ...c };
-                                                    if (items.findIndex(t => t.reportTemplateId === c.id) > -1) {
-                                                        n.disabled = true
-                                                    }
-                                                    return n;
-                                                }) : []}
+                                                label={"Site"}
+                                                options={siteOptions}
                                                 className="break-line"
                                                 optionValue={'id'}
                                                 optionLabel={'name'}
-                                                isRequired={false}
+                                                isRequired={true}
+                                                onChange={async (value) => {
+                                                    form.setFieldsValue({
+                                                        staffId: null,
+                                                        serviceId: null,
+                                                        customerId: null,
+                                                        siteName: '',
+                                                        siteAddress: '',
+                                                    });
+                                                    setStaffs([]);
+                                                    setCustomers([]);
+                                                    if (!value) {
+                                                        setServices([]);
+                                                        return;
+                                                    }
+                                                    if (isOtherJobSite(value.id)) {
+                                                        await loadAllServices();
+                                                        return;
+                                                    }
+                                                    const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getServicesBySite", 'GET', { siteId: value.id });
+                                                    if (res && res.data) {
+                                                        setServices(res.data)
+                                                    } else {
+                                                        setServices([])
+                                                    }
+                                                }}
                                             />
                                         </Fieldset>
                                     </Col>
-                                ) : null}
-
-                                {/* 5: when — two compact pickers */}
-                                <Col span={12} xs={24} sm={12}>
-                                    <Fieldset>
-                                        <Form.Item
-                                            name="startAt"
-                                            label={recurring ? 'First day start' : 'Start'}
-                                            className="break-line"
-                                            rules={[{ required: true, message: intl.formatMessage({ id: 'form.error.short.Required' }) }]}
-                                        >
-                                            <DatePicker
-                                                showTime={{ format: 'HH:mm' }}
-                                                format="DD/MM/YYYY HH:mm"
-                                                style={{ width: '100%' }}
-                                                disabledDate={disabledStartDate}
-                                                placeholder="Start"
+                                    <Col md={12} sm={12} xs={24}>
+                                        <Fieldset>
+                                            <FormSelect
+                                                name='serviceId'
+                                                allowClear={true}
+                                                label={"Service"}
+                                                options={services.map(c => {
+                                                    const n = { ...c };
+                                                    if (items.findIndex(t => t.serviceId === c.id) > -1) {
+                                                        n.disabled = true
+                                                    }
+                                                    return n;
+                                                })}
+                                                className="break-line"
+                                                optionValue={'id'}
+                                                optionLabel={'name'}
+                                                isRequired={true}
+                                                disable={!siteIdWatch}
+                                                onChange={async (value) => {
+                                                    form.setFieldsValue({ staffId: null, customerId: null });
+                                                    setStaffs([]);
+                                                    if (!value) {
+                                                        setCustomers([]);
+                                                        return;
+                                                    }
+                                                    if (isOtherJobSite(form.getFieldValue('siteId'))) {
+                                                        await loadOtherSiteCustomers();
+                                                        return;
+                                                    }
+                                                    const res = await callAPIAsync(serviceType.COMMON, endPoint.JOB_SITES + "/getCustomersBySite", 'GET', { siteId: form.getFieldValue('siteId'), serviceId: value.id });
+                                                    if (res && res.data) {
+                                                        setCustomers(res.data)
+                                                    } else {
+                                                        setCustomers([])
+                                                    }
+                                                }}
                                             />
-                                        </Form.Item>
-                                    </Fieldset>
-                                </Col>
-                                <Col span={12} xs={24} sm={12}>
-                                    <Fieldset>
-                                        <Form.Item
-                                            name="endAt"
-                                            label={recurring ? 'Last day end' : 'End'}
-                                            className="break-line"
-                                            rules={[{ required: true, message: intl.formatMessage({ id: 'form.error.short.Required' }) }]}
-                                        >
-                                            <DatePicker
-                                                showTime={{ format: 'HH:mm' }}
-                                                format="DD/MM/YYYY HH:mm"
-                                                style={{ width: '100%' }}
-                                                disabledDate={disabledEndDate}
-                                                placeholder="End"
-                                            />
-                                        </Form.Item>
-                                    </Fieldset>
-                                </Col>
+                                        </Fieldset>
+                                    </Col>
+                                    {isOtherSite ? (
+                                        <>
+                                            <Col md={12} sm={12} xs={24}>
+                                                <Fieldset>
+                                                    <Form.Item name="siteName" label="Site name">
+                                                        <Input
+                                                            placeholder="Enter site name"
+                                                            onChange={() => setChanged(true)}
+                                                        />
+                                                    </Form.Item>
+                                                </Fieldset>
+                                            </Col>
+                                            <Col md={12} sm={12} xs={24}>
+                                                <Fieldset>
+                                                    <Form.Item name="siteAddress" label="Site address">
+                                                        <Input
+                                                            placeholder="Enter site address"
+                                                            onChange={() => setChanged(true)}
+                                                        />
+                                                    </Form.Item>
+                                                </Fieldset>
+                                            </Col>
+                                        </>
+                                    ) : null}
+                                </Row>
+                            </Section>
 
-                                {/* 6–7: recurrence + notify */}
-                                {modalType === actionType.ADD ? (
-                                    <>
-                                        <Col span={12} xs={24} sm={12}>
+                            <Section title="Assignment" note="Who the task is for and who will do it.">
+                                <Row gutter={[16, 0]}>
+                                    <Col md={12} sm={12} xs={24}>
+                                        <Fieldset>
+                                            <FormSelect
+                                                name='customerId'
+                                                allowClear={false}
+                                                label={"Customer"}
+                                                options={customers.map(c => {
+                                                    const label =
+                                                        String(c.companyName || c.name || c.fullName || '').trim();
+                                                    const n = {
+                                                        ...c,
+                                                        name: label,
+                                                        companyName: label,
+                                                    };
+                                                    if (items.findIndex(t => t.customerId === c.id) > -1) {
+                                                        n.disabled = true
+                                                    }
+                                                    return n;
+                                                })}
+                                                className="break-line"
+                                                optionValue={'id'}
+                                                optionLabel={'companyName'}
+                                                isRequired={true}
+                                                disable={!serviceIdWatch}
+                                                onChange={(data) => {
+                                                    form.setFieldsValue({ staffId: null });
+                                                    getStaff(form.getFieldValue('siteId'), form.getFieldValue('serviceId'), data.id)
+                                                }}
+                                            />
+                                        </Fieldset>
+                                    </Col>
+                                    <Col md={12} sm={12} xs={24}>
+                                        <Fieldset>
+                                            <FormSelect
+                                                name='staffId'
+                                                allowClear={true}
+                                                label={"Staff"}
+                                                options={staffs}
+                                                className="break-line"
+                                                optionValue={'id'}
+                                                optionLabel={'fullName'}
+                                                isRequired={true}
+                                                disable={!customerIdWatch}
+                                            />
+                                        </Fieldset>
+                                    </Col>
+                                    {modalType === actionType.UPDATE ? (
+                                        <Col span={24}>
                                             <Fieldset>
                                                 <FormSelect
-                                                    name='recurring'
-                                                    allowClear={false}
-                                                    defaultValue={2}
-                                                    label="Recurring"
-                                                    options={boolStatus}
+                                                    name='reportTemplateId'
+                                                    allowClear={true}
+                                                    label={"Report template"}
+                                                    options={reportTemplates ? reportTemplates.map(c => {
+                                                        const n = { ...c };
+                                                        if (items.findIndex(t => t.reportTemplateId === c.id) > -1) {
+                                                            n.disabled = true
+                                                        }
+                                                        return n;
+                                                    }) : []}
                                                     className="break-line"
                                                     optionValue={'id'}
                                                     optionLabel={'name'}
-                                                    isRequired={true}
-                                                    onChange={(option) => {
-                                                        const yes = pickId(option) === 1 || option?.id === 1;
-                                                        setRecurring(yes);
-                                                        if (!yes) setRecurDays([]);
-                                                        setChanged(true);
-                                                    }}
+                                                    isRequired={false}
                                                 />
                                             </Fieldset>
                                         </Col>
-                                        <Col span={12} xs={24} sm={12}>
+                                    ) : null}
+                                </Row>
+                            </Section>
+
+                            <Section title="Schedule" note="When the task starts and ends.">
+                                <Row gutter={[16, 0]}>
+                                    <Col md={12} sm={12} xs={24}>
+                                        <Fieldset>
+                                            <Form.Item
+                                                name="startAt"
+                                                label={recurring ? 'First day start' : 'Start'}
+                                                className="break-line"
+                                                rules={[{ required: true, message: intl.formatMessage({ id: 'form.error.short.Required' }) }]}
+                                            >
+                                                <DatePicker
+                                                    showTime={{ format: 'HH:mm' }}
+                                                    format="DD/MM/YYYY HH:mm"
+                                                    style={{ width: '100%' }}
+                                                    disabledDate={disabledStartDate}
+                                                    placeholder="Start"
+                                                />
+                                            </Form.Item>
+                                        </Fieldset>
+                                    </Col>
+                                    <Col md={12} sm={12} xs={24}>
+                                        <Fieldset>
+                                            <Form.Item
+                                                name="endAt"
+                                                label={recurring ? 'Last day end' : 'End'}
+                                                className="break-line"
+                                                rules={[{ required: true, message: intl.formatMessage({ id: 'form.error.short.Required' }) }]}
+                                            >
+                                                <DatePicker
+                                                    showTime={{ format: 'HH:mm' }}
+                                                    format="DD/MM/YYYY HH:mm"
+                                                    style={{ width: '100%' }}
+                                                    disabledDate={disabledEndDate}
+                                                    placeholder="End"
+                                                />
+                                            </Form.Item>
+                                        </Fieldset>
+                                    </Col>
+                                    {modalType === actionType.ADD ? (
+                                        <>
+                                            <Col md={12} sm={12} xs={24}>
+                                                <Fieldset>
+                                                    <FormSelect
+                                                        name='recurring'
+                                                        allowClear={false}
+                                                        defaultValue={2}
+                                                        label="Recurring"
+                                                        options={boolStatus}
+                                                        className="break-line"
+                                                        optionValue={'id'}
+                                                        optionLabel={'name'}
+                                                        isRequired={true}
+                                                        onChange={(option) => {
+                                                            const yes = pickId(option) === 1 || option?.id === 1;
+                                                            setRecurring(yes);
+                                                            if (!yes) setRecurDays([]);
+                                                            setChanged(true);
+                                                        }}
+                                                    />
+                                                </Fieldset>
+                                            </Col>
+                                            <Col md={12} sm={12} xs={24}>
+                                                <Fieldset>
+                                                    <FormSelect
+                                                        name='notifiesStaff'
+                                                        allowClear={true}
+                                                        defaultValue={2}
+                                                        label={"Notify staff"}
+                                                        options={boolStatus}
+                                                        className="break-line"
+                                                        optionValue={'id'}
+                                                        optionLabel={'name'}
+                                                        isRequired={true}
+                                                    />
+                                                </Fieldset>
+                                            </Col>
+                                            {recurring ? (
+                                                <Col span={24}>
+                                                    <Fieldset>
+                                                        <div className="s360-user-section-head" style={{ marginBottom: 8 }}>
+                                                            <h3 style={{ fontSize: 12 }}>Days to recur</h3>
+                                                        </div>
+                                                        <div className="s360-user-recur-days">
+                                                            {WEEK_DAYS.map((day) => (
+                                                                <Button
+                                                                    key={day.id}
+                                                                    size="small"
+                                                                    type={recurDays.includes(day.id) ? 'primary' : 'default'}
+                                                                    onClick={() => toggleRecurDay(day.id)}
+                                                                >
+                                                                    {day.label}
+                                                                </Button>
+                                                            ))}
+                                                        </div>
+                                                    </Fieldset>
+                                                </Col>
+                                            ) : null}
+                                        </>
+                                    ) : (
+                                        <Col md={12} sm={12} xs={24}>
                                             <Fieldset>
                                                 <FormSelect
                                                     name='notifiesStaff'
                                                     allowClear={true}
                                                     defaultValue={2}
-                                                    label={"Notifies the staff"}
+                                                    label={"Notify staff"}
                                                     options={boolStatus}
                                                     className="break-line"
                                                     optionValue={'id'}
@@ -657,109 +722,72 @@ const Index = (props: IProps) => {
                                                 />
                                             </Fieldset>
                                         </Col>
-                                        {recurring ? (
-                                            <Col span={24}>
-                                                <Fieldset>
-                                                    <div style={{ marginBottom: 8, fontWeight: 500 }}>Days to recur</div>
-                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                                                        {WEEK_DAYS.map((day) => (
-                                                            <Button
-                                                                key={day.id}
-                                                                size="small"
-                                                                type={recurDays.includes(day.id) ? 'primary' : 'default'}
-                                                                onClick={() => toggleRecurDay(day.id)}
-                                                            >
-                                                                {day.label}
-                                                            </Button>
-                                                        ))}
-                                                    </div>
-                                                </Fieldset>
-                                            </Col>
-                                        ) : null}
-                                    </>
-                                ) : (
-                                    <Col span={12} xs={24} sm={12}>
+                                    )}
+                                </Row>
+                            </Section>
+
+                            <Section title="Notes & options">
+                                <Row gutter={[16, 0]}>
+                                    <Col span={24}>
+                                        <div className="s360-user-login-opt">
+                                            <Form.Item
+                                                name="mediaRequired"
+                                                valuePropName="checked"
+                                                initialValue={false}
+                                                style={{ marginBottom: 0 }}
+                                            >
+                                                <Checkbox onChange={() => setChanged(true)}>
+                                                    Media required{' '}
+                                                    <Tooltip title="If selected, the staff will need to attach media images upon completing the task.">
+                                                        <QuestionCircleOutlined style={{ color: '#8c8c8c' }} />
+                                                    </Tooltip>
+                                                </Checkbox>
+                                            </Form.Item>
+                                        </div>
+                                    </Col>
+                                    <Col span={24}>
                                         <Fieldset>
-                                            <FormSelect
-                                                name='notifiesStaff'
-                                                allowClear={true}
-                                                defaultValue={2}
-                                                label={"Notifies the staff"}
-                                                options={boolStatus}
+                                            <TextArea
                                                 className="break-line"
-                                                optionValue={'id'}
-                                                optionLabel={'name'}
-                                                isRequired={true}
+                                                name="description"
+                                                label={intl.formatMessage({ id: 'form.label.description' })}
+                                                isRequired={false}
+                                                Max={300}
+                                                rows={3}
                                             />
                                         </Fieldset>
                                     </Col>
-                                )}
-
-                                <Col span={24}>
-                                    <Fieldset>
-                                        <Form.Item
-                                            name="mediaRequired"
-                                            valuePropName="checked"
-                                            initialValue={false}
-                                            style={{ marginBottom: 8 }}
-                                        >
-                                            <Checkbox onChange={() => setChanged(true)}>
-                                                Media required{' '}
-                                                <Tooltip title="If selected, the staff will need to attach media images upon completing the task.">
-                                                    <QuestionCircleOutlined style={{ color: '#8c8c8c' }} />
-                                                </Tooltip>
-                                            </Checkbox>
-                                        </Form.Item>
-                                    </Fieldset>
-                                </Col>
-
-                                {/* notes */}
-                                <Col span={24}>
-                                    <Fieldset>
-                                        <TextArea
-                                            className="break-line"
-                                            name="description"
-                                            label={intl.formatMessage({ id: 'form.label.description' })}
-                                            isRequired={false}
-                                            Max={300}
-                                            rows={3}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                            </Row>
-                        </> : <></>
-                    }
-
+                                </Row>
+                            </Section>
+                        </>
+                    ) : null}
                 </Form>
             </BodyModalWrap>
-            <FooterModalWrap style={{ borderTop: '1px solid rgb(240, 240, 240)' }}>
-                <Row justify="start" align="bottom">
-                    <Col md={12} sm={12} xs={24} style={{ display: 'flex', alignItems: 'center' }}>
+            <FooterModalWrap className="s360-user-modal-footer">
+                <Row justify="space-between" align="middle" gutter={[12, 8]}>
+                    <Col xs={24} md={12}>
                         {data ? (
                             <div>
-                                <p style={{ fontSize: 12 }}>
+                                <p className="meta">
                                     {data?.createdUser &&
                                         sprintf(intl.formatMessage({ id: 'modal.createdInformation' }), {
                                             name: data?.createdUser?.fullName,
-                                            datetime: moment(data?.createdAt).utcOffset("+10:00").format(dateTimeFormat),
+                                            datetime: formatAuDateTime(data?.createdAt),
                                         })}
                                 </p>
-                                <p style={{ fontSize: 12 }}>
+                                <p className="meta">
                                     {data?.updatedUser
                                         ? sprintf(intl.formatMessage({ id: 'modal.updatedInformation' }), {
-                                            name: data?.createdUser?.fullName,
-                                            datetime: moment(data?.updatedAt).utcOffset("+10:00").format(dateTimeFormat),
+                                            name: data?.updatedUser?.fullName || data?.createdUser?.fullName,
+                                            datetime: formatAuDateTime(data?.updatedAt),
                                         })
                                         : null}
                                 </p>
                             </div>
                         ) : null}
                     </Col>
-                    <Col md={12} sm={12} xs={24} style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                        {/* <Divider  /> */}
-                        <Row justify="end">
-                            <ActionBTN />
-                        </Row>
+                    <Col xs={24} md={12}>
+                        <ActionBTN />
                     </Col>
                 </Row>
             </FooterModalWrap>

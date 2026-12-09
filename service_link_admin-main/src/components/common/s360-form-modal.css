@@ -1,0 +1,166 @@
+/* Shared Service360 form modal chrome (staff, task, etc.) */
+.s360-user-modal .ant-modal-content {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.s360-user-modal .ant-modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #e5ebe7;
+  background: #f7faf8;
+}
+
+.s360-user-modal .ant-modal-title {
+  font-size: 18px;
+  font-weight: 650;
+  color: #083d29;
+}
+
+.s360-user-modal .ant-modal-body {
+  padding: 0;
+}
+
+.s360-user-modal-body {
+  padding: 18px 20px 8px;
+  background: #f5f7f6;
+  overflow: visible;
+}
+
+.s360-user-section {
+  margin-bottom: 14px;
+  padding: 14px 16px 6px;
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(16, 55, 35, 0.04);
+}
+
+.s360-user-section-head {
+  margin: 0 0 12px;
+}
+
+.s360-user-section-head h3 {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 650;
+  color: #083d29;
+  letter-spacing: -0.01em;
+}
+
+.s360-user-section-head p {
+  margin: 0;
+  font-size: 12px;
+  color: #65736d;
+  line-height: 1.35;
+}
+
+.s360-user-section .ant-form-item {
+  margin-bottom: 12px !important;
+}
+
+.s360-user-section .ant-form-item-label {
+  padding-bottom: 2px !important;
+}
+
+.s360-user-section .ant-form-item-label > label {
+  font-size: 12px !important;
+  font-weight: 600;
+  color: #58665f !important;
+}
+
+.s360-user-login-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #dce5df;
+  background: #f3faf5;
+}
+
+.s360-user-login-opt .ant-checkbox-wrapper {
+  font-weight: 600;
+  color: #146438;
+}
+
+.s360-user-recur-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.s360-user-modal-footer {
+  padding: 12px 20px;
+  border-top: 1px solid #e5ebe7;
+  background: #fff;
+}
+
+.s360-user-modal-footer .meta {
+  margin: 0;
+  font-size: 12px;
+  color: #65736d;
+  line-height: 1.4;
+}
+
+.s360-user-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Dense form modal — keep full form on one screen (invoice) */
+.s360-user-modal--fit .ant-modal-header {
+  padding: 10px 16px;
+}
+
+.s360-user-modal--fit .ant-modal-title {
+  font-size: 16px;
+}
+
+.s360-user-modal--fit .s360-user-modal-body {
+  padding: 10px 14px 4px;
+}
+
+.s360-user-modal--fit .s360-user-section {
+  margin-bottom: 8px;
+  padding: 8px 12px 2px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.s360-user-modal--fit .s360-user-section-head {
+  margin: 0 0 6px;
+}
+
+.s360-user-modal--fit .s360-user-section-head h3 {
+  font-size: 13px;
+}
+
+.s360-user-modal--fit .s360-user-section-head p {
+  display: none;
+}
+
+.s360-user-modal--fit .s360-user-section .ant-form-item {
+  margin-bottom: 8px !important;
+}
+
+.s360-user-modal--fit .s360-user-section .ant-form-item-label {
+  padding-bottom: 0 !important;
+}
+
+.s360-user-modal--fit .s360-user-section .ant-form-item-label > label {
+  font-size: 11px !important;
+  height: auto;
+}
+
+.s360-user-modal--fit .s360-user-login-opt {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+}
+
+.s360-user-modal--fit .s360-user-modal-footer {
+  padding: 8px 16px;
+}

@@ -3,22 +3,36 @@ import { dateFormat } from '@app/config/data.config';
 import urlConfig from '@app/config/site.config';
 import useMobilePortrait from '@app/lib/hooks/useMobilePortrait';
 import {
+  BankOutlined,
+  CalendarOutlined,
+  CloseOutlined,
   DeleteOutlined,
+  DollarOutlined,
   EditOutlined,
+  EnvironmentOutlined,
   EyeOutlined,
   FileOutlined,
   FilePdfOutlined,
   FileTextOutlined,
+  FlagOutlined,
+  FormOutlined,
+  LinkOutlined,
+  PaperClipOutlined,
   PlusOutlined,
+  SaveOutlined,
   SearchOutlined,
+  SendOutlined,
+  TagOutlined,
+  TeamOutlined,
   UndoOutlined,
-  UploadOutlined,
+  AppstoreOutlined,
+  InboxOutlined,
 } from '@ant-design/icons';
 import {
   Button,
+  Checkbox,
   Col,
   DatePicker,
-  Descriptions,
   Empty,
   Form,
   Input,
@@ -28,7 +42,6 @@ import {
   Popconfirm,
   Row,
   Select,
-  Switch,
   Table,
   Tabs,
   Tag,
@@ -47,8 +60,30 @@ import serviceType from '../../constants/serviceType';
 import { userType } from '../../constants/statusUser';
 import { callAPIAsync } from '../../library/helpers/api';
 import '../assets/asset-register.css';
+import './invoice-form-modal.css';
 
 const { RangePicker } = DatePicker;
+const { Dragger } = Upload;
+
+const InvoiceFormSection = ({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) => (
+  <section className="s360-invoice-section">
+    <header className="s360-invoice-section-head">
+      <span className="s360-invoice-section-icon" aria-hidden>
+        {icon}
+      </span>
+      <h3>{title}</h3>
+    </header>
+    {children}
+  </section>
+);
 
 type InvoiceListTab = 'all' | 'drafts' | 'outstanding' | 'paid' | 'overdue';
 
@@ -936,9 +971,6 @@ const InvoicesPage: React.FC = () => {
 
   const exclWatch = Form.useWatch('amountExclGst', uploadForm);
   const gstWatch = Form.useWatch('gstAmount', uploadForm);
-  const paidWatch = Form.useWatch('amountPaid', uploadForm);
-  const totalWatch = Form.useWatch('totalInclGst', uploadForm);
-  const outstandingPreview = Math.max(0, money(totalWatch) - money(paidWatch));
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -1173,269 +1205,432 @@ const InvoicesPage: React.FC = () => {
       </div>
 
       <Modal
-        title="Invoice details"
+        className="s360-invoice-view-modal"
+        title={
+          <span className="s360-invoice-view-title">
+            <FileTextOutlined />
+            Invoice Details
+          </span>
+        }
         open={!!viewRow}
         onCancel={() => setViewRow(null)}
-        footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            {viewRow ? (
+        width={720}
+        centered
+        destroyOnClose
+        footer={null}
+      >
+        {viewRow ? (
+          <>
+            <div className="s360-invoice-view-body">
+              <section className="s360-invoice-view-section">
+                <header className="s360-invoice-view-section-head">
+                  <FileTextOutlined />
+                  Invoice Information
+                </header>
+                <div className="s360-invoice-view-section-body">
+                  <div className="s360-invoice-view-grid">
+                    <div className="s360-invoice-view-field">
+                      <span className="label">Invoice No.</span>
+                      <span className="value">
+                        {viewRow.invoiceNumber || `INV-${viewRow.id}`}
+                      </span>
+                    </div>
+                    <div className="s360-invoice-view-field">
+                      <span className="label">
+                        <CalendarOutlined /> Invoice date
+                      </span>
+                      <span className="value">
+                        {viewRow.invoiceDate
+                          ? moment(viewRow.invoiceDate).format(dateFormat)
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className="s360-invoice-view-field">
+                      <span className="label">Customer</span>
+                      <span className="value">
+                        {viewRow.companyName || viewRow.customerName || '—'}
+                      </span>
+                    </div>
+                    <div className="s360-invoice-view-field">
+                      <span className="label">
+                        <CalendarOutlined /> Due date
+                      </span>
+                      <span className="value">
+                        {viewRow.dueDate ? moment(viewRow.dueDate).format(dateFormat) : '—'}
+                      </span>
+                    </div>
+                    <div className="s360-invoice-view-field">
+                      <span className="label">Title</span>
+                      <span className="value">{viewRow.title || '—'}</span>
+                    </div>
+                    <div className="s360-invoice-view-field">
+                      <span className="label">
+                        <FlagOutlined /> Status
+                      </span>
+                      <span className="value">
+                        {statusTag(viewRow.displayStatus || viewRow.status)}
+                      </span>
+                    </div>
+                    <div className="s360-invoice-view-field">
+                      <span className="label">Sender</span>
+                      <span className="value">{invoiceSenderLabel(viewRow)}</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="s360-invoice-view-section">
+                <header className="s360-invoice-view-section-head">
+                  <DollarOutlined />
+                  Amounts
+                </header>
+                <div className="s360-invoice-view-section-body">
+                  <div className="s360-invoice-view-amounts">
+                    <div className="s360-invoice-view-amount-card">
+                      <span className="label">Amount excl. GST</span>
+                      <span className="value">{moneyLabel(viewRow.amountExclGst)}</span>
+                    </div>
+                    <div className="s360-invoice-view-amount-card">
+                      <span className="label">GST</span>
+                      <span className="value">{moneyLabel(viewRow.gstAmount)}</span>
+                    </div>
+                    <div className="s360-invoice-view-amount-card is-total">
+                      <span className="label">Total</span>
+                      <span className="value">{moneyLabel(viewRow.totalInclGst)}</span>
+                    </div>
+                    <div className="s360-invoice-view-amount-card">
+                      <span className="label">Paid</span>
+                      <span className="value">{moneyLabel(viewRow.amountPaid)}</span>
+                    </div>
+                  </div>
+                  <div className="s360-invoice-view-balance">
+                    <span>Balance</span>
+                    <strong>
+                      {moneyLabel(
+                        viewRow.balance != null
+                          ? viewRow.balance
+                          : money(viewRow.totalInclGst) - money(viewRow.amountPaid),
+                      )}
+                    </strong>
+                  </div>
+                </div>
+              </section>
+
+              <section className="s360-invoice-view-section">
+                <header className="s360-invoice-view-section-head">
+                  <FormOutlined />
+                  Notes
+                </header>
+                <div className="s360-invoice-view-section-body">
+                  <p className="s360-invoice-view-notes">
+                    {viewRow.notes?.trim() ? viewRow.notes : 'No notes.'}
+                  </p>
+                </div>
+              </section>
+
+              <section className="s360-invoice-view-section">
+                <header className="s360-invoice-view-section-head">
+                  <PaperClipOutlined />
+                  Files
+                </header>
+                <div className="s360-invoice-view-section-body">
+                  <div className="s360-invoice-view-files">
+                    {parseFileUrls(viewRow.attachFiles).length ? (
+                      parseFileUrls(viewRow.attachFiles).map((url) => (
+                        <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                          <FileOutlined /> {fileLabel(url)}
+                        </a>
+                      ))
+                    ) : (
+                      <span className="empty">No files attached.</span>
+                    )}
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div className="s360-invoice-view-footer">
               <Button
+                className="s360-invoice-btn-ghost"
                 icon={<FilePdfOutlined />}
                 loading={pdfBusyId === +viewRow.id}
                 onClick={() => void handleOpenPdf(viewRow)}
               >
                 PDF
               </Button>
-            ) : null}
-            <Button type="primary" onClick={() => setViewRow(null)}>
-              Close
-            </Button>
-          </div>
-        }
-        width={640}
-      >
-        {viewRow ? (
-          <>
-            <Descriptions column={1} size="small" bordered>
-              <Descriptions.Item label="Invoice No.">
-                {viewRow.invoiceNumber || `INV-${viewRow.id}`}
-              </Descriptions.Item>
-              <Descriptions.Item label="Customer">
-                {viewRow.companyName || viewRow.customerName || '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Title">{viewRow.title || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Invoice date">
-                {viewRow.invoiceDate ? moment(viewRow.invoiceDate).format(dateFormat) : '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Due date">
-                {viewRow.dueDate ? moment(viewRow.dueDate).format(dateFormat) : '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="Amount excl. GST">{moneyLabel(viewRow.amountExclGst)}</Descriptions.Item>
-              <Descriptions.Item label="GST">{moneyLabel(viewRow.gstAmount)}</Descriptions.Item>
-              <Descriptions.Item label="Total">{moneyLabel(viewRow.totalInclGst)}</Descriptions.Item>
-              <Descriptions.Item label="Paid">{moneyLabel(viewRow.amountPaid)}</Descriptions.Item>
-              <Descriptions.Item label="Balance">{moneyLabel(viewRow.balance)}</Descriptions.Item>
-              <Descriptions.Item label="Status">
-                {statusTag(viewRow.displayStatus || viewRow.status)}
-              </Descriptions.Item>
-              <Descriptions.Item label="Sender">{invoiceSenderLabel(viewRow)}</Descriptions.Item>
-              {viewRow.notes ? (
-                <Descriptions.Item label="Notes">{viewRow.notes}</Descriptions.Item>
-              ) : null}
-            </Descriptions>
-            <div style={{ marginTop: 16 }}>
-              <strong>Files</strong>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                {parseFileUrls(viewRow.attachFiles).length
-                  ? parseFileUrls(viewRow.attachFiles).map((url) => (
-                      <a key={url} href={url} target="_blank" rel="noopener noreferrer">
-                        <FileOutlined /> {fileLabel(url)}
-                      </a>
-                    ))
-                  : '—'}
-              </div>
+              <Button
+                type="primary"
+                className="s360-invoice-btn-primary"
+                onClick={() => setViewRow(null)}
+              >
+                Close
+              </Button>
             </div>
           </>
         ) : null}
       </Modal>
 
       <Modal
+        className="s360-invoice-modal"
         title={modalMode === 'edit' ? 'Edit invoice' : 'Add Invoice'}
         open={modalOpen}
         onCancel={closeInvoiceModal}
-        width={720}
+        width={860}
         destroyOnClose
-        footer={[
-          <Button key="cancel" onClick={closeInvoiceModal}>
-            Cancel
-          </Button>,
-          <Button key="draft" loading={saving} onClick={() => void onSave(false)}>
-            Save Draft
-          </Button>,
-          <Button key="issue" type="primary" loading={saving} onClick={() => void onSave(true)}>
-            Save & Issue
-          </Button>,
-        ]}
+        maskClosable={false}
+        closable
+        centered
+        footer={null}
       >
-        <Form form={uploadForm} layout="vertical">
-          <Row gutter={12}>
-            <Col xs={24} md={12}>
-              <Form.Item name="invoiceNumber" label="Invoice Number">
-                <Input placeholder="INV-2026-001" maxLength={64} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              {modalMode === 'edit' ? (
-                <Form.Item label="Company">
-                  <Input disabled value={editingRow?.companyName || editingRow?.customerName || '—'} />
-                </Form.Item>
-              ) : (
-                <Form.Item
-                  name="companyId"
-                  label="Customer Company"
-                  rules={[{ required: true, message: 'Select a company' }]}
-                >
-                  <Select
-                    showSearch
-                    placeholder="Select company"
-                    options={companyOptions}
-                    filterOption={(input, option) =>
-                      String(option?.label ?? '')
-                        .toLowerCase()
-                        .includes(input.toLowerCase())
-                    }
-                  />
-                </Form.Item>
-              )}
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="siteId" label="Job Site">
-                <Select
-                  allowClear
-                  showSearch
-                  placeholder="Select job site"
-                  optionFilterProp="label"
-                  options={sites.map((s: any) => ({
-                    value: +s.id,
-                    label: s.name || s.siteName || String(s.id),
-                  }))}
-                  onChange={(value) => {
-                    uploadForm.setFieldsValue({ serviceId: undefined });
-                    void loadServicesForSite(value);
-                  }}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="serviceId" label="Service">
-                <Select
-                  allowClear
-                  showSearch
-                  placeholder="Select service"
-                  optionFilterProp="label"
-                  options={services.map((s: any) => ({
-                    value: String(s.id),
-                    label: s.name || s.serviceName || String(s.id),
-                  }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="invoiceDate" label="Invoice Date" rules={[{ required: true }]}>
-                <DatePicker style={{ width: '100%' }} format={dateFormat} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="dueDate" label="Due Date" rules={[{ required: true }]}>
-                <DatePicker style={{ width: '100%' }} format={dateFormat} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="poNumber" label="Purchase Order Number">
-                <Input placeholder="Enter PO number" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="contractReference" label="Contract Reference">
-                <Input placeholder="Enter contract reference" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="servicePeriodFrom" label="Service Period From">
-                <DatePicker style={{ width: '100%' }} format={dateFormat} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="servicePeriodTo" label="Service Period To">
-                <DatePicker style={{ width: '100%' }} format={dateFormat} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item name="amountExclGst" label="Amount excluding GST">
-                <InputNumber style={{ width: '100%' }} min={0} step={0.01} onChange={recalcTotals} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item name="gstAmount" label="GST amount">
-                <InputNumber style={{ width: '100%' }} min={0} step={0.01} onChange={recalcTotals} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item name="totalInclGst" label="Total including GST">
-                <InputNumber style={{ width: '100%' }} min={0} step={0.01} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item name="amountPaid" label="Amount paid">
-                <InputNumber style={{ width: '100%' }} min={0} step={0.01} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label="Outstanding balance">
-                <Input value={moneyLabel(outstandingPreview)} disabled />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item name="status" label="Status">
-                <Select
-                  options={[
-                    { value: 'draft', label: 'Draft' },
-                    { value: 'issued', label: 'Issued / Unpaid' },
-                    { value: 'partially_paid', label: 'Partially Paid' },
-                    { value: 'paid', label: 'Paid' },
-                    { value: 'disputed', label: 'Disputed' },
-                    { value: 'credited', label: 'Credited' },
-                    { value: 'cancelled', label: 'Cancelled' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24}>
-              <Form.Item
-                name="title"
-                label="Description / Title"
-                rules={[{ required: true, message: 'Enter a title' }]}
-              >
-                <Input placeholder="e.g. Invoice June 2026" maxLength={500} />
-              </Form.Item>
-            </Col>
-            <Col xs={24}>
-              <Form.Item name="notes" label="Notes (optional)">
-                <Input.TextArea rows={2} maxLength={2000} />
-              </Form.Item>
-            </Col>
-            <Col xs={24}>
-              <Form.Item name="clientVisible" label="Make invoice visible to customer" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-            </Col>
-            <Col xs={24}>
-              <Form.Item label="Invoice documents">
-                <Upload
-                  multiple
-                  customRequest={uploadFile}
-                  fileList={uploadList}
-                  onChange={({ fileList }) => {
-                    setUploadList(fileList);
-                    const urls = fileList
-                      .filter((f) => f.status === 'done')
-                      .map((f) => String(f.url || f.response?.data || ''))
-                      .filter(Boolean);
-                    setFileUrls(urls);
-                  }}
-                  onRemove={(file) => {
-                    const url = String(file.url || file.response?.data || '');
-                    if (url) setFileUrls((prev) => prev.filter((item) => item !== url));
-                    return true;
-                  }}
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
-                >
-                  <Button icon={<UploadOutlined />}>Click or drag files to upload</Button>
-                </Upload>
-              </Form.Item>
-            </Col>
-          </Row>
-        </Form>
+        <div className="s360-invoice-modal-body">
+          <Form form={uploadForm} layout="vertical" requiredMark size="middle">
+            {/* Preserve fields not shown in the compact chrome */}
+            <Form.Item name="amountPaid" hidden>
+              <InputNumber />
+            </Form.Item>
+            <Form.Item name="clientVisible" hidden valuePropName="checked">
+              <Checkbox />
+            </Form.Item>
+            <Form.Item name="servicePeriodFrom" hidden>
+              <DatePicker />
+            </Form.Item>
+            <Form.Item name="servicePeriodTo" hidden>
+              <DatePicker />
+            </Form.Item>
+
+            <InvoiceFormSection title="Customer & Work" icon={<TeamOutlined />}>
+              <Row gutter={[12, 0]}>
+                <Col xs={24} md={8}>
+                  {modalMode === 'edit' ? (
+                    <Form.Item label="Customer company">
+                      <Input
+                        disabled
+                        prefix={<BankOutlined />}
+                        value={editingRow?.companyName || editingRow?.customerName || '—'}
+                      />
+                    </Form.Item>
+                  ) : (
+                    <Form.Item
+                      name="companyId"
+                      label="Customer company"
+                      rules={[{ required: true, message: 'Select a company' }]}
+                    >
+                      <Select
+                        showSearch
+                        placeholder="Select company"
+                        options={companyOptions}
+                        suffixIcon={<BankOutlined />}
+                        filterOption={(input, option) =>
+                          String(option?.label ?? '')
+                            .toLowerCase()
+                            .includes(input.toLowerCase())
+                        }
+                      />
+                    </Form.Item>
+                  )}
+                </Col>
+                <Col xs={24} md={8}>
+                  <Form.Item name="siteId" label="Job site">
+                    <Select
+                      allowClear
+                      showSearch
+                      placeholder="Select job site"
+                      optionFilterProp="label"
+                      suffixIcon={<EnvironmentOutlined />}
+                      options={sites.map((s: any) => ({
+                        value: +s.id,
+                        label: s.name || s.siteName || String(s.id),
+                      }))}
+                      onChange={(value) => {
+                        uploadForm.setFieldsValue({ serviceId: undefined });
+                        void loadServicesForSite(value);
+                      }}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Form.Item name="serviceId" label="Service">
+                    <Select
+                      allowClear
+                      showSearch
+                      placeholder="Select service"
+                      optionFilterProp="label"
+                      suffixIcon={<AppstoreOutlined />}
+                      options={services.map((s: any) => ({
+                        value: String(s.id),
+                        label: s.name || s.serviceName || String(s.id),
+                      }))}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={10}>
+                  <Form.Item name="invoiceNumber" label="Invoice number">
+                    <Input prefix={<TagOutlined />} placeholder="INV-2026-001" maxLength={64} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={14}>
+                  <Form.Item
+                    name="title"
+                    label="Description / title"
+                    rules={[{ required: true, message: 'Enter a title' }]}
+                  >
+                    <Input
+                      prefix={<FileTextOutlined />}
+                      placeholder="e.g. Invoice June 2026"
+                      maxLength={500}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </InvoiceFormSection>
+
+            <InvoiceFormSection title="Dates & References" icon={<CalendarOutlined />}>
+              <Row gutter={[12, 0]}>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="invoiceDate" label="Invoice date" rules={[{ required: true }]}>
+                    <DatePicker style={{ width: '100%' }} format={dateFormat} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="dueDate" label="Due date" rules={[{ required: true }]}>
+                    <DatePicker style={{ width: '100%' }} format={dateFormat} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="poNumber" label="Purchase order number">
+                    <Input prefix={<FileTextOutlined />} placeholder="Enter PO number" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                  <Form.Item name="contractReference" label="Contract reference">
+                    <Input prefix={<LinkOutlined />} placeholder="Enter contract reference" />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </InvoiceFormSection>
+
+            <InvoiceFormSection title="Amounts" icon={<DollarOutlined />}>
+              <Row gutter={[12, 0]}>
+                <Col xs={12} md={6}>
+                  <Form.Item name="amountExclGst" label="Amount excluding GST">
+                    <InputNumber
+                      style={{ width: '100%' }}
+                      min={0}
+                      step={0.01}
+                      precision={2}
+                      onChange={recalcTotals}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={12} md={6}>
+                  <Form.Item name="gstAmount" label="GST amount">
+                    <InputNumber
+                      style={{ width: '100%' }}
+                      min={0}
+                      step={0.01}
+                      precision={2}
+                      onChange={recalcTotals}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={12} md={6}>
+                  <Form.Item name="totalInclGst" label="Total including GST" className="s360-invoice-total">
+                    <InputNumber
+                      style={{ width: '100%' }}
+                      min={0}
+                      step={0.01}
+                      precision={2}
+                      readOnly
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={12} md={6}>
+                  <Form.Item name="status" label="Status">
+                    <Select
+                      suffixIcon={<FlagOutlined />}
+                      options={[
+                        { value: 'draft', label: 'Draft' },
+                        { value: 'issued', label: 'Issued / Unpaid' },
+                        { value: 'partially_paid', label: 'Partially Paid' },
+                        { value: 'paid', label: 'Paid' },
+                        { value: 'disputed', label: 'Disputed' },
+                        { value: 'credited', label: 'Credited' },
+                        { value: 'cancelled', label: 'Cancelled' },
+                      ]}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </InvoiceFormSection>
+
+            <InvoiceFormSection title="Notes & Documents" icon={<PaperClipOutlined />}>
+              <Row gutter={[12, 0]} align="top">
+                <Col xs={24} md={12}>
+                  <Form.Item name="notes" label="Notes">
+                    <Input.TextArea
+                      rows={4}
+                      maxLength={2000}
+                      placeholder="Add notes, terms or other information..."
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item label="Attachments" className="s360-invoice-drop">
+                    <Dragger
+                      multiple
+                      customRequest={uploadFile}
+                      fileList={uploadList}
+                      onChange={({ fileList }) => {
+                        setUploadList(fileList);
+                        const urls = fileList
+                          .filter((f) => f.status === 'done')
+                          .map((f) => String(f.url || f.response?.data || ''))
+                          .filter(Boolean);
+                        setFileUrls(urls);
+                      }}
+                      onRemove={(file) => {
+                        const url = String(file.url || file.response?.data || '');
+                        if (url) setFileUrls((prev) => prev.filter((item) => item !== url));
+                        return true;
+                      }}
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                    >
+                      <p className="ant-upload-drag-icon">
+                        <InboxOutlined />
+                      </p>
+                      <p className="ant-upload-text">Drag & drop files here or click to browse</p>
+                      <p className="ant-upload-hint">PDF, JPG, PNG, XLSX (max 10 MB)</p>
+                    </Dragger>
+                  </Form.Item>
+                </Col>
+              </Row>
+            </InvoiceFormSection>
+          </Form>
+        </div>
+        <div className="s360-invoice-modal-footer">
+          <div className="s360-invoice-modal-actions">
+            <Button className="s360-invoice-btn-ghost" icon={<CloseOutlined />} onClick={closeInvoiceModal}>
+              Cancel
+            </Button>
+            <Button
+              className="s360-invoice-btn-ghost"
+              icon={<SaveOutlined />}
+              loading={saving}
+              onClick={() => void onSave(false)}
+            >
+              Save Draft
+            </Button>
+            <Button
+              type="primary"
+              className="s360-invoice-btn-primary"
+              icon={<SendOutlined />}
+              loading={saving}
+              onClick={() => void onSave(true)}
+            >
+              Save & Issue
+            </Button>
+          </div>
+        </div>
       </Modal>
     </Layout>
   );

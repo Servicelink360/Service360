@@ -116,6 +116,245 @@ function persistConsumableCategories(all: string[]) {
   }
 }
 
+type PartyOptionGroup = {
+  label: string;
+  options: Array<{ value: string; label: string }>;
+};
+
+/** Select-or-add supplier — same UX as personnel type. */
+function SupplierPartyPicker({
+  value,
+  onChange,
+  groups,
+  onQuickAdd,
+  onRemoveSupplier,
+  placeholder = 'Select or add supplier',
+  disabled = false,
+  size = 'large',
+}: {
+  value?: string;
+  onChange?: (value: string | undefined) => void;
+  groups: PartyOptionGroup[];
+  onQuickAdd: (name: string) => Promise<string | null>;
+  onRemoveSupplier?: (supplierId: number) => void | Promise<void>;
+  placeholder?: string;
+  disabled?: boolean;
+  size?: 'middle' | 'large';
+}) {
+  const [open, setOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const selected = String(value || '').trim();
+  const selectedLabel =
+    groups
+      .flatMap((g) => g.options)
+      .find((opt) => opt.value === selected)?.label || selected;
+
+  const selectParty = (partyKey: string) => {
+    onChange?.(partyKey);
+    setOpen(false);
+  };
+
+  const handleAdd = async () => {
+    const label = String(newLabel || '').trim();
+    if (!label) {
+      message.warning('Enter a supplier name first');
+      return;
+    }
+    setAdding(true);
+    try {
+      const partyKey = await onQuickAdd(label);
+      if (!partyKey) return;
+      setNewLabel('');
+      selectParty(partyKey);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const panel = (
+    <div
+      className="consumables-supplier-panel"
+      style={{
+        background: '#fff',
+        borderRadius: 2,
+        boxShadow: '0 3px 6px -4px rgba(0,0,0,.12), 0 6px 16px 0 rgba(0,0,0,.08)',
+        width: 420,
+        maxWidth: '90vw',
+      }}
+    >
+      <div style={{ maxHeight: 280, overflowY: 'auto', padding: '4px 0' }}>
+        {groups.every((g) => !g.options.length) ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No suppliers yet" />
+        ) : (
+          groups.map((group) =>
+            group.options.length ? (
+              <div key={group.label}>
+                <div
+                  style={{
+                    padding: '6px 12px 4px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                    color: '#8c8c8c',
+                  }}
+                >
+                  {group.label}
+                </div>
+                {group.options.map((opt) => {
+                  const isSupplier = opt.value.startsWith('supplier:');
+                  const supplierId = isSupplier
+                    ? Number(opt.value.slice('supplier:'.length))
+                    : null;
+                  return (
+                    <div
+                      key={opt.value}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '8px 12px',
+                        borderBottom: '1px solid #f0f0f0',
+                        cursor: 'pointer',
+                        background: selected === opt.value ? '#f6ffed' : undefined,
+                      }}
+                      onClick={() => selectParty(opt.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          selectParty(opt.value);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <span style={{ flex: 1, fontSize: 14, color: 'rgba(0, 0, 0, 0.88)' }}>
+                        {opt.label}
+                      </span>
+                      {isSupplier && onRemoveSupplier && Number.isFinite(supplierId) ? (
+                        <Button
+                          type="text"
+                          danger
+                          size="small"
+                          icon={<DeleteOutlined />}
+                          loading={removing}
+                          aria-label={`Remove ${opt.label}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setRemoving(true);
+                            void Promise.resolve(onRemoveSupplier(supplierId as number)).finally(
+                              () => setRemoving(false),
+                            );
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null,
+          )
+        )}
+      </div>
+      <Divider style={{ margin: 0 }} />
+      <div style={{ padding: '8px 12px' }}>
+        <Space style={{ width: '100%' }}>
+          <Input
+            placeholder="New supplier name"
+            value={newLabel}
+            disabled={disabled || adding}
+            maxLength={120}
+            onChange={(event) => setNewLabel(event.target.value)}
+            onPressEnter={(event) => {
+              event.preventDefault();
+              void handleAdd();
+            }}
+            onClick={(event) => event.stopPropagation()}
+          />
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            disabled={disabled || adding}
+            loading={adding}
+            onClick={(event) => {
+              event.stopPropagation();
+              void handleAdd();
+            }}
+          >
+            Add
+          </Button>
+        </Space>
+      </div>
+    </div>
+  );
+
+  const triggerHeight = size === 'large' ? 40 : 32;
+
+  return (
+    <div className="consumables-supplier-field">
+      <Popover
+        content={panel}
+        trigger="click"
+        open={open && !disabled}
+        onOpenChange={(next) => {
+          if (!disabled) setOpen(next);
+          if (!next) setNewLabel('');
+        }}
+        placement="bottomLeft"
+        overlayStyle={{ padding: 0 }}
+        getPopupContainer={() => document.body}
+      >
+        <div
+          className="consumables-supplier-trigger ant-select ant-select-single ant-select-show-arrow"
+          style={{
+            width: '100%',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            opacity: disabled ? 0.6 : 1,
+          }}
+          role="button"
+          tabIndex={disabled ? -1 : 0}
+          onKeyDown={(event) => {
+            if (disabled) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setOpen((prev) => !prev);
+            }
+          }}
+        >
+          <div className="ant-select-selector">
+            <span
+              className={
+                selectedLabel
+                  ? 'ant-select-selection-item'
+                  : 'ant-select-selection-placeholder'
+              }
+              style={{
+                color: selectedLabel ? 'rgba(0, 0, 0, 0.88)' : 'rgba(0, 0, 0, 0.25)',
+                opacity: 1,
+              }}
+            >
+              {selectedLabel || placeholder}
+            </span>
+            <span className="ant-select-arrow" style={{ userSelect: 'none' }}>
+              <DownOutlined />
+            </span>
+          </div>
+        </div>
+      </Popover>
+      <style>{`
+        .consumables-supplier-trigger .ant-select-selector {
+          height: ${triggerHeight}px;
+          align-items: center;
+          display: flex;
+        }
+      `}</style>
+    </div>
+  );
+}
+
 /** Form-compatible select-or-add category (same UX as Assets). */
 function ConsumableCategoryPicker({
   value,
@@ -1392,6 +1631,86 @@ export default function ConsumablesPage() {
       await loadCatalog({ listTab: 'deleted' });
     }
     return true;
+  };
+
+  const quickAddSupplier = async (rawName: string): Promise<string | null> => {
+    const name = String(rawName || '').trim();
+    if (!name) {
+      message.warning('Enter a supplier name first');
+      return null;
+    }
+    const existing = activeSuppliers.find(
+      (row) => String(row.name || '').trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) {
+      message.info(`Supplier already listed: ${existing.name}`);
+      return `supplier:${existing.id}`;
+    }
+    // Only link to a directory company when the name matches an existing client company.
+    const matched = companies.find(
+      (c) => companyLabel(c).toLowerCase() === name.toLowerCase(),
+    );
+    const payload = {
+      companyId: matched ? +matched.id : null,
+      name: matched ? companyLabel(matched) : name,
+      category: null,
+      contactName: '',
+      email: '',
+      phone: '',
+      address: '',
+      website: '',
+      notes: '',
+      isActive: true,
+    };
+    const res = await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.CONSUMABLES}/suppliers`,
+      'POST',
+      payload,
+    );
+    if (res?.code !== 1) {
+      message.error(res?.message || 'Could not add supplier');
+      return null;
+    }
+    const newId = Number(res?.data?.id);
+    message.success(`Supplier added: ${payload.name}`);
+    await loadSuppliers();
+    if (Number.isFinite(newId) && newId > 0) {
+      return `supplier:${newId}`;
+    }
+    const refreshed = (await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.CONSUMABLES}/suppliers`,
+      'GET',
+      { keyword: payload.name, limit: 20 },
+    )) as any;
+    const rows: SupplierRow[] = refreshed?.data?.rows || [];
+    const found = rows.find(
+      (row) => String(row.name || '').trim().toLowerCase() === payload.name.toLowerCase(),
+    );
+    return found ? `supplier:${found.id}` : null;
+  };
+
+  const applyPartyKeyChange = (nextKey?: string) => {
+    const key = nextKey ? String(nextKey) : null;
+    setSelectedPartyKey(key);
+    setManageContactsOpen(false);
+    sendForm.setFieldsValue({
+      partyKey: key || undefined,
+      emailTo: [],
+      emailCc: [],
+      siteName: undefined,
+    });
+    setPartySiteNames([]);
+    const label = partyLabelFromKey(key);
+    if (label && label !== '-') {
+      const currentSubject = String(sendForm.getFieldValue('subject') || '').trim();
+      if (!currentSubject || currentSubject.startsWith('Consumables order - ')) {
+        sendForm.setFieldsValue({
+          subject: `Consumables order - ${label}`,
+        });
+      }
+    }
   };
 
   const saveSupplier = async () => {
@@ -3437,29 +3756,17 @@ export default function ConsumablesPage() {
                         <Form.Item
                           name="partyKey"
                           label="Supplier"
-                          rules={[{ required: true, message: 'Select a supplier or client company' }]}
+                          rules={[{ required: true, message: 'Select or add a supplier' }]}
                           required
-                          extra="Supplier companies and client companies (not individual colleagues)"
+                          extra="Pick a supplier or client company, or add a new supplier name"
                         >
-                          <Select
-                            showSearch
+                          <SupplierPartyPicker
                             size="large"
-                            placeholder="Search supplier or client company"
-                            optionFilterProp="label"
-                            options={partyOptions}
-                            onChange={(value) => {
-                              const key = value ? String(value) : null;
-                              setSelectedPartyKey(key);
-                              setManageContactsOpen(false);
-                              sendForm.setFieldsValue({ emailTo: [], emailCc: [], siteName: undefined });
-                              setPartySiteNames([]);
-                              const label = partyLabelFromKey(key);
-                              if (!sendForm.getFieldValue('subject') && label && label !== '-') {
-                                sendForm.setFieldsValue({
-                                  subject: `Consumables order - ${label}`,
-                                });
-                              }
-                            }}
+                            placeholder="Select or add supplier"
+                            groups={partyOptions}
+                            onQuickAdd={quickAddSupplier}
+                            onRemoveSupplier={removeSupplier}
+                            onChange={(value) => applyPartyKeyChange(value)}
                           />
                         </Form.Item>
                         <Form.Item

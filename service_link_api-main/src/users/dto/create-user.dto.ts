@@ -94,7 +94,7 @@ export class CreateUserDto {
     startDate: Date
 
     @ApiProperty({ required: false, default: '' })
-    ratings: number
+    ratings: string | number
 
     @ApiProperty({ required: false, default: 0 })
     allowDelete: number

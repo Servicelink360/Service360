@@ -12,8 +12,9 @@ export class Staff  {
     @Column({ name: 'start_date' })
     startDate: Date
 
-    @Column({ name: 'ratings' })
-    ratings: number
+    /** Numeric levels (1–3) or labels such as Other. */
+    @Column({ name: 'ratings', type: 'varchar', length: 40, nullable: true })
+    ratings: string | null
 
     @Column({ name: 'company_name' })
     companyName: string

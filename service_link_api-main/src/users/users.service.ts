@@ -305,7 +305,7 @@ export class UsersService {
         groups: source.groups?.map((g) => g.groupId) ?? [],
         allowDelete: source.allowDelete ?? 0,
         startDate: new Date(),
-        ratings: 0,
+        ratings: '0',
       };
       return await this.create(userInfo, body, userType.CUSTOMER);
     } catch (error) {
@@ -694,7 +694,10 @@ export class UsersService {
       }
       if (+data.type === userType.STAFF) {
         const details = new Staff();
-        details.ratings = body.ratings;
+        details.ratings =
+          body.ratings != null && String(body.ratings).trim() !== ''
+            ? String(body.ratings).trim()
+            : null;
         details.startDate = body.startDate;
         details.companyName = body.companyName;
         data.staffInfo = details;
@@ -796,7 +799,10 @@ export class UsersService {
       }
       if (+data.type === userType.STAFF) {
         const details = new Staff();
-        details.ratings = body.ratings;
+        details.ratings =
+          body.ratings != null && String(body.ratings).trim() !== ''
+            ? String(body.ratings).trim()
+            : null;
         details.startDate = body.startDate;
         data.staffInfo = details;
       }

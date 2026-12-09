@@ -7,10 +7,10 @@ import {
 } from '@app/components/common/Common.styles'
 import InputForm from '@app/components/common/FormItem/Input'
 import { BodyModalWrap } from '@app/components/common/modal.style'
-import { dateTimeFormat } from '@app/config/data.config'
 import { sprintf } from '@app/lib/helpers/utility'
+import { formatAuDateTime } from '@app/library/helpers/australianDatetime'
 import actions from '@app/redux/admins/actions'
-import { Col, Form, Modal, Row } from 'antd'
+import { Checkbox, Col, Form, Modal, Row } from 'antd'
 import moment from 'moment'
 import React, { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
@@ -18,6 +18,12 @@ import { useDispatch } from 'react-redux'
 import FormSelect from "@app/components/common/FormItem/Select";
 import FormDatePicker from '@app/components/common/FormItem/DatePicker'
 import TextArea from '@app/components/common/FormItem/TextArea'
+import StaffRatingSelect, {
+    toRatingsApiValue,
+    toRatingsFormValue,
+} from './StaffRatingSelect'
+import '../common/s360-form-modal.css'
+
 type IProps = {
     loadingAction: boolean
     isSuccess?: boolean
@@ -29,6 +35,24 @@ type IProps = {
     type: number,
     isDetail?: boolean
 }
+
+const Section = ({
+    title,
+    note,
+    children,
+}: {
+    title: string
+    note?: string
+    children: React.ReactNode
+}) => (
+    <section className="s360-user-section">
+        <header className="s360-user-section-head">
+            <h3>{title}</h3>
+            {note ? <p>{note}</p> : null}
+        </header>
+        {children}
+    </section>
+)
 
 const Index = (props: IProps) => {
     const { modalType, isSuccess, loadingAction, data, title, roles, type, isDetail } = props
@@ -48,6 +72,7 @@ const Index = (props: IProps) => {
     }, [isSuccess, form])
 
     const isNewUser = !data?.id
+    const isStaff = type === 2
 
     useEffect(() => {
         if (data?.id) {
@@ -55,6 +80,9 @@ const Index = (props: IProps) => {
             if (data?.staffInfo?.startDate) {
                 nData.startDate = moment(data?.staffInfo?.startDate);
             }
+            nData.ratings = toRatingsFormValue(
+                nData.ratings ?? data?.staffInfo?.ratings,
+            );
             form.setFieldsValue(nData)
             form.setFieldsValue({ roleId: data?.roles?.[0]?.roleId })
             form.setFieldsValue({
@@ -81,7 +109,11 @@ const Index = (props: IProps) => {
         tmp.username = String(values.email ?? '').trim()
         tmp.userRoles = tmp.roleIds
         tmp.type = type;
+        if (isStaff) {
+            tmp.ratings = toRatingsApiValue(values.ratings)
+        }
         if (isNewUser) {
+            tmp.sendLoginInfo = values.sendLoginInfo ? 1 : 0
             dispatch(actions.saveInto(tmp, modalType, closeable))
             setChanged(false)
         } else {
@@ -91,197 +123,117 @@ const Index = (props: IProps) => {
     }
 
     const ActionBTN = () => {
-        return (<>
-            <ActionHeaderModalWrap>
-
-                <ActionBtn
-                    type="primary"
-                    icon={<SaveOutlined />}
-                    onClick={() => {
-                        onFinishSave(false)
-                        // setChanged(false)
-                    }}
-                    disabled={!changed}
-                    loading={loadingAction}
-                >
-                    {intl.formatMessage({ id: 'button.Save' })}
-                </ActionBtn>
-                <ActionBtn
-                    type="secondary"
-                    icon={<CloseCircleOutlined />}
-                    onClick={() => dispatch(actions.closeModal())}
-                >
-                    {intl.formatMessage({ id: 'button.Close' })}
-                </ActionBtn>
-
-            </ActionHeaderModalWrap>
-        </>)
+        return (
+            <div className="s360-user-modal-actions">
+                <ActionHeaderModalWrap>
+                    <ActionBtn
+                        type="primary"
+                        icon={<SaveOutlined />}
+                        onClick={() => {
+                            onFinishSave(false)
+                        }}
+                        disabled={!changed}
+                        loading={loadingAction}
+                    >
+                        {intl.formatMessage({ id: 'button.Save' })}
+                    </ActionBtn>
+                    <ActionBtn
+                        type="secondary"
+                        icon={<CloseCircleOutlined />}
+                        onClick={() => dispatch(actions.closeModal())}
+                    >
+                        {intl.formatMessage({ id: 'button.Close' })}
+                    </ActionBtn>
+                </ActionHeaderModalWrap>
+            </div>
+        )
     }
-
 
     const userContent = () => {
         return <>
-            <BodyModalWrap>
+            <BodyModalWrap className="s360-user-modal-body">
                 <Form
                     form={form}
                     onFieldsChange={() => {
                         setChanged(true)
                     }}
                     validateMessages={validateMessages}
-                    style={{ width: '100%' }} layout="vertical"
+                    style={{ width: '100%' }}
+                    layout="vertical"
+                    requiredMark="optional"
                 >
+                    <Section
+                        title="Personal information"
+                        note={isStaff ? 'Who this staff member is and how to reach them.' : undefined}
+                    >
+                        <Row gutter={[16, 0]}>
+                            <Col md={12} sm={12} xs={24}>
+                                <Fieldset>
+                                    <InputForm
+                                        className="break-line"
+                                        name="firstName"
+                                        label={"First name"}
+                                        isRequired={true}
+                                        Max={300}
+                                    />
+                                </Fieldset>
+                            </Col>
+                            <Col md={12} sm={12} xs={24}>
+                                <Fieldset>
+                                    <InputForm
+                                        className="break-line"
+                                        name="lastName"
+                                        label={"Last name"}
+                                        isRequired={false}
+                                        Max={300}
+                                    />
+                                </Fieldset>
+                            </Col>
+                            <Col md={12} sm={12} xs={24}>
+                                <Fieldset>
+                                    <InputForm
+                                        className="break-line"
+                                        name="phone"
+                                        label={"Phone"}
+                                        Max={200}
+                                        isRequired={false}
+                                    />
+                                </Fieldset>
+                            </Col>
+                            <Col md={12} sm={12} xs={24}>
+                                <Fieldset>
+                                    <FormSelect
+                                        name='gender'
+                                        allowClear={false}
+                                        label={"Gender"}
+                                        options={[{ id: '1', name: 'Male' }, { id: '2', name: 'Female' }]}
+                                        className="break-line"
+                                        optionValue={'id'}
+                                        optionLabel={'name'}
+                                        isRequired={true}
+                                    />
+                                </Fieldset>
+                            </Col>
+                            <Col span={24}>
+                                <Fieldset>
+                                    <InputForm
+                                        className="break-line"
+                                        name="address"
+                                        label={"Address"}
+                                        Max={200}
+                                        isRequired={false}
+                                    />
+                                </Fieldset>
+                            </Col>
+                        </Row>
+                    </Section>
 
-                    {
-                        <>
-
-                            <Row>
-                                <Col md={24} sm={24} xs={24}>
-                                    <h3>Login information</h3>
-                                </Col>
-                            </Row>
-                            <Row>
-                                {
-                                    isNewUser && <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                        <Fieldset>
-                                            <InputForm
-                                                className="break-line"
-                                                name="password"
-                                                type="password"
-                                                label={"Password"}
-                                                Max={50}
-                                                rules={[
-                                                    { required: true },
-                                                    { whitespace: true, message: intl.formatMessage({ id: 'form.error.short.Required' }) },
-                                                    () => ({
-                                                        validator(_, value) {
-                                                            if (value.length < 6)
-                                                                return Promise.reject(new Error(intl.formatMessage({
-                                                                    id: 'profile.exceed_new_password',
-                                                                })));
-                                                            if (value?.length > 50)
-                                                                return Promise.reject(new Error(intl.formatMessage({
-                                                                    id: 'profile.exceed_new_password',
-                                                                })));
-                                                            if (value) {
-                                                                return Promise.resolve();
-                                                            }
-                                                        },
-                                                    })
-                                                ]}
-                                            />
-                                        </Fieldset>
-                                    </Col>
-                                }
-                                <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                    <Fieldset>
-                                        <InputForm
-                                            className="break-line"
-                                            name="email"
-                                            label={"Email"}
-                                            Max={200}
-                                            isRequired={true}
-                                            rules={
-                                                [
-                                                    { required: true },
-                                                    {
-                                                        type: 'email',
-                                                        message: intl.formatMessage({ id: 'form.error.validEmail' })
-                                                    }
-                                                ]
-                                            }
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                {isNewUser ? <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='sendLoginInfo'
-                                            allowClear={false}
-                                            label={"Send Login Details"}
-                                            options={[{ id: 1, name: 'Yes' }, { id: 2, name: 'No' }]}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'name'}
-                                            isRequired={true}
-                                        />
-                                    </Fieldset>
-                                </Col> : ""}
-                            </Row>
-                            <Row>
-                                <Col md={24} sm={24} xs={24}>
-                                    <h3>Personal information</h3>
-                                </Col>
-                            </Row>
-                            <Row>
-                                {/* {type === 2 ? <Col md={24} sm={24} xs={24} className="r-padding-media-max-576">
-                <Fieldset>
-                    <InputForm
-                        className="break-line"
-                        name="companyName"
-                        label={"Company name"}
-                        isRequired={false}
-                        Max={1000}
-                    />
-                </Fieldset>
-            </Col> : ""} */}
-                                <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                    <Fieldset>
-                                        <InputForm
-                                            className="break-line"
-                                            name="firstName"
-                                            label={"First name"}
-                                            isRequired={true}
-                                            Max={300}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col md={12} sm={12} xs={24} >
-                                    <Fieldset>
-                                        <InputForm
-                                            className="break-line"
-                                            name="lastName"
-                                            label={"Last name"}
-                                            isRequired={false}
-                                            Max={300}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                    <Fieldset>
-                                        <InputForm
-                                            className="break-line"
-                                            name="phone"
-                                            label={"phone"}
-                                            Max={200}
-                                            isRequired={false}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col md={12} sm={12} xs={24} >
-                                    <Fieldset>
-                                        <FormSelect
-                                            name='gender'
-                                            allowClear={false}
-                                            label={"Gender"}
-                                            options={[{ id: '1', name: 'Male' }, { id: '2', name: 'Female' }]}
-                                            className="break-line"
-                                            optionValue={'id'}
-                                            optionLabel={'name'}
-                                            isRequired={true}
-                                        />
-                                    </Fieldset>
-                                </Col>
-                                <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                    <Fieldset>
-                                        <InputForm
-                                            className="break-line"
-                                            name="address"
-                                            label={"Address"}
-                                            Max={200}
-                                            isRequired={false}
-                                        />
-                                    </Fieldset>
-                                </Col>
+                    {isStaff ? (
+                        <Section
+                            title="Role details"
+                            note="Job role and employment details for this staff member."
+                        >
+                            <Row gutter={[16, 0]}>
                                 <Col md={12} sm={12} xs={24}>
                                     <Fieldset>
                                         <InputForm
@@ -293,235 +245,275 @@ const Index = (props: IProps) => {
                                         />
                                     </Fieldset>
                                 </Col>
-                                {type === 2 ? <>
-                                    <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                        <Fieldset>
-                                            <FormDatePicker
-                                                className="break-line"
-                                                name='startDate'
-                                                isRequired={true}
-                                                label={'Start date'}
-                                                format='YYYY/MM/DD'
-                                            />
-                                        </Fieldset>
-                                    </Col>
-                                    <Col md={12} sm={12} xs={24} >
-                                        <Fieldset>
-                                            <FormSelect
-                                                name='ratings'
-                                                allowClear={false}
-                                                label={"Ratings"}
-                                                options={[{ id: 1, name: '1' }, { id: 2, name: '2' }, { id: 3, name: '3' }]}
-                                                className="break-line"
-                                                optionValue={'id'}
-                                                optionLabel={'name'}
-                                                isRequired={true}
-                                            />
-                                        </Fieldset>
-                                    </Col>
-                                </> : ""}
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <FormDatePicker
+                                            className="break-line"
+                                            name='startDate'
+                                            isRequired={true}
+                                            label={'Start date'}
+                                            format='DD/MM/YYYY'
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <Form.Item
+                                            name="ratings"
+                                            label="Rating"
+                                            className="break-line"
+                                            rules={[
+                                                {
+                                                    required: true,
+                                                    message: intl.formatMessage({
+                                                        id: 'form.error.short.Required',
+                                                    }),
+                                                },
+                                            ]}
+                                        >
+                                            <StaffRatingSelect />
+                                        </Form.Item>
+                                    </Fieldset>
+                                </Col>
                             </Row>
-
-
-                            {
-                                type === 1 ? <>
-                                    <Row>
-                                        <Col md={24} sm={24} xs={24}>
-                                            <h3>More information</h3>
-                                        </Col>
-                                    </Row>
-                                    <Row>
-                                        <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                            <Fieldset>
-                                                <InputForm
-                                                    className="break-line"
-                                                    name="city"
-                                                    label={"City"}
-                                                    Max={200}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                        <Col md={12} sm={12} xs={24} >
-                                            <Fieldset>
-                                                <InputForm
-                                                    className="break-line"
-                                                    name="state"
-                                                    label={"State"}
-                                                    Max={200}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                    </Row>
-
-                                    <Row>
-                                        <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                            <Fieldset>
-                                                <InputForm
-                                                    className="break-line"
-                                                    name="postCode"
-                                                    label={"Post Code"}
-                                                    Max={200}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                        <Col md={12} sm={12} xs={24} >
-                                            <Fieldset>
-                                                <InputForm
-                                                    className="break-line"
-                                                    name="country"
-                                                    label={"Country"}
-                                                    Max={200}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                    </Row>
-
-                                    <Row>
-                                        <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                            <Fieldset>
-                                                <InputForm
-                                                    className="break-line"
-                                                    name="landLine"
-                                                    label={"Land line"}
-                                                    Max={200}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                        <Col md={12} sm={12} xs={24} >
-                                            <Fieldset>
-                                                <InputForm
-                                                    className="break-line"
-                                                    name="website"
-                                                    label={"Website"}
-                                                    Max={200}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                    </Row>
-                                    <Row>
-                                        <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                            <Fieldset>
-                                                <TextArea
-                                                    className="break-line"
-                                                    name="description"
-                                                    label={"Description"}
-                                                    Max={200}
-                                                    rows={6}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                        <Col md={12} sm={12} xs={24} >
-                                            <Fieldset>
-                                                <FormSelect
-                                                    name='showQrCode'
-                                                    allowClear={false}
-                                                    defaultValue={2}
-                                                    label={"Show QR Code Log Details"}
-                                                    options={[{ id: 1, name: 'Yes' }, { id: 2, name: 'No' }]}
-                                                    className="break-line"
-                                                    optionValue={'id'}
-                                                    optionLabel={'name'}
-                                                    isRequired={false}
-                                                />
-                                            </Fieldset>
-                                        </Col>
-                                    </Row>
-                                </> : ''
-                            }
-
-                            {
-                                type === 3 ? <Row>
-                                    <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                                        <Fieldset>
-                                            <FormSelect
-                                                mode="multiple"
-                                                name='roleIds'
-                                                allowClear={false}
-                                                label={"Roles"}
-                                                options={roles}
-                                                className="break-line"
-                                                optionValue={'id'}
-                                                optionLabel={'name'}
-                                                isRequired={true}
-                                            />
-                                        </Fieldset>
-                                    </Col>
-                                </Row> : ""
-                            }
-                            <Row>
-                                {/* <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                <Fieldset>
-                    <FormSelect
-                        mode="multiple"
-                        name='roleIds'
-                        allowClear={false}
-                        label={"Quyền"}
-                        options={roles}
-                        className="break-line"
-                        optionValue={'id'}
-                        optionLabel={'name'}
-                        isRequired={true}
-                    />
-                </Fieldset>
-            </Col> */}
-                                {/* {data && <Col md={12} sm={12} xs={24} className="r-padding-media-max-576">
-                <Fieldset>
-                    <FormSelect
-                        name='status'
-                        allowClear={false}
-                        label={"Trạng thái"}
-                        options={[{ id: 1, name: "Active" }, { id: 3, name: "inactive" }]}
-                        className="break-line"
-                        defaultValue={1}
-                        optionValue={'id'}
-                        optionLabel={'name'}
-                        isRequired={true}
-                    />
-                </Fieldset>
-            </Col>} */}
+                        </Section>
+                    ) : (
+                        <Section title="Position">
+                            <Row gutter={[16, 0]}>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="position"
+                                            label={"Position"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
                             </Row>
+                        </Section>
+                    )}
 
-                        </>
-                    }
+                    <Section
+                        title="Login information"
+                        note={isNewUser ? 'Email is used to sign in. Optionally email the password to them.' : 'Email is used to sign in.'}
+                    >
+                        <Row gutter={[16, 0]}>
+                            <Col md={isNewUser ? 12 : 24} sm={12} xs={24}>
+                                <Fieldset>
+                                    <InputForm
+                                        className="break-line"
+                                        name="email"
+                                        label={"Email"}
+                                        Max={200}
+                                        isRequired={true}
+                                        rules={[
+                                            { required: true },
+                                            {
+                                                type: 'email',
+                                                message: intl.formatMessage({ id: 'form.error.validEmail' }),
+                                            },
+                                        ]}
+                                    />
+                                </Fieldset>
+                            </Col>
+                            {isNewUser ? (
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="password"
+                                            type="password"
+                                            label={"Password"}
+                                            Max={50}
+                                            rules={[
+                                                { required: true },
+                                                { whitespace: true, message: intl.formatMessage({ id: 'form.error.short.Required' }) },
+                                                () => ({
+                                                    validator(_, value) {
+                                                        if (!value || value.length < 6 || value.length > 50) {
+                                                            return Promise.reject(new Error(intl.formatMessage({
+                                                                id: 'profile.exceed_new_password',
+                                                            })));
+                                                        }
+                                                        return Promise.resolve();
+                                                    },
+                                                }),
+                                            ]}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                            ) : null}
+                            {isNewUser ? (
+                                <Col span={24}>
+                                    <div className="s360-user-login-opt">
+                                        <Form.Item
+                                            name="sendLoginInfo"
+                                            valuePropName="checked"
+                                            initialValue={true}
+                                            getValueFromEvent={(e) => (e?.target?.checked ? 1 : 0)}
+                                            getValueProps={(value) => ({
+                                                checked: value === 1 || value === true,
+                                            })}
+                                            style={{ marginBottom: 0 }}
+                                        >
+                                            <Checkbox>Send login details by email</Checkbox>
+                                        </Form.Item>
+                                    </div>
+                                </Col>
+                            ) : null}
+                        </Row>
+                    </Section>
 
+                    {type === 1 ? (
+                        <Section title="More information">
+                            <Row gutter={[16, 0]}>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="city"
+                                            label={"City"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="state"
+                                            label={"State"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="postCode"
+                                            label={"Post code"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="country"
+                                            label={"Country"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="landLine"
+                                            label={"Land line"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <InputForm
+                                            className="break-line"
+                                            name="website"
+                                            label={"Website"}
+                                            Max={200}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <TextArea
+                                            className="break-line"
+                                            name="description"
+                                            label={"Description"}
+                                            Max={200}
+                                            rows={6}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <FormSelect
+                                            name='showQrCode'
+                                            allowClear={false}
+                                            defaultValue={2}
+                                            label={"Show QR code login details"}
+                                            options={[{ id: 1, name: 'Yes' }, { id: 2, name: 'No' }]}
+                                            className="break-line"
+                                            optionValue={'id'}
+                                            optionLabel={'name'}
+                                            isRequired={false}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                            </Row>
+                        </Section>
+                    ) : null}
 
+                    {type === 3 ? (
+                        <Section title="Roles" note="Choose one or more admin roles for this user.">
+                            <Row gutter={[16, 0]}>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <FormSelect
+                                            mode="multiple"
+                                            name='roleIds'
+                                            allowClear={false}
+                                            label={"Roles"}
+                                            options={roles}
+                                            className="break-line"
+                                            optionValue={'id'}
+                                            optionLabel={'name'}
+                                            isRequired={true}
+                                        />
+                                    </Fieldset>
+                                </Col>
+                            </Row>
+                        </Section>
+                    ) : null}
                 </Form>
             </BodyModalWrap>
-            <FooterModalWrap style={{ borderTop: '1px solid rgb(240, 240, 240)' }}>
-                <Row justify="start" align="bottom">
-                    <Col md={12} sm={12} xs={24} style={{ display: 'flex', alignItems: 'center' }}>
+            <FooterModalWrap className="s360-user-modal-footer">
+                <Row justify="space-between" align="middle" gutter={[12, 8]}>
+                    <Col xs={24} md={12}>
                         {data?.id ? (
                             <div>
-                                <p style={{ fontSize: 12 }}>
+                                <p className="meta">
                                     {data?.createdUser &&
                                         sprintf(intl.formatMessage({ id: 'modal.createdInformation' }), {
                                             name: data?.createdUser?.fullName,
-                                            datetime: moment(data?.createdAt).zone("+10:00").format(dateTimeFormat),
+                                            datetime: formatAuDateTime(data?.createdAt),
                                         })}
                                 </p>
-                                <p style={{ fontSize: 12 }}>
+                                <p className="meta">
                                     {data?.updatedUser
                                         ? sprintf(intl.formatMessage({ id: 'modal.updatedInformation' }), {
-                                            name: data?.createdUser?.fullName,
-                                            datetime: moment(data?.updatedAt).zone("+10:00").format(dateTimeFormat),
+                                            name: data?.updatedUser?.fullName || data?.createdUser?.fullName,
+                                            datetime: formatAuDateTime(data?.updatedAt),
                                         })
                                         : null}
                                 </p>
                             </div>
                         ) : null}
                     </Col>
-                    <Col md={12} sm={12} xs={24} style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                        {/* <Divider  /> */}
-                        <Row justify="end">
-                            <ActionBTN />
-                        </Row>
+                    <Col xs={24} md={12}>
+                        <ActionBTN />
                     </Col>
                 </Row>
             </FooterModalWrap>
@@ -531,20 +523,20 @@ const Index = (props: IProps) => {
         return userContent()
     }
 
-
     return (
         <Modal
-            visible={modalType ? true : false}
+            className="s360-user-modal"
+            visible={!!modalType}
             onCancel={() => dispatch(actions.closeModal())}
             title={title}
-            closable={false}
-            style={{ top: type === 1 ? 0 : 60 }}
-            width={'60%'}
+            closable
+            destroyOnClose
+            maskClosable={false}
+            style={{ top: type === 1 ? 24 : 48 }}
+            width={720}
             footer={null}
         >
-
             {userContent()}
-
         </Modal>
     )
 }

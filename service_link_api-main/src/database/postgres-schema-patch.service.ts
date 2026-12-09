@@ -255,6 +255,33 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.ensureCoreTablePrimaryKeys();
     await this.ensureBusinessUniqueConstraints();
     await this.ensureDirectorySoftDeleteColumns();
+    await this.ensureStaffRatingsVarchar();
+  }
+
+  /** Staff rating may be numeric (1–3) or a label such as Other. */
+  private async ensureStaffRatingsVarchar(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'staff'
+              AND column_name = 'ratings'
+              AND data_type IN ('integer', 'smallint', 'bigint', 'numeric', 'double precision', 'real')
+          ) THEN
+            ALTER TABLE public.staff
+              ALTER COLUMN ratings TYPE VARCHAR(40)
+              USING TRIM(ratings::text);
+          END IF;
+        END$$;
+      `);
+      this.logger.log('staff.ratings column ensured as VARCHAR(40)');
+    } catch (e) {
+      this.logger.warn(`staff.ratings varchar patch: ${(e as Error).message}`);
+    }
   }
 
   /**
