@@ -5,12 +5,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserDailyJobItem } from './entities/user-daily-job-items.entity';
 import { UserDailyJob } from './entities/user-daily-job.entity';
 import { Site } from '../sites/entities/site.entity';
-import { AuthModule } from '../auth/auth.module';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([UserDailyJob, UserDailyJobItem, Site]), AuthModule],
+  imports: [TypeOrmModule.forFeature([UserDailyJob, UserDailyJobItem, Site])],
   controllers: [UserDailyJobsController],
-  providers: [UserDailyJobsService],
+  providers: [UserDailyJobsService, RolesGuard],
   exports: [UserDailyJobsService],
 })
 export class UserDailyJobsModule {}

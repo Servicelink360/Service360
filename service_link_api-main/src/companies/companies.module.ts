@@ -4,12 +4,12 @@ import { CustomerCompany } from '../users/entities/customer-company.entity';
 import { Customer } from '../users/entities/customer.entity';
 import { CompaniesController } from './companies.controller';
 import { CompaniesService } from './companies.service';
-import { AuthModule } from '../auth/auth.module';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CustomerCompany, Customer]), AuthModule],
+  imports: [TypeOrmModule.forFeature([CustomerCompany, Customer])],
   controllers: [CompaniesController],
-  providers: [CompaniesService],
+  providers: [CompaniesService, RolesGuard],
   exports: [CompaniesService],
 })
 export class CompaniesModule {}

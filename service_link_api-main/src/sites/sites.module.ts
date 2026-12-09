@@ -10,16 +10,16 @@ import { SiteItemStaffShift } from './entities/site-item-staff-shift.entity';
 import { ServiceActivity } from './entities/service-activity.entity';
 import { SiteItemActivitySchedule } from './entities/site-item-activity-schedule.entity';
 import { Service } from '../services/entities/service.entity';
-import { AuthModule } from '../auth/auth.module';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @Module({
   imports: [TypeOrmModule.forFeature([
     Site, SiteItem, SiteItemStaff, SiteItemStaffShift,
     ServiceActivity, SiteItemActivitySchedule, Service,
   ])
-    , forwardRef(() => TasksModule), AuthModule],
+    , forwardRef(() => TasksModule)],
   controllers: [SitesController],
-  providers: [SitesService],
+  providers: [SitesService, RolesGuard],
   exports: [SitesService],
 })
 export class SitesModule { }

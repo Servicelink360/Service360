@@ -5,12 +5,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Service } from './entities/service.entity';
 import { ServiceActivity } from '../sites/entities/service-activity.entity';
 import { FaultIssuesModule } from '../fault-issues/fault-issues.module';
-import { AuthModule } from '../auth/auth.module';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Service, ServiceActivity]), FaultIssuesModule, AuthModule],
+  imports: [TypeOrmModule.forFeature([Service, ServiceActivity]), FaultIssuesModule],
   controllers: [ServicesController],
-  providers: [ServicesService],
+  providers: [ServicesService, RolesGuard],
   exports: [ServicesService],
 })
 export class ServicesModule {}
