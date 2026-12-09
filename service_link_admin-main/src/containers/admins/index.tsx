@@ -14,7 +14,7 @@ import {
 } from "@ant-design/icons";
 import { StatusTag } from "@app/components/common/Common.styles";
 import Layout from "@app/components/layout/Layout";
-import { dateTimeFormat, pageData } from "@app/config/data.config";
+import { pageData } from "@app/config/data.config";
 import { Button, Dropdown, Form, Input, Menu, Popconfirm, Tabs, Tooltip } from "antd";
 import moment from "moment";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -34,21 +34,13 @@ import { useLocation } from "react-router-dom";
 import { userType } from "../../constants/statusUser";
 import endPoint from "../../constants/endPoint";
 import { useDeletedTab } from "../../library/hooks/useDeletedTab";
+import { formatAuDateTime } from "@app/library/helpers/australianDatetime";
 import "../shared/directory-s360.css";
 
 const USERS_LIST_PAGE_LIMIT = 100;
-/** Australia/Sydney-style display (+10:00), matches other admin screens. */
-const AEST_OFFSET_MINUTES = 600;
 
 function formatListDateTime(value?: string | Date | null): string {
-    if (value == null || value === "") {
-        return "—";
-    }
-    const m = moment(value);
-    if (!m.isValid()) {
-        return "—";
-    }
-    return m.utcOffset(AEST_OFFSET_MINUTES).format(dateTimeFormat);
+    return formatAuDateTime(value);
 }
 
 /** Map URL path to users API type (1 customer, 2 staff, 3 admin). Sidebar uses /admins. */

@@ -59,6 +59,14 @@ function* saveInto({ payload }: any) {
                     {},
                 )
                 break
+            case actionType.PURGE:
+                response = yield callAPI(
+                    serviceType.COMMON,
+                    `${endPoint.COMPANIES}/${data.id}/purge`,
+                    method.DELETE,
+                    {},
+                )
+                break
             case actionType.RESTORE:
                 response = yield callAPI(
                     serviceType.COMMON,

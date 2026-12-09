@@ -465,7 +465,13 @@ const JobSite = (props: IProps) => {
                                 cancelText={intl.formatMessage({ id: "button.No" })}
                                 placement="topRight"
                                 onConfirm={() => {
-                                    dispatch(actions.saveInto({ id: row?.id }, actionType.DELETE, false));
+                                    dispatch(
+                                        actions.saveInto(
+                                            { id: row?.id },
+                                            isDeletedTab ? actionType.PURGE : actionType.DELETE,
+                                            false,
+                                        ),
+                                    );
                                 }}
                             >
                                 <span>{isDeletedTab ? "Delete permanently" : "Delete"}</span>

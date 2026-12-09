@@ -190,7 +190,7 @@ const CompaniesPage: React.FC = () => {
                                     dispatch(
                                         actions.saveInto(
                                             { id: record?.id },
-                                            actionType.DELETE,
+                                            isDeletedTab ? actionType.PURGE : actionType.DELETE,
                                             false,
                                         ),
                                     )

@@ -13,6 +13,19 @@ import { Site } from '../sites/entities/site.entity';
 import { distanceMetres, parseLatLng } from '../helpers/geo';
 import { sumAttendanceTotalSeconds } from '../helpers/duration';
 import { userType } from '../constants/user';
+import { sydneyTodayRange } from '../helpers/sydney-time';
+
+/** Client orderBy values allowed for attendance list queries. */
+const ATTENDANCE_ORDER_ALLOWLIST = new Set([
+  'items.id',
+  'items.createdAt',
+  'items.checkIn',
+  'items.checkOut',
+  'userDailyJob.id',
+  'userDailyJob.date',
+  'site.name',
+  'staff.fullName',
+]);
 
 @Injectable()
 export class UserDailyJobsService {
@@ -24,10 +37,7 @@ export class UserDailyJobsService {
   ) { }
 
   private todayRange() {
-    return {
-      startDate: moment().format('YYYY-MM-DD 00:00:00'),
-      endDate: moment().format('YYYY-MM-DD 23:59:59'),
-    };
+    return sydneyTodayRange();
   }
 
   /** Attendance period bounds from check-in day (not createdAt / not forced to today). */
@@ -97,11 +107,12 @@ export class UserDailyJobsService {
     return null;
   }
 
+  /** Any open check-in for this staff today (optionally narrowed to one site). */
   private async findOpenCheckInItem(staffId: number, siteId?: number) {
     const { startDate, endDate } = this.todayRange();
     const qb = this.userDailyJobItemRepository
       .createQueryBuilder('items')
-      .innerJoin('items.userDailyJob', 'job')
+      .innerJoinAndSelect('items.userDailyJob', 'job')
       .where('items.type = 1')
       .andWhere('items.check_out IS NULL')
       .andWhere('job.staff_id = :staffId', { staffId })
@@ -114,83 +125,123 @@ export class UserDailyJobsService {
 
   async create(userInfo: IUserInfo, body: CreateUserDailyJobDto) {
     try {
+      const staffId = userInfo.userId;
+      const siteId = +body.siteId;
+
       if (+body.type === 1) {
-        const distanceError = await this.validateSiteDistance(+body.siteId, body.staffLocation);
+        const distanceError = await this.validateSiteDistance(siteId, body.staffLocation);
         if (distanceError) return distanceError;
-        const open = await this.findOpenCheckInItem(userInfo.userId, +body.siteId);
-        if (open) {
-          return { ...errorCode.SHIFT_EXIST, message: 'Already checked in at this site' };
+        // One open shift at a time — across all sites.
+        const openAnywhere = await this.findOpenCheckInItem(staffId);
+        if (openAnywhere) {
+          return {
+            ...errorCode.SHIFT_EXIST,
+            message: 'Already checked in. Check out before starting another shift.',
+          };
         }
       }
 
-      const { startDate, endDate } = this.todayRange();
-      let data = await this.userDailyJobsRepository
-        .createQueryBuilder('user_daily_jobs')
-        .andWhere(
-          `user_daily_jobs.site_id = :siteId AND user_daily_jobs.staff_id = :staffId AND user_daily_jobs.date >= :startDate AND user_daily_jobs.date <= :endDate`,
-          { siteId: body.siteId, staffId: userInfo.userId, startDate, endDate },
-        )
-        .getOne();
-      if (data) {
-        data.updatedAt = new Date();
-        data.updatedBy = userInfo.userId;
-      } else {
-        data = new UserDailyJob();
-        data.siteId = body.siteId;
-        data.siteLocation = body.siteLocation || body.staffLocation || '';
-        data.staffId = userInfo.userId;
-        data.updatedBy = userInfo.userId;
-        data.createdAt = new Date();
-        data.updatedAt = new Date();
-        data.createdBy = userInfo.userId;
-        data.date = new Date();
-      }
-      const newItem = await this.userDailyJobsRepository.save(data);
-      if (!newItem) {
-        return errorCode.EXCEPTION;
-      }
+      return await this.userDailyJobsRepository.manager.transaction(async (manager) => {
+        const jobRepo = manager.getRepository(UserDailyJob);
+        const itemRepo = manager.getRepository(UserDailyJobItem);
+        const { startDate, endDate } = this.todayRange();
 
-      let checkInId = +body.checkInId;
-      if (+body.type === 2 && !checkInId) {
-        const open = await this.findOpenCheckInItem(userInfo.userId, +body.siteId);
-        checkInId = open?.id;
-      }
-      const checkInInfo = checkInId
-        ? await this.userDailyJobItemRepository.findOne({ where: { id: checkInId } })
-        : null;
-
-      const nItem = new UserDailyJobItem();
-      nItem.type = body.type;
-      nItem.createdAt = new Date();
-      if (+body.type === 1) {
-        nItem.checkIn = new Date();
-      }
-      if (+body.type === 2) {
-        if (!checkInInfo) {
-          return { ...errorCode.NOT_FOUND, message: 'No open check-in found for this site' };
+        let data = await jobRepo
+          .createQueryBuilder('user_daily_jobs')
+          .andWhere(
+            `user_daily_jobs.site_id = :siteId AND user_daily_jobs.staff_id = :staffId AND user_daily_jobs.date >= :startDate AND user_daily_jobs.date <= :endDate`,
+            { siteId, staffId, startDate, endDate },
+          )
+          .getOne();
+        if (data) {
+          data.updatedAt = new Date();
+          data.updatedBy = staffId;
+        } else {
+          data = new UserDailyJob();
+          data.siteId = siteId;
+          data.siteLocation = body.siteLocation || body.staffLocation || '';
+          data.staffId = staffId;
+          data.updatedBy = staffId;
+          data.createdAt = new Date();
+          data.updatedAt = new Date();
+          data.createdBy = staffId;
+          data.date = new Date();
         }
-        nItem.checkOut = new Date();
-        nItem.checkIn = checkInInfo.checkIn;
-        checkInInfo.checkOut = nItem.checkOut;
-        await this.userDailyJobItemRepository.save(checkInInfo);
-      }
-      nItem.userDailyJobId = newItem.id;
-      const savedItem = await this.userDailyJobItemRepository.save(nItem);
+        const newItem = await jobRepo.save(data);
+        if (!newItem) {
+          return errorCode.EXCEPTION;
+        }
 
-      return {
-        ...errorCode.SUCCESS,
-        data: {
-          checkInId: +body.type === 1 ? savedItem.id : checkInInfo?.id,
-          userDailyJobId: newItem.id,
-          checkIn: savedItem.checkIn,
-          checkOut: savedItem.checkOut,
-        },
-      };
+        let checkInId = +body.checkInId;
+        if (+body.type === 2 && !checkInId) {
+          const open = await itemRepo
+            .createQueryBuilder('items')
+            .innerJoinAndSelect('items.userDailyJob', 'job')
+            .where('items.type = 1')
+            .andWhere('items.check_out IS NULL')
+            .andWhere('job.staff_id = :staffId', { staffId })
+            .andWhere('job.site_id = :siteId', { siteId })
+            .andWhere('job.date >= :startDate AND job.date <= :endDate', { startDate, endDate })
+            .orderBy('items.id', 'DESC')
+            .getOne();
+          checkInId = open?.id;
+        }
+
+        let checkInInfo: UserDailyJobItem | null = null;
+        if (checkInId) {
+          checkInInfo = await itemRepo
+            .createQueryBuilder('items')
+            .innerJoinAndSelect('items.userDailyJob', 'job')
+            .where('items.id = :id', { id: checkInId })
+            .getOne();
+          if (
+            !checkInInfo ||
+            +checkInInfo.type !== 1 ||
+            checkInInfo.checkOut ||
+            checkInInfo.userDailyJob?.staffId !== staffId ||
+            (+body.type === 2 && checkInInfo.userDailyJob?.siteId !== siteId)
+          ) {
+            return {
+              ...errorCode.NOT_FOUND,
+              message: 'No open check-in found for this site',
+            };
+          }
+        }
+
+        const nItem = new UserDailyJobItem();
+        nItem.type = body.type;
+        nItem.createdAt = new Date();
+        if (+body.type === 1) {
+          nItem.checkIn = new Date();
+        }
+        if (+body.type === 2) {
+          if (!checkInInfo) {
+            return { ...errorCode.NOT_FOUND, message: 'No open check-in found for this site' };
+          }
+          nItem.checkOut = new Date();
+          nItem.checkIn = checkInInfo.checkIn;
+          checkInInfo.checkOut = nItem.checkOut;
+          await itemRepo.save(checkInInfo);
+        }
+        nItem.userDailyJobId = newItem.id;
+        const savedItem = await itemRepo.save(nItem);
+
+        return {
+          ...errorCode.SUCCESS,
+          data: {
+            checkInId: +body.type === 1 ? savedItem.id : checkInInfo?.id,
+            userDailyJobId: newItem.id,
+            checkIn: savedItem.checkIn,
+            checkOut: savedItem.checkOut,
+          },
+        };
+      });
     } catch (error) {
       this.logger.error(error);
       return errorCode.EXCEPTION;
     }
   }
+
   strHours(distance) {
     const days = Math.floor(distance / (1000 * 60 * 60 * 24));
     const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -203,19 +254,19 @@ export class UserDailyJobsService {
 
   async findAll(userInfo: IUserInfo, body: GetUserDailyJobsDto) {
     try {
+      const isStaff = userInfo?.type === userType.STAFF;
+      const staffScopeId = isStaff ? userInfo.userId : (+body.staffId || 0);
+
       const query = this.userDailyJobItemRepository.createQueryBuilder('items')
         .leftJoinAndSelect('items.userDailyJob', 'userDailyJob')
         .andWhere('items.type=1')
         .leftJoinAndSelect('userDailyJob.site', 'site')
         .leftJoinAndSelect('userDailyJob.staff', 'staff')
-      if (userInfo?.type === userType.STAFF) {
-        query.andWhere('userDailyJob.staff_id = :jwtStaffId', { jwtStaffId: userInfo.userId });
+      if (staffScopeId) {
+        query.andWhere('userDailyJob.staff_id = :jwtStaffId', { jwtStaffId: staffScopeId });
       }
       if (+body.siteId) {
         query.andWhere("userDailyJob.siteId = :siteId", { siteId: body.siteId })
-      }
-      if (+body.staffId) {
-        query.andWhere("userDailyJob.staffId = :staffId", { staffId: body.staffId })
       }
       const period = this.attendancePeriodBounds(body.startDate, body.endDate);
       if (period) {
@@ -227,10 +278,10 @@ export class UserDailyJobsService {
       if (+body.limit) {
         query.take(body.limit).skip((body.page - 1) * body.limit)
       }
-      if (body.orderBy) {
-        query.orderBy(`${body.orderBy}`, body.orderValue && body.orderValue === 'ASC' ? 'ASC' : 'DESC');
-      }
-      else {
+      const orderBy = String(body.orderBy || '').trim();
+      if (orderBy && ATTENDANCE_ORDER_ALLOWLIST.has(orderBy)) {
+        query.orderBy(orderBy, body.orderValue && body.orderValue === 'ASC' ? 'ASC' : 'DESC');
+      } else {
         query.orderBy(`userDailyJob.id`, 'DESC');
       }
 
@@ -243,11 +294,11 @@ export class UserDailyJobsService {
         const querTotal = this.userDailyJobItemRepository.createQueryBuilder('items')
           .leftJoin('items.userDailyJob', 'userDailyJob')
           .andWhere('items.type=1')
+        if (staffScopeId) {
+          querTotal.andWhere('userDailyJob.staff_id = :jwtStaffId', { jwtStaffId: staffScopeId });
+        }
         if (+body.siteId) {
           querTotal.andWhere("userDailyJob.siteId = :siteId", { siteId: body.siteId })
-        }
-        if (+body.staffId) {
-          querTotal.andWhere("userDailyJob.staffId = :staffId", { staffId: body.staffId })
         }
         if (period) {
           querTotal.andWhere(
@@ -336,23 +387,24 @@ export class UserDailyJobsService {
 
   async update(userInfo: IUserInfo, id: number, body: UpdateUserDailyJobDto) {
     try {
-
-      const data = await this.userDailyJobItemRepository.findOne({ where: { id } });
+      const data = await this.userDailyJobItemRepository.findOne({
+        where: { id },
+        relations: ['userDailyJob'],
+      });
       if (!data) {
         return errorCode.NOT_FOUND;
       }
+      if (userInfo.type === userType.STAFF && data.userDailyJob?.staffId !== userInfo.userId) {
+        return { ...errorCode.EXCEPTION, message: 'Not allowed to update this attendance record' };
+      }
       if (!data.checkOut) {
-        const checkInInfo = await this.userDailyJobItemRepository.findOne({ where: { id } });
         const nItem = new UserDailyJobItem();
         nItem.type = 2;
         nItem.createdAt = new Date();
         nItem.checkOut = new Date();
-        if (checkInInfo) {
-          nItem.checkIn = checkInInfo.checkIn;
-          checkInInfo.checkOut = nItem.checkOut;
-          await this.userDailyJobItemRepository.save(checkInInfo);
-        }
-        nItem.createdAt = new Date();
+        nItem.checkIn = data.checkIn;
+        data.checkOut = nItem.checkOut;
+        await this.userDailyJobItemRepository.save(data);
         nItem.userDailyJobId = data.userDailyJobId;
         await this.userDailyJobItemRepository.save(nItem);
       }
@@ -372,11 +424,17 @@ export class UserDailyJobsService {
     }
   }
 
-  async remove(id: string) {
+  async remove(userInfo: IUserInfo, id: string) {
     try {
-      const data = await this.userDailyJobItemRepository.findOne({ where: { id: +id } });
+      const data = await this.userDailyJobItemRepository.findOne({
+        where: { id: +id },
+        relations: ['userDailyJob'],
+      });
       if (!data) {
         return errorCode.NOT_FOUND;
+      }
+      if (userInfo.type === userType.STAFF && data.userDailyJob?.staffId !== userInfo.userId) {
+        return { ...errorCode.EXCEPTION, message: 'Not allowed to delete this attendance record' };
       }
       if (data.checkOut)
         await this.userDailyJobItemRepository.delete({ checkOut: data.checkOut, userDailyJobId: data.userDailyJobId, type: 2 });

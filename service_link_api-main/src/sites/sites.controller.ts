@@ -1,14 +1,20 @@
 ﻿import { Controller, Get, Post, Body, Patch, Param, Delete, Query, Res, UseGuards, Request, Put } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { customHttpCode } from '../helpers/util';
 import { IUserInfo } from '../interfaces/IUserInfo';
+import { userType } from '../constants/user';
 import { SitesService } from './sites.service';
 import { CreateSiteDto, SiteItemDto } from './dto/create-site.dto';
 import { UpdateSiteDto } from './dto/update-site.dto';
 import { GetShiftsDto, GetSitesDto, GetStaffsBySiteDto } from './dto/get-sites.dto';
 import { UpdateGroundMaintenanceSchedulesDto } from './dto/update-ground-maintenance-schedules.dto';
 import { AddGroundMaintenanceScheduleRowDto } from './dto/add-ground-maintenance-schedule-row.dto';
+
+const AdminOnly = () => UseGuards(JwtAuthGuard, RolesGuard);
+
 @ApiTags("Sites")
 @Controller({
   path: 'sites',
@@ -16,7 +22,9 @@ import { AddGroundMaintenanceScheduleRowDto } from './dto/add-ground-maintenance
 })
 export class SitesController {
   constructor(private readonly sitesService: SitesService) { }
-  @UseGuards(JwtAuthGuard)
+
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Post()
   async create(@Res() res, @Body() body: CreateSiteDto, @Request() req) {
@@ -55,11 +63,16 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.summaryCounts(user));
   }
 
+  @AdminOnly()
+  @Roles(userType.ADMIN)
+  @ApiBearerAuth()
   @Post("scheduleSendReminderEmail")
   async scheduleSendReminderEmail(@Res() res, @Request() req) {
     return customHttpCode(res, await this.sitesService.scheduleSendReminderEmail());
   }
 
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Get("getUserTaskToday")
   async checkUserTaskToday(@Res() res, @Request() req) {
     const user: IUserInfo = req.user;
@@ -133,7 +146,8 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.getShifts(user, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Post('site-item')
   async AddSiteItem(@Res() res, @Body() body: SiteItemDto, @Request() req) {
@@ -142,7 +156,8 @@ export class SitesController {
   }
 
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Patch('site-item/:id')
   async updateSiteItem(@Res() res, @Param('id') id: number, @Body() body: SiteItemDto, @Request() req) {
@@ -150,7 +165,8 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.updateItem(user, +id, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Delete('site-item/:id')
   async removeSiteItem(@Res() res, @Param('id') id: number, @Request() req) {
@@ -181,7 +197,8 @@ export class SitesController {
   }
 
   @Put('updateGroundMaintenanceSchedules')
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   async updateGroundMaintenanceSchedules(@Res() res, @Body() body: UpdateGroundMaintenanceSchedulesDto) {
     return customHttpCode(
@@ -195,7 +212,8 @@ export class SitesController {
   }
 
   @Post('addGroundMaintenanceScheduleRow')
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   async addGroundMaintenanceScheduleRow(@Res() res, @Body() body: AddGroundMaintenanceScheduleRowDto) {
     return customHttpCode(
@@ -209,7 +227,8 @@ export class SitesController {
   }
 
   @Delete('removeGroundMaintenanceScheduleRow')
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   async removeGroundMaintenanceScheduleRow(
     @Res() res,
@@ -238,7 +257,8 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.findOne(id));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Patch(':id')
   async update(@Res() res, @Param('id') id: number, @Body() body: UpdateSiteDto, @Request() req) {
@@ -246,7 +266,17 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.update(user, +id, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
+  @ApiBearerAuth()
+  @Delete(':id/purge')
+  async purge(@Res() res, @Param('id') id: string, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.sitesService.purge(user, id));
+  }
+
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Delete(':id')
   async remove(@Res() res, @Param('id') id: string, @Request() req) {
@@ -254,7 +284,8 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.remove(user, id));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Patch(':id/restore')
   async restore(@Res() res, @Param('id') id: string, @Request() req) {
@@ -262,6 +293,3 @@ export class SitesController {
     return customHttpCode(res, await this.sitesService.restore(user, id));
   }
 }
-
-
-

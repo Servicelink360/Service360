@@ -564,18 +564,30 @@ export class SitesService {
       params.push(filterStaffId);
     }
     if (userInfo.type === 1) {
+      const companyId = +userInfo.companyId || 0;
       const pUser = next();
-      const pCompany = next();
-      clauses.push(
-        `EXISTS (
-          SELECT 1 FROM site_items si_c
-          INNER JOIN users cu ON cu.id = si_c.customer_id AND cu.status <> 4
-          LEFT JOIN customers cc_u ON cc_u.user_id = cu.id
-          WHERE si_c.site_id = s.id
-            AND (cu.id = ${pUser} OR si_c.company_id = ${pCompany} OR cc_u.company_id = ${pCompany})
-        )`,
-      );
-      params.push(userInfo.userId, userInfo.userId);
+      if (companyId > 0) {
+        const pCompany = next();
+        clauses.push(
+          `EXISTS (
+            SELECT 1 FROM site_items si_c
+            INNER JOIN users cu ON cu.id = si_c.customer_id AND cu.status <> 4
+            LEFT JOIN customers cc_u ON cc_u.user_id = cu.id
+            WHERE si_c.site_id = s.id
+              AND (cu.id = ${pUser} OR si_c.company_id = ${pCompany} OR cc_u.company_id = ${pCompany})
+          )`,
+        );
+        params.push(userInfo.userId, companyId);
+      } else {
+        clauses.push(
+          `EXISTS (
+            SELECT 1 FROM site_items si_c
+            INNER JOIN users cu ON cu.id = si_c.customer_id AND cu.status <> 4
+            WHERE si_c.site_id = s.id AND cu.id = ${pUser}
+          )`,
+        );
+        params.push(userInfo.userId);
+      }
     }
     if (userInfo.type === 2 && body.filter === 'TODAY') {
       clauses.push(
@@ -1167,7 +1179,7 @@ export class SitesService {
     }
   }
 
-  /** First delete = soft (Deleted tab). Second delete on a soft-deleted row = permanent. */
+  /** Soft-delete only — moves to Deleted tab. Use purge() for permanent removal. */
   async remove(userInfo: IUserInfo | undefined, id: string) {
     try {
       const data = await this.sitesRepository.findOne({ where: { id: +id } });
@@ -1175,13 +1187,31 @@ export class SitesService {
         return errorCode.NOT_FOUND;
       }
       if (data.deletedAt) {
-        await this.sitesRepository.delete(+id);
-        return errorCode.SUCCESS;
+        return {
+          ...errorCode.VALIDATION_ERROR,
+          message: 'Job site is already in Deleted. Use permanent delete to purge.',
+        };
       }
       data.deletedAt = new Date();
       if (userInfo?.userId) data.updatedBy = userInfo.userId;
       data.updatedAt = new Date();
       await this.sitesRepository.save(data);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      console.log("error", error);
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  /** Permanent delete from Deleted tab (admin only via controller). */
+  async purge(userInfo: IUserInfo | undefined, id: string) {
+    try {
+      const data = await this.sitesRepository.findOne({ where: { id: +id } });
+      if (!data?.deletedAt) {
+        return { ...errorCode.NOT_FOUND, message: 'Job site not found in Deleted' };
+      }
+      await this.sitesRepository.delete(+id);
       return errorCode.SUCCESS;
     } catch (error) {
       console.log("error", error);

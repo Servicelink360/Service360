@@ -17,6 +17,7 @@ import {
     classifyComplianceResult,
     countComplianceResultValues,
 } from '../user-tasks/user-task-report-value.util';
+import { momentSydney, sydneyOffsetMinutes } from './sydney-time';
 const sharp = require('sharp');
 
 /** Footer / [REPORT_BY]: always Usr-{id} — never a person name or "Admin". */
@@ -34,16 +35,25 @@ function getReportPdfSubmittedByLabel(row: any): string {
     return 'Usr-0';
 }
 
-/** Australian Eastern — matches admin list/modal display (report-faults, attendance). */
-const REPORT_PDF_AU_OFFSET = '+10:00';
+/** Australian Eastern — Australia/Sydney (DST-aware) for report PDF display. */
 const REPORT_PDF_DATE_FORMAT = 'D MMM YYYY';
 /** Matches admin report form (ReportAmPmTime / DateTimePicker display). */
 const REPORT_PDF_TIME_FORMAT = 'hh:mm A';
 const REPORT_PDF_DATETIME_FORMAT = `${REPORT_PDF_DATE_FORMAT} ${REPORT_PDF_TIME_FORMAT}`;
 
+function reportPdfAuOffset(at?: Date): string {
+    const mins = sydneyOffsetMinutes(at || new Date());
+    const sign = mins >= 0 ? '+' : '-';
+    const abs = Math.abs(mins);
+    const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+    const mm = String(abs % 60).padStart(2, '0');
+    return `${sign}${hh}:${mm}`;
+}
+
 function reportPdfAuMoment(raw: unknown): moment.Moment {
-    const m = moment(raw);
-    return m.isValid() ? m.utcOffset(REPORT_PDF_AU_OFFSET) : moment().utcOffset(REPORT_PDF_AU_OFFSET);
+    const via = momentSydney(raw as string | Date | null);
+    if (via) return via;
+    return moment().utcOffset(sydneyOffsetMinutes());
 }
 
 /** Parse stored report date+time as wall-clock (as entered), never shift by timezone. */
@@ -75,7 +85,7 @@ function parseReportPdfWallDateTime(val: unknown): moment.Moment | null {
     const loose = moment(s);
     if (!loose.isValid()) return null;
     // Keep clock face as stored (form saves AU wall time as plain string).
-    return loose.utcOffset(REPORT_PDF_AU_OFFSET, true);
+    return loose.utcOffset(reportPdfAuOffset(), true);
 }
 
 function findReportDateInItems(reportItems: unknown): string | null {
@@ -137,23 +147,23 @@ function inferReportDateTimeFromItems(reportItems: unknown): moment.Moment | nul
                     ['YYYY-MM-DD HH:mm:ss', 'YYYY-MM-DD HH:mm', 'YYYY-MM-DDTHH:mm:ss', moment.ISO_8601],
                     true,
                 );
-                if (m.isValid()) return m.utcOffset(REPORT_PDF_AU_OFFSET, true);
+                if (m.isValid()) return m.utcOffset(reportPdfAuOffset(), true);
                 const loose = moment(v);
-                if (loose.isValid()) return loose.utcOffset(REPORT_PDF_AU_OFFSET, true);
+                if (loose.isValid()) return loose.utcOffset(reportPdfAuOffset(), true);
             }
         }
     }
     const dateStr = findReportDateInItems(reportItems);
     const timeStr = findReportTimeInItems(reportItems);
     if (!timeStr) return null;
-    const d = dateStr ?? moment().utcOffset(REPORT_PDF_AU_OFFSET).format('YYYY-MM-DD');
-    const m = moment(`${d} ${timeStr}`, 'YYYY-MM-DD HH:mm:ss', true).utcOffset(REPORT_PDF_AU_OFFSET, true);
+    const d = dateStr ?? moment().utcOffset(reportPdfAuOffset()).format('YYYY-MM-DD');
+    const m = moment(`${d} ${timeStr}`, 'YYYY-MM-DD HH:mm:ss', true).utcOffset(reportPdfAuOffset(), true);
     return m.isValid() ? m : null;
 }
 
 function combineReportDateWithMoment(dateStr: string, ref: moment.Moment): moment.Moment {
     const t = ref.isValid() ? ref.format('HH:mm:ss') : '00:00:00';
-    const m = moment(`${dateStr} ${t}`, 'YYYY-MM-DD HH:mm:ss', true).utcOffset(REPORT_PDF_AU_OFFSET, true);
+    const m = moment(`${dateStr} ${t}`, 'YYYY-MM-DD HH:mm:ss', true).utcOffset(reportPdfAuOffset(), true);
     return m.isValid() ? m : ref;
 }
 
@@ -165,7 +175,7 @@ function parseReportWallClockTime(raw: unknown): string | null {
     if (strict.isValid()) return strict.format('HH:mm:ss');
     const loose = moment(v);
     if (loose.isValid() && !moment(v, 'YYYY-MM-DD', true).isValid()) {
-        return loose.utcOffset(REPORT_PDF_AU_OFFSET, true).format('HH:mm:ss');
+        return loose.utcOffset(reportPdfAuOffset(), true).format('HH:mm:ss');
     }
     return null;
 }
@@ -175,14 +185,14 @@ function parseReportWallClockDate(raw: unknown): string | null {
     if (!v) return null;
     if (moment(v, 'YYYY-MM-DD', true).isValid()) return v;
     const m = moment(v);
-    return m.isValid() ? m.utcOffset(REPORT_PDF_AU_OFFSET, true).format('YYYY-MM-DD') : null;
+    return m.isValid() ? m.utcOffset(reportPdfAuOffset(), true).format('YYYY-MM-DD') : null;
 }
 
 function formatReportPdfDateDisplay(raw: unknown): string {
     const stored = parseReportWallClockDate(raw);
     if (stored) {
         return moment(stored, 'YYYY-MM-DD', true)
-            .utcOffset(REPORT_PDF_AU_OFFSET, true)
+            .utcOffset(reportPdfAuOffset(), true)
             .format(REPORT_PDF_DATE_FORMAT);
     }
     const s = String(raw ?? '').trim();
@@ -268,7 +278,7 @@ function resolveReportPdfRowMoment(row: any, reportItems?: unknown): moment.Mome
         ca?.isValid() &&
         Math.abs(ci.diff(ca, 'minutes')) <= 2;
     if (wallClockStorage) {
-        return moment(best).utcOffset(REPORT_PDF_AU_OFFSET, true);
+        return moment(best).utcOffset(reportPdfAuOffset(), true);
     }
     return reportPdfAuMoment(best);
 }

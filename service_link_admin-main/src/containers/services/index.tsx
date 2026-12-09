@@ -243,7 +243,11 @@ const Unit: React.FC = () => {
                                     placement="topRight"
                                     onConfirm={() => {
                                         dispatch(
-                                            actions.saveInto({ id: record?.id }, actionType.DELETE, false),
+                                            actions.saveInto(
+                                                { id: record?.id },
+                                                isDeletedTab ? actionType.PURGE : actionType.DELETE,
+                                                false,
+                                            ),
                                         );
                                     }}
                                 >

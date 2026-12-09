@@ -76,6 +76,9 @@ function* saveInto({ payload }: any) {
             case actionType.DELETE:
                 response = yield callAPI(serviceType.COMMON, `${endPoint.SERVICES}/${data.id}`, method.DELETE, {});
                 break;
+            case actionType.PURGE:
+                response = yield callAPI(serviceType.COMMON, `${endPoint.SERVICES}/${data.id}/purge`, method.DELETE, {});
+                break;
             case actionType.UPDATE:
                 response = yield callAPI(serviceType.COMMON, `${endPoint.SERVICES}/${data.id}`, method.PATCH, data);
                 break;

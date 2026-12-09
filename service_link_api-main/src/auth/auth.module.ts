@@ -11,6 +11,7 @@ import { User } from 'src/users/entities/user.entity';
 import config from './../config';
 import { UserToken } from '../users/entities/user-token.entity';
 import { CommonModule } from '../common/common.module';
+import { RolesGuard } from './guards/roles.guard';
 @Module({
   imports: [
     TypeOrmModule.forFeature([User, UserToken]),
@@ -21,8 +22,8 @@ import { CommonModule } from '../common/common.module';
       secret: config.JWT_SECRET_KEY,
       signOptions: { expiresIn: '60s' },
     })],
-  providers: [AuthService, LocalStrategy, JwtStrategy],
+  providers: [AuthService, LocalStrategy, JwtStrategy, RolesGuard],
   controllers: [AuthController],
-  exports: [AuthService],
+  exports: [AuthService, RolesGuard],
 })
 export class AuthModule { }

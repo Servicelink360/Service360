@@ -264,19 +264,35 @@ export class CompaniesService {
     }
   }
 
+  /** Soft-delete only — moves to Deleted tab. Use purge() for permanent removal. */
   async remove(id: number) {
     try {
       const company = await this.companyRepository.findOne({ where: { id } });
       if (!company) {
         return errorCode.NOT_FOUND;
       }
-      if (!company.deletedAt) {
-        // First delete: always allowed — move to Deleted tab (linked customers / sites are untouched).
-        company.deletedAt = new Date();
-        await this.companyRepository.save(company);
-        return { ...errorCode.SUCCESS };
+      if (company.deletedAt) {
+        return {
+          ...errorCode.VALIDATION_ERROR,
+          message: 'Company is already in Deleted. Use permanent delete to purge.',
+        };
       }
-      // Second delete (Deleted tab): permanent, still blocked while customers / sites reference it.
+      company.deletedAt = new Date();
+      await this.companyRepository.save(company);
+      return { ...errorCode.SUCCESS };
+    } catch (error) {
+      this.logger.error(error);
+      return { ...errorCode.EXCEPTION, message: error.message };
+    }
+  }
+
+  /** Permanent delete from Deleted tab (admin only via controller). */
+  async purge(id: number) {
+    try {
+      const company = await this.companyRepository.findOne({ where: { id } });
+      if (!company?.deletedAt) {
+        return { ...errorCode.NOT_FOUND, message: 'Company not found in Deleted' };
+      }
       const { customerCount, siteCount } = await this.getUsageCounts(id);
       if (customerCount > 0 || siteCount > 0) {
         const parts: string[] = [];

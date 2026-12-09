@@ -3,8 +3,11 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Put, Query, Res, UseGuards, Request, ParseIntPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { customHttpCode } from '../helpers/util';
 import { IUserInfo } from '../interfaces/IUserInfo';
+import { userType } from '../constants/user';
 import { ServicesService } from './services.service';
 import { CreateServiceDto } from './dto/create-service.dto';
 import { UpdateServiceDto } from './dto/update-service.dto';
@@ -17,6 +20,8 @@ import { FaultIssuesService } from '../fault-issues/fault-issues.service';
 import { AddServiceFaultIssueDto } from '../fault-issues/dto/add-service-fault-issue.dto';
 import { ReplaceServiceFaultIssuesDto } from '../fault-issues/dto/replace-service-fault-issues.dto';
 
+const AdminOnly = () => UseGuards(JwtAuthGuard, RolesGuard);
+
 @ApiTags("Services")
 @Controller({
   path: 'services',
@@ -27,7 +32,8 @@ export class ServicesController {
     private readonly servicesService: ServicesService,
     private readonly faultIssuesService: FaultIssuesService,
   ) {}
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Post()
   async create(@Res() res, @Body() body: CreateServiceDto, @Request() req) {
@@ -70,7 +76,8 @@ export class ServicesController {
     return customHttpCode(res, await this.servicesService.listActivities(id));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Post(':id/activities')
   async createActivity(
@@ -81,7 +88,8 @@ export class ServicesController {
     return customHttpCode(res, await this.servicesService.createActivity(id, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Patch(':id/activities/:activityId')
   async updateActivity(
@@ -93,7 +101,8 @@ export class ServicesController {
     return customHttpCode(res, await this.servicesService.updateActivity(id, activityId, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Delete(':id/activities/:activityId')
   async removeActivity(
@@ -111,7 +120,8 @@ export class ServicesController {
     return customHttpCode(res, await this.faultIssuesService.listForService(id));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Post(':id/fault-issues')
   async addFaultIssue(
@@ -122,7 +132,8 @@ export class ServicesController {
     return customHttpCode(res, await this.faultIssuesService.addToService(id, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Delete(':id/fault-issues/:faultIssueId')
   async removeFaultIssue(
@@ -133,7 +144,8 @@ export class ServicesController {
     return customHttpCode(res, await this.faultIssuesService.removeFromService(id, faultIssueId));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Put(':id/fault-issues')
   async replaceFaultIssues(
@@ -147,7 +159,8 @@ export class ServicesController {
     );
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Patch(':id')
   async update(@Res() res, @Param('id', ParseIntPipe) id: number, @Body() body: UpdateServiceDto, @Request() req) {
@@ -155,7 +168,17 @@ export class ServicesController {
     return customHttpCode(res, await this.servicesService.update(user, id, body));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
+  @ApiBearerAuth()
+  @Delete(':id/purge')
+  async purge(@Res() res, @Param('id', ParseIntPipe) id: number, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.servicesService.purge(user, id));
+  }
+
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Delete(':id')
   async remove(@Res() res, @Param('id', ParseIntPipe) id: number, @Request() req) {
@@ -163,7 +186,8 @@ export class ServicesController {
     return customHttpCode(res, await this.servicesService.remove(user, id));
   }
 
-  @UseGuards(JwtAuthGuard)
+  @AdminOnly()
+  @Roles(userType.ADMIN)
   @ApiBearerAuth()
   @Patch(':id/restore')
   async restore(@Res() res, @Param('id', ParseIntPipe) id: number, @Request() req) {

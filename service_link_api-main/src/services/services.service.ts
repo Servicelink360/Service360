@@ -294,7 +294,7 @@ export class ServicesService {
     }
   }
 
-  /** First delete = soft (Deleted tab). Second delete on a soft-deleted row = permanent. */
+  /** Soft-delete only — moves to Deleted tab. Use purge() for permanent removal. */
   async remove(userInfo: IUserInfo | undefined, id: number) {
     try {
       const data = await this.servicesRepository.findOne({ where: { id } });
@@ -302,13 +302,31 @@ export class ServicesService {
         return errorCode.NOT_FOUND;
       }
       if (data.deletedAt) {
-        await this.servicesRepository.delete(id);
-        return errorCode.SUCCESS;
+        return {
+          ...errorCode.VALIDATION_ERROR,
+          message: 'Service is already in Deleted. Use permanent delete to purge.',
+        };
       }
       data.deletedAt = new Date();
       if (userInfo?.userId) data.updatedBy = userInfo.userId;
       data.updatedAt = new Date();
       await this.servicesRepository.save(data);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      console.log("error", error);
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  /** Permanent delete from Deleted tab (admin only via controller). */
+  async purge(userInfo: IUserInfo | undefined, id: number) {
+    try {
+      const data = await this.servicesRepository.findOne({ where: { id } });
+      if (!data?.deletedAt) {
+        return { ...errorCode.NOT_FOUND, message: 'Service not found in Deleted' };
+      }
+      await this.servicesRepository.delete(id);
       return errorCode.SUCCESS;
     } catch (error) {
       console.log("error", error);

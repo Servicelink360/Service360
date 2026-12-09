@@ -23,6 +23,7 @@ import {
 import { ColDef } from 'ag-grid-community';
 import { Button, Form, Input, Popconfirm, Select } from 'antd';
 import moment from 'moment';
+import { formatAuDateTime } from '@app/library/helpers/australianDatetime';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import './site-check-in.css';
@@ -413,9 +414,7 @@ const SiteCheckIn: React.FC = () => {
           return ta - tb;
         },
         render: (_: unknown, row: SiteWithDistance) =>
-          row.checkInTime
-            ? moment(row.checkInTime).utcOffset('+10:00').format('DD MMM YYYY hh:mm A')
-            : '—',
+          row.checkInTime ? formatAuDateTime(row.checkInTime) : '—',
       },
       {
         title: 'Action',
