@@ -1,14 +1,27 @@
 import Layout from '@app/components/layout/Layout';
-import { CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FilePdfOutlined, UndoOutlined } from '@ant-design/icons';
-import { Button, DatePicker, Modal, Popconfirm, Space, Switch, Table, Tabs, Tooltip, message } from 'antd';
+import {
+  CalendarOutlined,
+  CheckCircleOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EllipsisOutlined,
+  EyeOutlined,
+  FilePdfOutlined,
+  FileTextOutlined,
+  TeamOutlined,
+  UndoOutlined,
+} from '@ant-design/icons';
+import { Button, DatePicker, Dropdown, Menu, Modal, Popconfirm, Switch, Table, Tabs, Tooltip, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import moment, { Moment } from 'moment';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { userType } from '../../constants/statusUser';
 import { callAPIAsync } from '../../library/helpers/api';
 import '../marketing/monthlyReport.css';
+import '../shared/directory-s360.css';
 import { resolveReportPdfHref } from '../reports/new-reports-display-utils';
 import MonthlyCustomerPack, { buildMonthlyDraft, MonthlyPack } from './MonthlyCustomerPack';
 import { mergeMonthlyDraft } from './report-document';
@@ -28,15 +41,15 @@ type PublishedRow = {
   period: string;
 };
 
-const iconButtonStyle: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 24,
-  height: 24,
-  padding: 0,
-  lineHeight: 1,
-};
+const ReportEmblem: React.FC = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+    <line x1="16" y1="13" x2="8" y2="13" />
+    <line x1="16" y1="17" x2="8" y2="17" />
+    <polyline points="10 9 9 9 8 9" />
+  </svg>
+);
 
 export default function MonthlyReportPage() {
   const profileRaw = localStorage.getItem('profile');
@@ -62,6 +75,7 @@ export default function MonthlyReportPage() {
 
   const monthKey = month ? month.format('YYYY-MM') : '';
   const pdfKeyOf = (companyId: number, reportMonth: string) => `${companyId}-${reportMonth}`;
+  const isDeletedTab = listTab === 'deleted';
 
   const openCustomer = useCallback(
     async (companyId: number, reportMonth: string, edit = false) => {
@@ -297,6 +311,80 @@ export default function MonthlyReportPage() {
     setListTick((current) => current + 1);
   };
 
+  const adminMetrics = useMemo(() => {
+    const jobsCompleted = rows.reduce((sum, row) => sum + (+row.jobs || 0), 0);
+    const customers = new Set(rows.map((row) => row.companyId).filter((id) => +id > 0)).size;
+    const visible = rows.filter((r) => r.clientVisible).length;
+
+    if (isDeletedTab) {
+      return [
+        {
+          label: 'Reports',
+          value: rows.length,
+          tone: 'green' as const,
+          icon: <FileTextOutlined />,
+        },
+        {
+          label: 'Customers',
+          value: customers,
+          tone: 'blue' as const,
+          icon: <TeamOutlined />,
+        },
+        {
+          label: 'Jobs completed',
+          value: jobsCompleted,
+          tone: 'neutral' as const,
+          icon: <CheckCircleOutlined />,
+        },
+      ];
+    }
+
+    return [
+      {
+        label: month ? 'Reports this month' : 'Total reports',
+        value: rows.length,
+        tone: 'green' as const,
+        icon: <FileTextOutlined />,
+      },
+      {
+        label: 'Client visible',
+        value: visible,
+        tone: 'blue' as const,
+        icon: <EyeOutlined />,
+      },
+      {
+        label: 'Jobs completed',
+        value: jobsCompleted,
+        tone: 'green' as const,
+        icon: <CheckCircleOutlined />,
+      },
+      {
+        label: 'Customers',
+        value: customers,
+        tone: 'neutral' as const,
+        icon: <TeamOutlined />,
+      },
+    ];
+  }, [isDeletedTab, month, rows]);
+
+  const clientMetrics = useMemo(
+    () => [
+      {
+        label: 'Available reports',
+        value: published.length,
+        tone: 'green' as const,
+        icon: <FileTextOutlined />,
+      },
+      {
+        label: 'Months',
+        value: new Set(published.map((row) => row.month).filter(Boolean)).size,
+        tone: 'blue' as const,
+        icon: <CalendarOutlined />,
+      },
+    ],
+    [published],
+  );
+
   const columns: ColumnsType<CustomerRow> = [
     {
       title: 'Customer',
@@ -347,16 +435,15 @@ export default function MonthlyReportPage() {
             title={busy ? 'Generating PDF…' : 'Open or download PDF'}
             overlayStyle={{ pointerEvents: 'none' }}
           >
-            <Button
-              type="link"
-              size="small"
-              icon={<FilePdfOutlined />}
+            <button
+              type="button"
+              className="sv-s360-action-btn sv-s360-action-btn--view"
               aria-label="Open report PDF"
-              loading={busy}
               disabled={busy}
-              style={iconButtonStyle}
               onClick={() => void openPdf(row.companyId, row.month)}
-            />
+            >
+              <FilePdfOutlined />
+            </button>
           </Tooltip>
         );
       },
@@ -364,91 +451,61 @@ export default function MonthlyReportPage() {
     {
       title: 'Action',
       key: 'actions',
-      width: 160,
-      align: 'right',
-      render: (_, row) => (
-        <Space
-          size={4}
-          wrap={false}
-          className="new-reports-row-actions"
-          style={{ width: '100%', justifyContent: 'space-evenly' }}
-        >
-          {listTab === 'active' ? (
-            <Button
-              type="link"
-              size="small"
+      width: 120,
+      align: 'center',
+      render: (_, row) => {
+        const moreItems: React.ReactNode[] = [];
+        if (!isDeletedTab) {
+          moreItems.push(
+            <Menu.Item
+              key="edit"
               icon={<EditOutlined />}
-              aria-label="Edit report"
-              title="Edit"
-              style={iconButtonStyle}
               onClick={() => void openCustomer(row.companyId, row.month, true)}
-            />
-          ) : null}
-          <Button
-            type="link"
-            size="small"
-            icon={<EyeOutlined />}
-            aria-label="View report"
-            title="View report"
-            style={iconButtonStyle}
-            onClick={() => void openCustomer(row.companyId, row.month, false)}
-          />
-          {listTab === 'active' ? (
-            <Button
-              type="link"
-              size="small"
+            >
+              Edit
+            </Menu.Item>,
+            <Menu.Item
+              key="copy"
               icon={<CopyOutlined />}
-              aria-label="Copy report"
-              title="Copy"
-              style={iconButtonStyle}
               onClick={() => {
                 setCopyTarget(row);
                 setCopyMonth(moment(row.month, 'YYYY-MM').add(1, 'month'));
               }}
-            />
-          ) : null}
-          {listTab === 'active' ? (
-            <Popconfirm
-              title={(
-                <span>
-                  Move this report to Deleted?
-                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                    You can permanently delete it later from the Deleted tab.
-                  </div>
-                </span>
-              )}
-              okText="Move to Deleted"
-              okButtonProps={{ danger: true }}
-              cancelText="Cancel"
-              onConfirm={() => deleteReport(row)}
             >
-              <Button
-                type="link"
-                danger
-                size="small"
-                icon={<DeleteOutlined />}
-                aria-label="Delete report"
-                title="Delete"
-                style={iconButtonStyle}
-              />
-            </Popconfirm>
-          ) : (
-            <>
+              Copy
+            </Menu.Item>,
+            <Menu.Item key="delete" icon={<DeleteOutlined />} danger>
+              <Popconfirm
+                title={(
+                  <span>
+                    Move this report to Deleted?
+                    <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                      You can permanently delete it later from the Deleted tab.
+                    </div>
+                  </span>
+                )}
+                okText="Move to Deleted"
+                okButtonProps={{ danger: true }}
+                cancelText="Cancel"
+                onConfirm={() => deleteReport(row)}
+              >
+                <span>Delete</span>
+              </Popconfirm>
+            </Menu.Item>,
+          );
+        } else {
+          moreItems.push(
+            <Menu.Item key="restore" icon={<UndoOutlined />}>
               <Popconfirm
                 title="Restore this report to the Reports list?"
                 okText="Restore"
                 cancelText="Cancel"
                 onConfirm={() => restoreReport(row)}
               >
-                <Button
-                  type="link"
-                  size="small"
-                  icon={<UndoOutlined />}
-                  aria-label="Restore report"
-                  title="Restore"
-                  style={iconButtonStyle}
-                />
+                <span>Restore</span>
               </Popconfirm>
+            </Menu.Item>,
+            <Menu.Item key="purge" icon={<DeleteOutlined />} danger>
               <Popconfirm
                 title={(
                   <span>
@@ -463,30 +520,50 @@ export default function MonthlyReportPage() {
                 cancelText="Cancel"
                 onConfirm={() => deleteReport(row, true)}
               >
-                <Button
-                  type="link"
-                  danger
-                  size="small"
-                  icon={<DeleteOutlined />}
-                  aria-label="Permanently delete report"
-                  title="Delete permanently"
-                  style={iconButtonStyle}
-                />
+                <span>Delete permanently</span>
               </Popconfirm>
-            </>
-          )}
-        </Space>
-      ),
+            </Menu.Item>,
+          );
+        }
+
+        return (
+          <div className="sv-s360-action-row">
+            <Tooltip title="View report">
+              <button
+                type="button"
+                className="sv-s360-action-btn sv-s360-action-btn--view"
+                aria-label="View report"
+                onClick={() => void openCustomer(row.companyId, row.month, false)}
+              >
+                <EyeOutlined />
+              </button>
+            </Tooltip>
+            <Dropdown
+              overlay={<Menu className="sv-s360-more-menu">{moreItems}</Menu>}
+              trigger={['click']}
+              placement="bottomRight"
+            >
+              <button
+                type="button"
+                className="sv-s360-action-btn sv-s360-action-btn--more"
+                aria-label="More actions"
+              >
+                <EllipsisOutlined />
+              </button>
+            </Dropdown>
+          </div>
+        );
+      },
     },
   ];
 
-  const shownColumns = listTab === 'deleted'
+  const shownColumns = isDeletedTab
     ? columns.filter((column) => column.key !== 'clientVisible')
     : columns;
 
-  return (
-    <Layout title="Monthly report">
-      {viewing && pack ? (
+  if (viewing && pack) {
+    return (
+      <Layout title="Monthly report">
         <MonthlyCustomerPack
           pack={pack}
           startEditing={startEditing}
@@ -500,31 +577,71 @@ export default function MonthlyReportPage() {
               : undefined
           }
         />
-      ) : (
-        <>
-          <div className="mr-list-bar">
+        <Modal
+          title={copyTarget ? `Copy ${copyTarget.name} · ${copyTarget.period}` : 'Copy monthly report'}
+          open={!!copyTarget}
+          okText="Copy"
+          confirmLoading={copying}
+          onOk={() => void confirmCopy()}
+          onCancel={() => {
+            if (copying) return;
+            setCopyTarget(null);
+            setCopyMonth(null);
+          }}
+        >
+          <p>Copy this monthly report to another month. The client cannot see the copy until you turn Client view on.</p>
+          <DatePicker
+            picker="month"
+            value={copyMonth}
+            format="MMMM YYYY"
+            allowClear={false}
+            onChange={(value) => setCopyMonth(value)}
+            disabledDate={(value) => !!value && value.format('YYYY-MM') === copyTarget?.month}
+          />
+        </Modal>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout title="Monthly report">
+      <div className="sv-s360">
+        <header className="sv-s360-header">
+          <div className="sv-s360-heading">
+            <span className="sv-s360-emblem" aria-hidden>
+              <ReportEmblem />
+            </span>
             <div>
-              <div className="mr-list-bar-title">{isAdmin ? 'Monthly reports' : 'Monthly report'}</div>
-              <div className="mr-list-bar-note">
+              <h1>{isAdmin ? 'Monthly reports' : 'Monthly report'}</h1>
+              <p>
                 {isAdmin
-                  ? 'Each row is one month. Delete moves a report to the Deleted tab. Turn Client view on to let that customer open the PDF.'
-                  : 'Open the PDF to read a monthly report.'}
-              </div>
+                  ? 'Each row is one customer month. Delete moves a report to Deleted; turn Client view on to share the PDF.'
+                  : 'Open the PDF to read a monthly report shared with your organisation.'}
+              </p>
             </div>
-            {isAdmin ? (
-              <DatePicker
-                picker="month"
-                value={month}
-                format="MMMM YYYY"
-                allowClear
-                placeholder="All months"
-                onChange={(value) => setMonth(value ? value.startOf('month') : null)}
-              />
-            ) : null}
           </div>
+        </header>
+
+        <section className="sv-s360-metrics" aria-label="Monthly reports summary">
+          {(isAdmin ? adminMetrics : clientMetrics).map((metric) => (
+            <article
+              key={metric.label}
+              className={`sv-s360-metric sv-s360-metric--${metric.tone}`}
+            >
+              <span className="sv-s360-metric-icon">{metric.icon}</span>
+              <div>
+                <span className="sv-s360-metric-label">{metric.label}</span>
+                <span className="sv-s360-metric-value">{metric.value}</span>
+              </div>
+            </article>
+          ))}
+        </section>
+
+        <div className="sv-s360-panel">
           {isAdmin ? (
             <>
               <Tabs
+                className="sv-s360-tabs"
                 activeKey={listTab}
                 onChange={(key) => {
                   setListTab(key as 'active' | 'deleted');
@@ -535,113 +652,150 @@ export default function MonthlyReportPage() {
                   { key: 'deleted', label: `Deleted (${deletedCount})` },
                 ]}
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 12 }}>
-                {listTab === 'deleted' ? (
+
+              <div className="sv-s360-toolbar">
+                <div className="ant-form-item" style={{ margin: 0, minWidth: 200, flex: 1 }}>
+                  <div className="ant-form-item-label">
+                    <label htmlFor="mr-month-filter">
+                      <CalendarOutlined /> Month
+                    </label>
+                  </div>
+                  <DatePicker
+                    id="mr-month-filter"
+                    picker="month"
+                    value={month}
+                    format="MMMM YYYY"
+                    allowClear
+                    placeholder="All months"
+                    style={{ width: '100%' }}
+                    onChange={(value) => setMonth(value ? value.startOf('month') : null)}
+                  />
+                </div>
+                <div className="sv-s360-toolbar-actions">
+                  {isDeletedTab ? (
+                    <Popconfirm
+                      title="Restore the selected reports to the Reports list?"
+                      okText="Restore"
+                      cancelText="Cancel"
+                      disabled={!selectedRowKeys.length || loading}
+                      onConfirm={() => void applyToSelected('restore')}
+                    >
+                      <Button
+                        icon={<UndoOutlined />}
+                        disabled={!selectedRowKeys.length || loading}
+                      >
+                        Restore selected{selectedRowKeys.length ? ` (${selectedRowKeys.length})` : ''}
+                      </Button>
+                    </Popconfirm>
+                  ) : null}
                   <Popconfirm
-                    title="Restore the selected reports to the Reports list?"
-                    okText="Restore"
+                    title={isDeletedTab ? (
+                      <span>
+                        Permanently delete {selectedRowKeys.length || 'the'} selected report{selectedRowKeys.length === 1 ? '' : 's'}?
+                        <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                          This cannot be undone.
+                        </div>
+                      </span>
+                    ) : (
+                      <span>
+                        Move {selectedRowKeys.length || 'the'} selected report{selectedRowKeys.length === 1 ? '' : 's'} to Deleted?
+                        <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
+                          You can permanently delete them later from the Deleted tab.
+                        </div>
+                      </span>
+                    )}
+                    okText={isDeletedTab ? 'Delete permanently' : 'Move to Deleted'}
+                    okButtonProps={{ danger: true }}
                     cancelText="Cancel"
                     disabled={!selectedRowKeys.length || loading}
-                    onConfirm={() => void applyToSelected('restore')}
+                    onConfirm={() => void applyToSelected(isDeletedTab ? 'purge' : 'delete')}
                   >
-                    <Button icon={<UndoOutlined />} disabled={!selectedRowKeys.length || loading}>
-                      Restore selected{selectedRowKeys.length ? ` (${selectedRowKeys.length})` : ''}
+                    <Button danger icon={<DeleteOutlined />} disabled={!selectedRowKeys.length || loading}>
+                      {isDeletedTab ? 'Delete permanently' : 'Move to Deleted'}
+                      {selectedRowKeys.length ? ` (${selectedRowKeys.length})` : ''}
                     </Button>
                   </Popconfirm>
-                ) : null}
-                <Popconfirm
-                  title={listTab === 'deleted' ? (
-                    <span>
-                      Permanently delete {selectedRowKeys.length || 'the'} selected report{selectedRowKeys.length === 1 ? '' : 's'}?
-                      <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                        This cannot be undone.
-                      </div>
-                    </span>
-                  ) : (
-                    <span>
-                      Move {selectedRowKeys.length || 'the'} selected report{selectedRowKeys.length === 1 ? '' : 's'} to Deleted?
-                      <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                        You can permanently delete them later from the Deleted tab.
-                      </div>
-                    </span>
-                  )}
-                  okText={listTab === 'deleted' ? 'Delete permanently' : 'Move to Deleted'}
-                  okButtonProps={{ danger: true }}
-                  cancelText="Cancel"
-                  disabled={!selectedRowKeys.length || loading}
-                  onConfirm={() => void applyToSelected(listTab === 'deleted' ? 'purge' : 'delete')}
-                >
-                  <Button danger icon={<DeleteOutlined />} disabled={!selectedRowKeys.length || loading}>
-                    {listTab === 'deleted' ? 'Delete permanently' : 'Move to Deleted'}
-                    {selectedRowKeys.length ? ` (${selectedRowKeys.length})` : ''}
-                  </Button>
-                </Popconfirm>
+                </div>
               </div>
-              <Table
-                rowKey={(row) => `${row.companyId}-${row.month}`}
-                loading={loading}
-                columns={shownColumns}
-                dataSource={rows}
-                rowSelection={{
-                  selectedRowKeys,
-                  onChange: (keys) => setSelectedRowKeys(keys.map(String)),
-                }}
-                pagination={{
-                  pageSize: 20,
-                  showSizeChanger: true,
-                  showTotal: (total) => `${total} records`,
-                }}
-                locale={{
-                  emptyText: listTab === 'deleted'
-                    ? 'No deleted reports'
-                    : month
-                      ? 'No monthly reports for this month.'
-                      : 'No monthly reports yet.',
-                }}
-                size="middle"
-              />
+
+              <div className="sv-s360-table-panel">
+                <Table
+                  rowKey={(row) => `${row.companyId}-${row.month}`}
+                  loading={loading}
+                  columns={shownColumns}
+                  dataSource={rows}
+                  rowSelection={{
+                    selectedRowKeys,
+                    onChange: (keys) => setSelectedRowKeys(keys.map(String)),
+                  }}
+                  pagination={{
+                    pageSize: 20,
+                    showSizeChanger: true,
+                    showTotal: (total) => `${total} records`,
+                  }}
+                  locale={{
+                    emptyText: isDeletedTab
+                      ? 'No deleted reports'
+                      : month
+                        ? 'No monthly reports for this month.'
+                        : 'No monthly reports yet.',
+                  }}
+                  size="middle"
+                />
+              </div>
             </>
           ) : (
-            <Table
-              className="mr-client-table"
-              rowKey="month"
-              loading={loading}
-              dataSource={published}
-              pagination={{
-                pageSize: 20,
-                showTotal: (total) => `${total} records`,
-              }}
-              locale={{ emptyText: unavailable || 'No monthly reports are available.' }}
-              size="middle"
-              columns={[
-                { title: 'Month', dataIndex: 'period' },
-                {
-                  title: 'Report file',
-                  key: 'reportPdf',
-                  width: 120,
-                  align: 'center',
-                  render: (_, row) => {
-                    const busy = pdfBusyKey === pdfKeyOf(row.companyId, row.month);
-                    return (
-                      <button
-                        type="button"
-                        className="mr-client-pdf"
-                        title={busy ? 'Generating PDF…' : 'Open PDF'}
-                        aria-label="Open report PDF"
-                        disabled={busy}
-                        style={busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
-                        onClick={() => void openPdf(row.companyId, row.month)}
-                      >
-                        <FilePdfOutlined />
-                      </button>
-                    );
+            <div className="sv-s360-table-panel">
+              <Table
+                className="mr-client-table"
+                rowKey="month"
+                loading={loading}
+                dataSource={published}
+                pagination={{
+                  pageSize: 20,
+                  showTotal: (total) => `${total} records`,
+                }}
+                locale={{ emptyText: unavailable || 'No monthly reports are available.' }}
+                size="middle"
+                columns={[
+                  {
+                    title: 'Month',
+                    dataIndex: 'period',
+                    render: (period: string) => (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <TeamOutlined style={{ color: '#146438' }} />
+                        {period}
+                      </span>
+                    ),
                   },
-                },
-              ]}
-            />
+                  {
+                    title: 'Report file',
+                    key: 'reportPdf',
+                    width: 120,
+                    align: 'center',
+                    render: (_, row) => {
+                      const busy = pdfBusyKey === pdfKeyOf(row.companyId, row.month);
+                      return (
+                        <button
+                          type="button"
+                          className="sv-s360-action-btn sv-s360-action-btn--view"
+                          title={busy ? 'Generating PDF…' : 'Open PDF'}
+                          aria-label="Open report PDF"
+                          disabled={busy}
+                          onClick={() => void openPdf(row.companyId, row.month)}
+                        >
+                          <FilePdfOutlined />
+                        </button>
+                      );
+                    },
+                  },
+                ]}
+              />
+            </div>
           )}
-        </>
-      )}
+        </div>
+      </div>
+
       <Modal
         title={copyTarget ? `Copy ${copyTarget.name} · ${copyTarget.period}` : 'Copy monthly report'}
         open={!!copyTarget}
