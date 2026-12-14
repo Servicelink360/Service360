@@ -319,18 +319,12 @@ const StaffCredentials: React.FC = () => {
   const openAddStaff = () => {
     setStaffModalMode('add');
     setAddStaffPerson(null);
-    addStaffForm.resetFields();
-    addStaffForm.setFieldsValue({ staffId: undefined, role: undefined } as any);
     setAddStaffOpen(true);
   };
 
   const openEditStaff = (row: StaffProfile) => {
     setStaffModalMode('edit');
     setAddStaffPerson({ id: row.staffId, name: row.staffName });
-    addStaffForm.setFieldsValue({
-      staffId: row.staffId,
-      role: row.role || undefined,
-    });
     setAddStaffOpen(true);
   };
 
@@ -375,14 +369,14 @@ const StaffCredentials: React.FC = () => {
       const name = person?.name?.trim();
       if (!values.staffId || !person || !name) {
         message.warning('Select staff from Directory');
-        return Promise.reject(new Error('staff'));
+        return;
       }
       if (
         staffModalMode === 'add' &&
         staffList.some((s) => s.staffId === values.staffId)
       ) {
         message.warning('This staff member is already in the register');
-        return Promise.reject(new Error('duplicate'));
+        return;
       }
       // Always send role (including empty) so clear/edit persists
       const role = String(values.role || '').trim();
@@ -393,7 +387,7 @@ const StaffCredentials: React.FC = () => {
       );
       if (!ok) {
         setAddStaffSaving(false);
-        return Promise.reject(new Error('save'));
+        return;
       }
       message.success(
         staffModalMode === 'edit' ? 'Staff updated' : 'Staff added to register',
@@ -401,9 +395,8 @@ const StaffCredentials: React.FC = () => {
       closeAddStaff();
       setRegisterListTab('active');
       setDetailStaffId(values.staffId);
-    } catch (e) {
+    } catch {
       setAddStaffSaving(false);
-      return Promise.reject(e);
     }
   };
 
@@ -500,19 +493,19 @@ const StaffCredentials: React.FC = () => {
         (editing ? staffNameById(editing.staffId) : '');
       if (!values.staffId || !staffName) {
         message.warning('Select staff from Directory');
-        return Promise.reject(new Error('staff'));
+        return;
       }
       const notes = String(values.verificationNotes || '').trim();
       if (values.status === 'declined' && !notes) {
         message.warning('Add a decline reason in Notes — staff will see it');
-        return Promise.reject(new Error('notes'));
+        return;
       }
       const role = String(values.role || '').trim();
       const ok = await ensureStaffProfile(
         { id: values.staffId, name: staffName },
         role,
       );
-      if (!ok) return Promise.reject(new Error('staff-save'));
+      if (!ok) return;
       const isDeclined = values.status === 'declined';
       const payload: Record<string, unknown> = {
         staffId: values.staffId,
@@ -544,7 +537,7 @@ const StaffCredentials: React.FC = () => {
         : await apiCreateDoc(payload);
       if (res?.code !== 1) {
         message.error(res?.message || 'Could not save document');
-        return Promise.reject(new Error('doc-save'));
+        return;
       }
       await reload();
       message.success(editing ? 'Document updated' : 'Document added');
@@ -552,22 +545,35 @@ const StaffCredentials: React.FC = () => {
       closeForm();
       setTab('register');
       setRegisterListTab('active');
-    } catch (e) {
-      return Promise.reject(e);
+    } catch {
+      /* form validation / cancelled */
     }
   };
 
   const openAddCategory = () => {
     setEditingCategory(null);
-    categoryForm.setFieldsValue({ name: '', documents: '' });
     setCategoryModalOpen(true);
   };
 
   const openEditCategory = (row: CategoryDef) => {
     setEditingCategory(row);
-    categoryForm.setFieldsValue({ name: row.name, documents: row.documents });
     setCategoryModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!categoryModalOpen) return;
+    const t = window.setTimeout(() => {
+      if (editingCategory) {
+        categoryForm.setFieldsValue({
+          name: editingCategory.name,
+          documents: editingCategory.documents,
+        });
+      } else {
+        categoryForm.setFieldsValue({ name: '', documents: '' });
+      }
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [categoryModalOpen, editingCategory, categoryForm]);
 
   const closeCategoryModal = () => {
     setCategoryModalOpen(false);
@@ -662,18 +668,11 @@ const StaffCredentials: React.FC = () => {
 
   const openAddRole = () => {
     setEditingRole(null);
-    roleForm.setFieldsValue({ role: '', categoryIds: [], enforced: true });
     setRoleModalOpen(true);
   };
 
   const openEditRole = (role: string) => {
-    const row = draftRoleRequirements.find((r) => r.role === role);
     setEditingRole(role);
-    roleForm.setFieldsValue({
-      role,
-      categoryIds: row ? [...row.categoryIds] : [],
-      enforced: row ? row.enforced !== false : true,
-    });
     setRoleModalOpen(true);
   };
 
@@ -711,7 +710,7 @@ const StaffCredentials: React.FC = () => {
       const name = String(values.role || '').trim();
       if (!name) {
         message.warning('Enter a role name');
-        return Promise.reject(new Error('validation'));
+        return;
       }
       const categoryIds = Array.isArray(values.categoryIds) ? values.categoryIds : [];
       const enforced = values.enforced !== false;
@@ -722,7 +721,7 @@ const StaffCredentials: React.FC = () => {
       );
       if (taken) {
         message.warning('A role with that name already exists');
-        return Promise.reject(new Error('duplicate'));
+        return;
       }
 
       const nextDraft = (
@@ -747,7 +746,7 @@ const StaffCredentials: React.FC = () => {
       if (res?.code !== 1) {
         message.error(res?.message || 'Could not save role');
         setRoleSaving(false);
-        return Promise.reject(new Error('save'));
+        return;
       }
 
       if (editingRole && editingRole !== name) {
@@ -768,9 +767,8 @@ const StaffCredentials: React.FC = () => {
       setRequirementsDirty(false);
       message.success(editingRole ? 'Role updated' : 'Role added');
       closeRoleModal();
-    } catch (e) {
+    } catch {
       setRoleSaving(false);
-      return Promise.reject(e);
     }
   };
 
@@ -1770,7 +1768,9 @@ const StaffCredentials: React.FC = () => {
         title={editing ? 'Edit document' : 'Add document'}
         open={formOpen}
         onCancel={closeForm}
-        onOk={handleSave}
+        onOk={() => {
+          void handleSave();
+        }}
         okText="Save"
         width={720}
         centered
@@ -2049,7 +2049,9 @@ const StaffCredentials: React.FC = () => {
         title={staffModalMode === 'edit' ? 'Edit staff' : 'Add to register'}
         open={addStaffOpen}
         onCancel={closeAddStaff}
-        onOk={handleAddStaff}
+        onOk={() => {
+          void handleAddStaff();
+        }}
         okText={staffModalMode === 'edit' ? 'Save' : 'Add'}
         confirmLoading={addStaffSaving}
         width={480}
@@ -2113,7 +2115,9 @@ const StaffCredentials: React.FC = () => {
         title={editingRole ? 'Edit role' : 'Add role'}
         open={roleModalOpen}
         onCancel={closeRoleModal}
-        onOk={handleSaveRole}
+        onOk={() => {
+          void handleSaveRole();
+        }}
         okText="Save"
         confirmLoading={roleSaving}
         width={520}
@@ -2156,7 +2160,9 @@ const StaffCredentials: React.FC = () => {
         title={editingCategory ? 'Edit category' : 'Add category'}
         open={categoryModalOpen}
         onCancel={closeCategoryModal}
-        onOk={handleSaveCategory}
+        onOk={() => {
+          void handleSaveCategory();
+        }}
         okText="Save"
         width={520}
         centered
