@@ -954,10 +954,11 @@ const ToolboxPage: React.FC = () => {
     { key: 'single', label: 'Single Sessions', icon: <IconUser /> },
   ];
 
+  // Deleted tabs are admin-only on Toolbox (staff do not manage soft-delete restore)
   const showScheduleDeletedTabs = isAdmin && section === 'schedule';
   const showTalkDeletedTabs = isAdmin && section === 'talks';
-  const showGroupDeletedTabs = section === 'sessions';
-  const showSingleDeletedTabs = section === 'single';
+  const showGroupDeletedTabs = isAdmin && section === 'sessions';
+  const showSingleDeletedTabs = isAdmin && section === 'single';
   const showDeletedTabs =
     showScheduleDeletedTabs || showTalkDeletedTabs || showGroupDeletedTabs || showSingleDeletedTabs;
 
@@ -1967,39 +1968,15 @@ const ToolboxPage: React.FC = () => {
                           <IconEye />
                         </button>
                         {row.signoffId ? (
-                          <>
-                            <button
-                              type="button"
-                              className="tb-icon-btn"
-                              title="Edit"
-                              aria-label="Edit"
-                              onClick={() => openPrintedSingle(row)}
-                            >
-                              <IconPencil />
-                            </button>
-                            <Popconfirm
-                              title={
-                                <span>
-                                  Remove this sign-off from your list?
-                                  <div style={{ marginTop: 8, fontWeight: 400, fontSize: 12, color: '#595959' }}>
-                                    It moves to Deleted. You can restore it from the Deleted tab.
-                                  </div>
-                                </span>
-                              }
-                              okText="Remove"
-                              okButtonProps={{ danger: true }}
-                              onConfirm={() => moveSignoffToDeleted(row.signoffId)}
-                            >
-                              <button
-                                type="button"
-                                className="tb-icon-btn tb-icon-btn--danger"
-                                title="Delete"
-                                aria-label="Delete"
-                              >
-                                <IconTrash />
-                              </button>
-                            </Popconfirm>
-                          </>
+                          <button
+                            type="button"
+                            className="tb-icon-btn"
+                            title="Edit"
+                            aria-label="Edit"
+                            onClick={() => openPrintedSingle(row)}
+                          >
+                            <IconPencil />
+                          </button>
                         ) : null}
                       </div>
                     ),
