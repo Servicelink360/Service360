@@ -41,6 +41,7 @@ const crmEndPoint = {
     CONSUMABLES: 'v1/consumables',
     PPE: 'v1/ppe',
     ASSETS: 'v1/assets',
+    STAFF_CREDENTIALS: 'v1/staff-credentials',
     TRAINING: 'v1/training',
     TOOLBOX: 'v1/toolbox',
     MONTHLY_REPORTS: 'v1/monthly-reports',

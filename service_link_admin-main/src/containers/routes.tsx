@@ -36,6 +36,8 @@ const routes = [
 
 
 	{ path: 'staff-attendance', component: asyncComponent(() => import('@app/containers/staff-attendance')) },
+	{ path: 'staff-credentials', component: asyncComponent(() => import('@app/containers/staff-credentials')) },
+	{ path: 'my-credentials', component: asyncComponent(() => import('@app/containers/my-credentials')) },
 	{ path: 'site-check-in', component: asyncComponent(() => import('@app/containers/site-check-in')) },
 
 

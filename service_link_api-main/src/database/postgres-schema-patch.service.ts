@@ -105,6 +105,7 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.ensureInvoicesTable();
     await this.ensureConsumablesTables();
     await this.ensurePpeTables();
+    await this.ensureStaffCredentialsTables();
     await this.ensureAssetsTable();
     await this.ensureAssetAndPpeCategoryTables();
     await this.ensureAssetOpsTables();
@@ -2606,6 +2607,86 @@ export class PostgresSchemaPatchService implements OnModuleInit {
       this.logger.log('ppe tables ensured');
     } catch (e) {
       this.logger.warn(`ppe table patch: ${(e as Error).message}`);
+    }
+  }
+
+  private async ensureStaffCredentialsTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.staff_credential_categories (
+          slug VARCHAR(80) PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          documents TEXT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL,
+          deleted_at TIMESTAMP NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.staff_credential_roles (
+          id SERIAL PRIMARY KEY,
+          role VARCHAR(80) NOT NULL UNIQUE,
+          category_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+          enforced BOOLEAN NOT NULL DEFAULT true,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.staff_credential_register (
+          id SERIAL PRIMARY KEY,
+          staff_user_id INTEGER NOT NULL UNIQUE,
+          staff_name VARCHAR(255) NOT NULL,
+          role VARCHAR(80) NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.staff_credential_register
+        ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP NULL;
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.staff_credential_docs (
+          id SERIAL PRIMARY KEY,
+          staff_user_id INTEGER NOT NULL,
+          category_slug VARCHAR(80) NOT NULL,
+          details TEXT NULL,
+          status VARCHAR(40) NOT NULL,
+          issue_date DATE NULL,
+          expiry_date DATE NULL,
+          attachment_name VARCHAR(255) NULL,
+          attachment_url TEXT NULL,
+          attachment_kind VARCHAR(20) NULL,
+          verified BOOLEAN NOT NULL DEFAULT false,
+          verified_by VARCHAR(255) NULL,
+          verified_at DATE NULL,
+          verification_notes TEXT NULL,
+          deleted_at TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_by INTEGER NULL,
+          updated_by INTEGER NULL
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_staff_credential_docs_staff
+        ON public.staff_credential_docs(staff_user_id);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS idx_staff_credential_docs_deleted
+        ON public.staff_credential_docs(deleted_at);
+      `);
+      this.logger.log('staff credentials tables ensured');
+    } catch (e) {
+      this.logger.warn(`staff credentials table patch: ${(e as Error).message}`);
     }
   }
 

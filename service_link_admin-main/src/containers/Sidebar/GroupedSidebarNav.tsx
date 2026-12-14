@@ -52,6 +52,8 @@ const ICON_BY_KEY: Record<string, string> = {
   toolbox: 'icon-toolbox',
   'toolbox-admin': 'icon-toolbox',
   induction: 'icon-ppe',
+  'staff-credentials': 'icon-staff',
+  'my-credentials': 'icon-staff',
   asset: 'icon-asset',
   'asset-register': 'icon-asset',
   'manageme-PPE': 'icon-ppe',

@@ -40,6 +40,7 @@ import { InvoicesModule } from './invoices/invoices.module';
 import { ConsumablesModule } from './consumables/consumables.module';
 import { PpeModule } from './ppe/ppe.module';
 import { AssetsModule } from './assets/assets.module';
+import { StaffCredentialsModule } from './staff-credentials/staff-credentials.module';
 import { TrainingModule } from './training/training.module';
 import { ToolboxModule } from './toolbox/toolbox.module';
 import { MonthlyReportsModule } from './monthly-reports/monthly-reports.module';
@@ -116,6 +117,7 @@ import { MeetingsModule } from './meetings/meetings.module';
     ConsumablesModule,
     PpeModule,
     AssetsModule,
+    StaffCredentialsModule,
     TrainingModule,
     ToolboxModule,
     MonthlyReportsModule,

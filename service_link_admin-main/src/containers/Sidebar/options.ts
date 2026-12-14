@@ -52,6 +52,8 @@ const LEAF_ICONS: Record<string, string> = {
 	'training-admin': 'icon-training',
 	'toolbox-admin': 'icon-toolbox',
 	induction: 'icon-ppe',
+	'staff-credentials': 'icon-staff',
+	'my-credentials': 'icon-staff',
 	'users-roles': 'icon-admin',
 	admins: 'icon-admin',
 	roles: 'icon-master',
@@ -169,7 +171,7 @@ export const staffNavGroups: NavGroupDef[] = [
 		color: '#ce9aff',
 		section: 'workspace',
 		icon: 'icon-training',
-		keys: ['training-menu', 'toolbox', 'induction'],
+		keys: ['training-menu', 'toolbox', 'induction', 'my-credentials'],
 	},
 	{
 		id: 'nav-help',
@@ -353,6 +355,11 @@ export const optionsStaff: option[] = [
 				label: 'sidebar.myCertificates',
 			},
 		],
+	},
+	{
+		key: 'my-credentials',
+		label: 'sidebar.myCredentials',
+		leftIcon: 'icon-staff',
 	},
 	{
 		key: 'toolbox',
@@ -576,6 +583,10 @@ const options: option[] = [
 			{
 				key: 'induction',
 				label: 'sidebar.induction',
+			},
+			{
+				key: 'staff-credentials',
+				label: 'sidebar.staffCredentials',
 			},
 		]
 	},
