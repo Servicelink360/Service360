@@ -8,6 +8,7 @@
  *  5) Roles save (add smoke role, persist categories, no wipe of catalogue)
  *  6) Staff upsert with role + role change
  *  7) Doc create / soft-delete / restore / hard-delete
+ *  7b) GET /mine shape + pending filter path + purge-deleted endpoint
  *  8) Cleanup smoke artefacts
  *  9) Static UI rules (Role on Add/Edit document + Add to register; no "Set role" column CTA)
  *
@@ -211,6 +212,42 @@ function staticUiChecks() {
     "scr-role-modal overflow visible",
     /\.scr-role-modal/.test(css) && /overflow:\s*visible/.test(css),
     "modal CSS allows Select",
+  );
+  assert(
+    "decline modal (no window.prompt)",
+    /Decline document/.test(index) &&
+      /submitDecline/.test(index) &&
+      !/window\.prompt/.test(index),
+    "decline reason modal",
+  );
+  assert(
+    "pending review queue",
+    /Pending review/.test(index) && /pendingQueue/.test(index),
+    "pending filter queue UI",
+  );
+  assert(
+    "purge deleted docs",
+    /apiPurgeDeletedDocs/.test(index) && /Clear deleted/.test(index),
+    "Deleted tab purge",
+  );
+  assert(
+    "multipart credential upload helper",
+    fs.existsSync(path.join(ADMIN_ROOT, "src/containers/staff-credentials/uploadCredentialFile.ts")),
+    "uploadCredentialFile.ts",
+  );
+  assert(
+    "FileThumbnail opens non-images as links",
+    /scr-thumb--file/.test(
+      readAdmin("src/containers/staff-credentials/FileThumbnail.tsx"),
+    ),
+    "PDF/Word link thumb",
+  );
+  assert(
+    "My credentials Sync Directory guidance",
+    /Sync\s+Directory/.test(
+      readAdmin("src/containers/my-credentials/index.tsx"),
+    ),
+    "empty register copy",
   );
 }
 
@@ -512,6 +549,45 @@ async function main() {
       assert("hard-delete doc", hard.json?.code === 1, hard.json?.message);
       createdDocId = null;
     }
+
+    console.log("\n[6b] /mine + pending + purge-deleted");
+    const mine = await requestJson("GET", `${API_BASE}/staff-credentials/mine`, {
+      headers,
+    });
+    // Admin calling /mine may be empty staff profile — endpoint must succeed
+    assert(
+      "GET /mine",
+      (mine.status === 200 || mine.status === 201) && mine.json?.code === 1,
+      `status=${mine.status} code=${mine.json?.code}`,
+    );
+    assert(
+      "GET /mine has categories",
+      Array.isArray(mine.json?.data?.categories),
+      `cats=${(mine.json?.data?.categories || []).length}`,
+    );
+
+    const pendingSnap = await requestJson("GET", `${API_BASE}/staff-credentials`, {
+      headers,
+    });
+    const pendingDocs = (pendingSnap.json?.data?.docs || []).filter(
+      (d) => d.status === "pending_verification" && !d.deletedAt,
+    );
+    assert(
+      "pending docs enumerable from snapshot",
+      Array.isArray(pendingSnap.json?.data?.docs),
+      `pending=${pendingDocs.length}`,
+    );
+
+    const purge = await requestJson(
+      "POST",
+      `${API_BASE}/staff-credentials/docs/purge-deleted`,
+      { headers },
+    );
+    assert(
+      "POST docs/purge-deleted",
+      (purge.status === 200 || purge.status === 201) && purge.json?.code === 1,
+      purge.json?.message || `code=${purge.json?.code}`,
+    );
   }
 
   console.log("\n[7] Cleanup smoke role + category");

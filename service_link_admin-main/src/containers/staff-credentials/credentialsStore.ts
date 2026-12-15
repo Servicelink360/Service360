@@ -65,43 +65,6 @@ export async function reloadCredentialsFromApi(): Promise<CredentialsStoreState>
   return snap;
 }
 
-/** Demo reminder helper kept for My credentials banner (no email backend yet). */
-export function runDailyCredentialReminder(
-  staffId: number,
-  summary: {
-    missing: number;
-    expiring: number;
-    expired: number;
-    declined: number;
-    pending: number;
-  },
-): { title: string; detail: string } | null {
-  const needs =
-    summary.missing +
-      summary.expiring +
-      summary.expired +
-      summary.declined >
-    0;
-  if (!needs) return null;
-
-  const dayKey = new Date().toISOString().slice(0, 10);
-  const storageKey = `s360-cred-reminder-${staffId}-${dayKey}`;
-  if (sessionStorage.getItem(storageKey)) return null;
-  sessionStorage.setItem(storageKey, '1');
-
-  const parts: string[] = [];
-  if (summary.missing) parts.push(`${summary.missing} missing`);
-  if (summary.expired) parts.push(`${summary.expired} expired`);
-  if (summary.expiring) parts.push(`${summary.expiring} expiring soon`);
-  if (summary.declined) parts.push(`${summary.declined} declined`);
-  if (summary.pending) parts.push(`${summary.pending} pending review`);
-
-  return {
-    title: 'Credentials reminder',
-    detail: `Action needed on your compliance documents (${parts.join(', ')}).`,
-  };
-}
-
 export function useCredentialsStore(): [
   CredentialsStoreState,
   typeof setCredentialsState,

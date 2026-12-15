@@ -181,6 +181,14 @@ export async function apiHardDeleteDoc(id: string) {
   );
 }
 
+export async function apiPurgeDeletedDocs() {
+  return callAPIAsync(
+    serviceType.COMMON,
+    `${endPoint.STAFF_CREDENTIALS}/docs/purge-deleted`,
+    'POST',
+  );
+}
+
 export async function apiRemoveStaff(staffId: number) {
   return callAPIAsync(
     serviceType.COMMON,

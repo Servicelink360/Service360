@@ -1,14 +1,23 @@
 import {
+  BellOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
+  CloseOutlined,
+  CopyOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
   EyeOutlined,
+  FileOutlined,
+  FilePdfOutlined,
   FileProtectOutlined,
   IdcardOutlined,
+  InfoCircleOutlined,
+  MoreOutlined,
   PlusOutlined,
+  ReloadOutlined,
+  RightOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   TeamOutlined,
@@ -25,13 +34,15 @@ import {
   Col,
   DatePicker,
   Descriptions,
-  Drawer,
+  Dropdown,
   Form,
   Input,
+  Menu,
   Modal,
   Popconfirm,
   Row,
   Select,
+  Space,
   Switch,
   Table,
   Tabs,
@@ -49,6 +60,7 @@ import {
   apiCreateDoc,
   apiDeleteCategory,
   apiHardDeleteDoc,
+  apiPurgeDeletedDocs,
   apiQuickDeclineDoc,
   apiQuickVerifyDoc,
   apiRestoreDoc,
@@ -64,6 +76,7 @@ import {
 import { useCredentialsStore } from './credentialsStore';
 import FileThumbnail from './FileThumbnail';
 import StaffPersonnelSelect, { StaffPersonOption } from './StaffPersonnelSelect';
+import { uploadCredentialFile } from './uploadCredentialFile';
 import './staff-credentials.css';
 import {
   AttachmentKind,
@@ -78,9 +91,7 @@ import {
   StaffRegisterRow,
   STATUS_META,
   OVERALL_META,
-  assertCredentialFile,
   attachmentKindFromName,
-  readFileAsDataUrl,
   slugifyCategoryId,
   sortDate,
   summarizeStaffCompliance,
@@ -169,6 +180,14 @@ const StaffCredentials: React.FC = () => {
   const [editingRole, setEditingRole] = useState<string | null>(null);
   const [roleSaving, setRoleSaving] = useState(false);
   const [roleForm] = Form.useForm<RoleFormValues>();
+  const [declineDoc, setDeclineDoc] = useState<CredentialDoc | null>(null);
+  const [declineNotes, setDeclineNotes] = useState('');
+  const [declineSaving, setDeclineSaving] = useState(false);
+  const [addPreferredCategory, setAddPreferredCategory] = useState<
+    CredentialCategoryId | undefined
+  >();
+  const [remindersExpanded, setRemindersExpanded] = useState(false);
+  const [categoryQuery, setCategoryQuery] = useState('');
 
   const complianceRoleOptions = useMemo(() => {
     const names = new Set<string>();
@@ -266,6 +285,107 @@ const StaffCredentials: React.FC = () => {
       .sort((a, b) => sortDate(a.expiryDate, b.expiryDate))
       .slice(0, 8);
   }, [activeDocs]);
+
+  const pendingQueue = useMemo(
+    () => activeDocs.filter((r) => r.status === 'pending_verification'),
+    [activeDocs],
+  );
+
+  const filteredCategories = useMemo(() => {
+    const q = categoryQuery.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        String(c.documents || '')
+          .toLowerCase()
+          .includes(q),
+    );
+  }, [categories, categoryQuery]);
+
+  const syncDirectoryStaff = async () => {
+    try {
+      const res = await apiSyncDirectoryStaff();
+      if (res?.code !== 1) {
+        message.error(res?.message || 'Sync failed');
+        return;
+      }
+      if (Array.isArray(res?.data?.staffList)) {
+        setStore((prev) => ({
+          ...prev,
+          staffList: res.data.staffList.map((s: StaffProfile) => ({
+            ...s,
+          })),
+        }));
+      }
+      await reload();
+      setTab('register');
+      setRegisterListTab('active');
+      setQuery('');
+      setOverallFilter('all');
+      setStatusFilter('all');
+      const added = Number(res?.data?.added || 0);
+      message.success(
+        res.message ||
+          (added
+            ? `Added ${added} staff from Directory`
+            : 'Register already includes Directory staff'),
+      );
+    } catch {
+      message.error('Sync failed');
+    }
+  };
+
+  const sendReminders = async () => {
+    const res = await apiSendCredentialReminders();
+    if (res?.code !== 1) {
+      message.error(res?.message || 'Reminders failed');
+      return;
+    }
+    message.success(res.message || 'Reminders sent');
+  };
+
+  const submitDecline = async () => {
+    if (!declineDoc) return;
+    const notes = declineNotes.trim();
+    if (!notes) {
+      message.warning('Decline reason is required — staff will see it');
+      return;
+    }
+    setDeclineSaving(true);
+    try {
+      const res = await apiQuickDeclineDoc(declineDoc.id, notes);
+      if (res?.code !== 1) {
+        message.error(res?.message || 'Decline failed');
+        return;
+      }
+      setDeclineDoc(null);
+      setDeclineNotes('');
+      await reload();
+      message.success('Document declined');
+    } finally {
+      setDeclineSaving(false);
+    }
+  };
+
+  const purgeAllDeleted = () => {
+    Modal.confirm({
+      title: 'Permanently delete all Deleted documents?',
+      content: 'This cannot be undone. Soft-deleted documents will be removed forever.',
+      okText: 'Delete permanently',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        const res = await apiPurgeDeletedDocs();
+        if (res?.code !== 1) {
+          message.error(res?.message || 'Could not clear deleted documents');
+          return Promise.reject(new Error('purge'));
+        }
+        await reload();
+        message.success(res.message || 'Deleted documents cleared');
+      },
+    });
+  };
 
   const detailStaff = useMemo(
     () => staffRegister.find((s) => s.staffId === detailStaffId) || null,
@@ -400,40 +520,18 @@ const StaffCredentials: React.FC = () => {
     }
   };
 
-  const openAddForStaff = (staff?: StaffRegisterRow | null) => {
+  const openAddForStaff = (
+    staff?: StaffRegisterRow | null,
+    preferredCategory?: CredentialCategoryId,
+  ) => {
     setEditing(null);
+    setAddPreferredCategory(preferredCategory);
     if (staff) {
       setSelectedStaff({ id: staff.staffId, name: staff.staffName });
       setLockStaff(true);
-      form.setFieldsValue({
-        staffId: staff.staffId,
-        role: staff.role || undefined,
-        category: categories[0]?.id || undefined,
-        details: '',
-        status: 'pending_verification',
-        issueDate: null,
-        expiryDate: null,
-        verified: false,
-        verifiedBy: '',
-        verifiedAt: null,
-        verificationNotes: '',
-      } as any);
     } else {
       setSelectedStaff(null);
       setLockStaff(false);
-      form.setFieldsValue({
-        staffId: undefined,
-        role: undefined,
-        category: categories[0]?.id || undefined,
-        details: '',
-        status: 'pending_verification',
-        issueDate: null,
-        expiryDate: null,
-        verified: false,
-        verifiedBy: '',
-        verifiedAt: null,
-        verificationNotes: '',
-      } as any);
     }
     setAttachmentName(undefined);
     setAttachmentUrl(undefined);
@@ -451,26 +549,11 @@ const StaffCredentials: React.FC = () => {
     setViewDoc(null);
     setEditing(doc);
     const name = staffNameById(doc.staffId);
-    const profile = staffList.find((s) => s.staffId === doc.staffId);
     setSelectedStaff({ id: doc.staffId, name });
     setLockStaff(true);
     setAttachmentName(doc.attachmentName);
     setAttachmentUrl(doc.attachmentUrl);
     setAttachmentKind(doc.attachmentKind || attachmentKindFromName(doc.attachmentName));
-    form.setFieldsValue({
-      staffId: doc.staffId,
-      role: profile?.role || undefined,
-      category: doc.category,
-      details: doc.details || '',
-      status: doc.status,
-      issueDate: doc.issueDate ? moment(doc.issueDate, 'YYYY-MM-DD') : null,
-      expiryDate: doc.expiryDate ? moment(doc.expiryDate, 'YYYY-MM-DD') : null,
-      attachmentName: doc.attachmentName,
-      verified: Boolean(doc.verified),
-      verifiedBy: doc.verifiedBy || '',
-      verifiedAt: doc.verifiedAt ? moment(doc.verifiedAt, 'YYYY-MM-DD') : null,
-      verificationNotes: doc.verificationNotes || '',
-    });
     setFormOpen(true);
   };
 
@@ -479,19 +562,89 @@ const StaffCredentials: React.FC = () => {
     setEditing(null);
     setSelectedStaff(null);
     setLockStaff(false);
+    setAddPreferredCategory(undefined);
     setAttachmentName(undefined);
     setAttachmentUrl(undefined);
     setAttachmentKind(undefined);
     form.resetFields();
   };
 
+  // Hydrate once when the document modal opens (destroyOnClose remounts Form)
+  useEffect(() => {
+    if (!formOpen) return;
+    const doc = editing;
+    const lockedPerson = selectedStaff;
+    const preferredCategory = addPreferredCategory;
+    const t = window.setTimeout(() => {
+      if (doc) {
+        const profile = staffList.find((s) => s.staffId === doc.staffId);
+        form.setFieldsValue({
+          staffId: doc.staffId,
+          role: profile?.role || undefined,
+          category: doc.category,
+          details: doc.details || '',
+          status: doc.status,
+          issueDate: doc.issueDate ? moment(doc.issueDate, 'YYYY-MM-DD') : null,
+          expiryDate: doc.expiryDate
+            ? moment(doc.expiryDate, 'YYYY-MM-DD')
+            : null,
+          attachmentName: doc.attachmentName,
+          verified: Boolean(doc.verified),
+          verifiedBy: doc.verifiedBy || '',
+          verifiedAt: doc.verifiedAt
+            ? moment(doc.verifiedAt, 'YYYY-MM-DD')
+            : null,
+          verificationNotes: doc.verificationNotes || '',
+        });
+        return;
+      }
+      const defaultCategory =
+        preferredCategory || categories[0]?.id || undefined;
+      if (lockedPerson) {
+        const profile = staffList.find((s) => s.staffId === lockedPerson.id);
+        form.setFieldsValue({
+          staffId: lockedPerson.id,
+          role: profile?.role || undefined,
+          category: defaultCategory,
+          details: '',
+          status: 'pending_verification',
+          issueDate: null,
+          expiryDate: null,
+          verified: false,
+          verifiedBy: '',
+          verifiedAt: null,
+          verificationNotes: '',
+        } as any);
+        return;
+      }
+      form.setFieldsValue({
+        staffId: undefined,
+        role: undefined,
+        category: defaultCategory,
+        details: '',
+        status: 'pending_verification',
+        issueDate: null,
+        expiryDate: null,
+        verified: false,
+        verifiedBy: '',
+        verifiedAt: null,
+        verificationNotes: '',
+      } as any);
+    }, 50);
+    return () => window.clearTimeout(t);
+    // Only when the modal opens — not on every staff/list change mid-edit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formOpen]);
+
   const handleSave = async () => {
     try {
       const values = await form.validateFields();
+      const staffId = Number(values.staffId || selectedStaff?.id || editing?.staffId);
       const staffName =
         selectedStaff?.name?.trim() ||
+        staffNameById(staffId) ||
         (editing ? staffNameById(editing.staffId) : '');
-      if (!values.staffId || !staffName) {
+      if (!staffId || !staffName) {
         message.warning('Select staff from Directory');
         return;
       }
@@ -502,31 +655,39 @@ const StaffCredentials: React.FC = () => {
       }
       const role = String(values.role || '').trim();
       const ok = await ensureStaffProfile(
-        { id: values.staffId, name: staffName },
+        { id: staffId, name: staffName },
         role,
       );
       if (!ok) return;
       const isDeclined = values.status === 'declined';
+      const verified = isDeclined ? false : Boolean(values.verified);
+      // Verified + still Pending → mark Valid (admin intent)
+      let status = String(values.status || 'pending_verification');
+      if (verified && status === 'pending_verification') {
+        status = 'valid';
+      }
       const payload: Record<string, unknown> = {
-        staffId: values.staffId,
+        staffId,
         category: values.category,
         details: String(values.details || '').trim() || undefined,
-        status: values.status,
+        status,
         issueDate: values.issueDate ? values.issueDate.format('YYYY-MM-DD') : undefined,
         expiryDate: values.expiryDate ? values.expiryDate.format('YYYY-MM-DD') : undefined,
         attachmentName: attachmentName || values.attachmentName || undefined,
         attachmentUrl: attachmentUrl || undefined,
         attachmentKind:
           attachmentKind || attachmentKindFromName(attachmentName || values.attachmentName),
-        verified: isDeclined ? false : Boolean(values.verified),
+        verified,
         verifiedBy:
-          !isDeclined && values.verified
+          verified
             ? String(values.verifiedBy || '').trim() || undefined
             : undefined,
         verifiedAt:
-          !isDeclined && values.verified && values.verifiedAt
+          verified && values.verifiedAt
             ? values.verifiedAt.format('YYYY-MM-DD')
-            : undefined,
+            : verified
+              ? moment().format('YYYY-MM-DD')
+              : undefined,
         verificationNotes: notes || undefined,
       };
       if (attachmentUrl && String(attachmentUrl).startsWith('data:')) {
@@ -541,7 +702,7 @@ const StaffCredentials: React.FC = () => {
       }
       await reload();
       message.success(editing ? 'Document updated' : 'Document added');
-      setDetailStaffId(values.staffId);
+      // Stay on the register / pending queue — do not jump into a staff drawer
       closeForm();
       setTab('register');
       setRegisterListTab('active');
@@ -1000,28 +1161,12 @@ const StaffCredentials: React.FC = () => {
       align: 'center' as const,
       render: (_: unknown, row: StaffRegisterRow) => (
         <div className="scr-row-actions">
-          <Tooltip title="View documents">
+          <Tooltip title="Open staff documents">
             <button
               type="button"
               className="btnEdit"
-              aria-label="View"
+              aria-label="Open staff documents"
               onClick={() => openStaffDetail(row.staffId)}
-            >
-              <EyeOutlined />
-            </button>
-          </Tooltip>
-          <Tooltip title={row.docs?.length ? 'Edit document' : 'Add document'}>
-            <button
-              type="button"
-              className="btnEdit"
-              aria-label={row.docs?.length ? 'Edit document' : 'Add document'}
-              onClick={() => {
-                if (row.docs?.length) {
-                  openEdit(row.docs[0]);
-                } else {
-                  openAddForStaff(row);
-                }
-              }}
             >
               <EditOutlined />
             </button>
@@ -1179,28 +1324,19 @@ const StaffCredentials: React.FC = () => {
               </Tooltip>
             ) : null}
             {row.status !== 'declined' ? (
-              <Popconfirm
-                title="Decline this document?"
-                okText="Decline"
-                onConfirm={async () => {
-                  const notes = window.prompt('Decline reason (shown to staff)') || '';
-                  if (!notes.trim()) {
-                    message.warning('Decline reason is required');
-                    return;
-                  }
-                  const res = await apiQuickDeclineDoc(row.id, notes.trim());
-                  if (res?.code !== 1) {
-                    message.error(res?.message || 'Decline failed');
-                    return;
-                  }
-                  await reload();
-                  message.success('Document declined');
-                }}
-              >
-                <button type="button" className="btnDelete" aria-label="Decline">
+              <Tooltip title="Decline">
+                <button
+                  type="button"
+                  className="btnDelete"
+                  aria-label="Decline"
+                  onClick={() => {
+                    setDeclineDoc(row);
+                    setDeclineNotes(row.verificationNotes || '');
+                  }}
+                >
                   <WarningOutlined />
                 </button>
-              </Popconfirm>
+              </Tooltip>
             ) : null}
             {row.attachmentUrl ? (
               <Tooltip title="Open file">
@@ -1245,73 +1381,41 @@ const StaffCredentials: React.FC = () => {
   return (
     <Layout title="Staff Credentials & Compliance">
       <div className="ast-page scr-page">
-        <header className="ast-heading">
+        <header className="ast-heading scr-heading">
           <div className="ast-heading-main">
-            <span className="ast-emblem" aria-hidden>
+            <span className="ast-emblem scr-page-icon" aria-hidden>
               <IdcardOutlined />
             </span>
             <div>
-              <h1>Staff Credentials & Compliance</h1>
-              <p>
+              <h1>
+                <span className="scr-title-full">Staff Credentials &amp; Compliance</span>
+                <span className="scr-title-short">Staff Credentials</span>
+              </h1>
+              <p className="scr-subtitle-full">
                 {intl.formatMessage({ id: 'staffCredentials.subtitle' })}
                 {storeLoading ? ' Loading…' : ''}
               </p>
+              <p className="scr-subtitle-short">
+                Manage staff compliance
+                {storeLoading ? '…' : ''}
+              </p>
             </div>
           </div>
-          <div className="scr-heading-actions">
+          <div className="scr-heading-actions scr-heading-actions--desktop">
             <button type="button" className="scr-secondary-btn" onClick={() => void reload()}>
               Refresh
             </button>
             <button
               type="button"
               className="scr-secondary-btn"
-              onClick={async () => {
-                try {
-                  const res = await apiSyncDirectoryStaff();
-                  if (res?.code !== 1) {
-                    message.error(res?.message || 'Sync failed');
-                    return;
-                  }
-                  // Apply staff list from sync response immediately, then full reload
-                  if (Array.isArray(res?.data?.staffList)) {
-                    setStore((prev) => ({
-                      ...prev,
-                      staffList: res.data.staffList.map((s: StaffProfile) => ({
-                        ...s,
-                      })),
-                    }));
-                  }
-                  await reload();
-                  setTab('register');
-                  setRegisterListTab('active');
-                  setQuery('');
-                  setOverallFilter('all');
-                  setStatusFilter('all');
-                  const added = Number(res?.data?.added || 0);
-                  message.success(
-                    res.message ||
-                      (added
-                        ? `Added ${added} staff from Directory`
-                        : 'Register already includes Directory staff'),
-                  );
-                } catch {
-                  message.error('Sync failed');
-                }
-              }}
+              onClick={() => void syncDirectoryStaff()}
             >
               <TeamOutlined /> Sync Directory staff
             </button>
             <button
               type="button"
               className="scr-secondary-btn"
-              onClick={async () => {
-                const res = await apiSendCredentialReminders();
-                if (res?.code !== 1) {
-                  message.error(res?.message || 'Reminders failed');
-                  return;
-                }
-                message.success(res.message || 'Reminders sent');
-              }}
+              onClick={() => void sendReminders()}
             >
               Send reminders
             </button>
@@ -1319,36 +1423,149 @@ const StaffCredentials: React.FC = () => {
               <DownloadOutlined /> Export
             </button>
           </div>
+          <Dropdown
+            trigger={['click']}
+            overlay={
+              <Menu className="scr-overflow-menu">
+                <Menu.Item
+                  key="refresh"
+                  icon={<ReloadOutlined />}
+                  onClick={() => void reload()}
+                >
+                  Refresh
+                </Menu.Item>
+                <Menu.Item
+                  key="sync"
+                  icon={<TeamOutlined />}
+                  onClick={() => void syncDirectoryStaff()}
+                >
+                  Sync Directory staff
+                </Menu.Item>
+                <Menu.Item
+                  key="reminders"
+                  icon={<BellOutlined />}
+                  onClick={() => void sendReminders()}
+                >
+                  Send reminders
+                </Menu.Item>
+                <Menu.Item
+                  key="export"
+                  icon={<DownloadOutlined />}
+                  onClick={() => exportRegister()}
+                >
+                  Export
+                </Menu.Item>
+              </Menu>
+            }
+          >
+            <button
+              type="button"
+              className="scr-overflow-btn"
+              aria-label="More actions"
+            >
+              <MoreOutlined />
+            </button>
+          </Dropdown>
         </header>
 
         {reminderItems.length > 0 ? (
-          <Alert
-            className="scr-reminder"
-            type="warning"
-            showIcon
-            message="Expiry reminders"
-            description={
-              <ul className="scr-reminder-list">
-                {reminderItems.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      className="scr-reminder-link"
-                      onClick={() => {
-                        setTab('register');
-                        setRegisterListTab('active');
-                        openStaffDetail(r.staffId);
-                      }}
-                    >
-                      {staffNameById(r.staffId)} — {docLabel(r)} (
-                      {STATUS_META[r.status].label}
-                      {r.expiryDate ? `, ${r.expiryDate}` : ''})
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            }
-          />
+          <>
+            <Alert
+              className="scr-reminder scr-reminder--desktop"
+              type="warning"
+              showIcon
+              message="Expiry reminders"
+              description={
+                <ul className="scr-reminder-list">
+                  {reminderItems.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        className="scr-reminder-link"
+                        onClick={() => {
+                          setTab('register');
+                          setRegisterListTab('active');
+                          openStaffDetail(r.staffId);
+                        }}
+                      >
+                        {staffNameById(r.staffId)} — {docLabel(r)} (
+                        {STATUS_META[r.status].label}
+                        {r.expiryDate ? `, ${r.expiryDate}` : ''})
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+            <div className="scr-reminder-card">
+              <button
+                type="button"
+                className="scr-reminder-card-main"
+                onClick={() => {
+                  const first = reminderItems[0];
+                  if (!first) return;
+                  if (reminderItems.length > 1) {
+                    setRemindersExpanded((v) => !v);
+                    return;
+                  }
+                  setTab('register');
+                  setRegisterListTab('active');
+                  openStaffDetail(first.staffId);
+                }}
+              >
+                <span className="scr-reminder-card-icon" aria-hidden>
+                  <BellOutlined />
+                </span>
+                <span className="scr-reminder-card-copy">
+                  <strong>
+                    {reminderItems.length === 1
+                      ? '1 expiry reminder'
+                      : `${reminderItems.length} expiry reminders`}
+                  </strong>
+                  <span>
+                    {staffNameById(reminderItems[0].staffId)} ·{' '}
+                    {docLabel(reminderItems[0])}
+                  </span>
+                  {reminderItems[0].expiryDate ? (
+                    <span className="scr-reminder-card-date">
+                      Expires{' '}
+                      {moment(reminderItems[0].expiryDate, 'YYYY-MM-DD').format(
+                        'DD MMM YYYY',
+                      )}
+                    </span>
+                  ) : null}
+                </span>
+                <RightOutlined className="scr-reminder-card-chevron" />
+              </button>
+              {remindersExpanded && reminderItems.length > 1 ? (
+                <ul className="scr-reminder-card-list">
+                  {reminderItems.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('register');
+                          setRegisterListTab('active');
+                          openStaffDetail(r.staffId);
+                        }}
+                      >
+                        <span>
+                          {staffNameById(r.staffId)} · {docLabel(r)}
+                        </span>
+                        {r.expiryDate ? (
+                          <span>
+                            {moment(r.expiryDate, 'YYYY-MM-DD').format(
+                              'DD MMM YYYY',
+                            )}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </>
         ) : null}
 
         <section className="ast-metrics scr-metrics scr-metrics--7" aria-label="Credentials summary">
@@ -1398,13 +1615,22 @@ const StaffCredentials: React.FC = () => {
           <section className="ast-panel">
             <div className="ast-toolbar">
               <h2>{isDeletedTab ? 'Deleted documents' : 'Staff register'}</h2>
-              {!isDeletedTab ? (
-                <div className="ast-tools">
+              <div className="ast-tools">
+                {!isDeletedTab ? (
                   <button type="button" className="ast-primary" onClick={openAddStaff}>
                     <PlusOutlined /> Add to register
                   </button>
-                </div>
-              ) : null}
+                ) : (
+                  <button
+                    type="button"
+                    className="scr-secondary-btn"
+                    disabled={!deletedDocs.length}
+                    onClick={purgeAllDeleted}
+                  >
+                    <DeleteOutlined /> Clear deleted
+                  </button>
+                )}
+              </div>
             </div>
             <div className="ast-tools scr-tools" style={{ marginBottom: 12 }}>
               <Input
@@ -1441,6 +1667,18 @@ const StaffCredentials: React.FC = () => {
                       })),
                     ]}
                   />
+                  {overallFilter !== 'all' || statusFilter !== 'all' ? (
+                    <button
+                      type="button"
+                      className="scr-secondary-btn scr-secondary-btn--sm"
+                      onClick={() => {
+                        setOverallFilter('all');
+                        setStatusFilter('all');
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
                 </>
               ) : null}
             </div>
@@ -1455,7 +1693,59 @@ const StaffCredentials: React.FC = () => {
               ]}
             />
 
-            <div className="ast-scroll ast-register-table-panel">
+            {!isDeletedTab && pendingQueue.length ? (
+              <Alert
+                className="scr-reminder"
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message={`Pending review (${pendingQueue.length})`}
+                description={
+                  <ul className="scr-reminder-list">
+                    {pendingQueue.slice(0, 12).map((doc) => (
+                      <li key={doc.id}>
+                        <button
+                          type="button"
+                          className="scr-reminder-link"
+                          onClick={() => openStaffDetail(doc.staffId)}
+                        >
+                          {staffNameById(doc.staffId)} — {docLabel(doc)}
+                        </button>
+                        <Space style={{ marginLeft: 8 }}>
+                          <button
+                            type="button"
+                            className="scr-secondary-btn scr-secondary-btn--sm"
+                            onClick={async () => {
+                              const res = await apiQuickVerifyDoc(doc.id);
+                              if (res?.code !== 1) {
+                                message.error(res?.message || 'Verify failed');
+                                return;
+                              }
+                              await reload();
+                              message.success('Document verified');
+                            }}
+                          >
+                            Verify
+                          </button>
+                          <button
+                            type="button"
+                            className="scr-secondary-btn scr-secondary-btn--sm"
+                            onClick={() => {
+                              setDeclineDoc(doc);
+                              setDeclineNotes('');
+                            }}
+                          >
+                            Decline
+                          </button>
+                        </Space>
+                      </li>
+                    ))}
+                  </ul>
+                }
+              />
+            ) : null}
+
+            <div className="ast-scroll ast-register-table-panel scr-register-desktop">
               {isDeletedTab ? (
                 <Table
                   rowKey="id"
@@ -1470,29 +1760,156 @@ const StaffCredentials: React.FC = () => {
                   columns={staffColumns}
                   dataSource={filteredStaff}
                   pagination={{ pageSize: 20, hideOnSinglePage: true }}
-                  locale={{ emptyText: 'No staff in the credentials register yet.' }}
+                  locale={{
+                    emptyText: staffList.length
+                      ? 'No staff match the current filters.'
+                      : 'No staff yet — use Add to register or Sync Directory staff.',
+                  }}
                   onRow={(row) => ({
                     onDoubleClick: () => openStaffDetail(row.staffId),
                   })}
                 />
               )}
             </div>
+
+            {!isDeletedTab ? (
+              <div className="scr-register-cards" aria-label="Staff register">
+                {!filteredStaff.length ? (
+                  <div className="scm-empty">
+                    {staffList.length
+                      ? 'No staff match the current filters.'
+                      : 'No staff yet — use Add to register or Sync Directory staff.'}
+                  </div>
+                ) : (
+                  filteredStaff.map((row) => (
+                    <article key={row.staffId} className="scr-register-card">
+                      <div className="scr-register-card-top">
+                        <button
+                          type="button"
+                          className="scr-staff-link"
+                          onClick={() => openStaffDetail(row.staffId)}
+                        >
+                          {row.staffName}
+                        </button>
+                        <Tag color={OVERALL_META[row.overall].color}>
+                          {OVERALL_META[row.overall].label}
+                        </Tag>
+                      </div>
+                      <div className="scr-register-card-meta">
+                        <span>
+                          <strong>Role</strong> {row.role || '—'}
+                        </span>
+                        <span>
+                          <strong>Documents</strong> {row.total}
+                        </span>
+                      </div>
+                      <div className="scr-summary-chips">
+                        {row.counts.valid > 0 ? (
+                          <Tag color="green">Valid {row.counts.valid}</Tag>
+                        ) : null}
+                        {row.counts.expiring_soon > 0 ? (
+                          <Tag color="orange">
+                            Expiring {row.counts.expiring_soon}
+                          </Tag>
+                        ) : null}
+                        {row.counts.expired > 0 ? (
+                          <Tag color="red">Expired {row.counts.expired}</Tag>
+                        ) : null}
+                        {row.counts.missing > 0 ? (
+                          <Tag>Missing {row.counts.missing}</Tag>
+                        ) : null}
+                        {row.counts.pending_verification > 0 ? (
+                          <Tag color="blue">
+                            Pending {row.counts.pending_verification}
+                          </Tag>
+                        ) : null}
+                        {row.counts.declined > 0 ? (
+                          <Tag color="red">Declined {row.counts.declined}</Tag>
+                        ) : null}
+                        {row.total === 0 ? <Tag>No documents</Tag> : null}
+                      </div>
+                      <div className="scr-register-card-actions">
+                        <button
+                          type="button"
+                          className="scm-btn scm-btn-primary"
+                          onClick={() => openStaffDetail(row.staffId)}
+                        >
+                          <EditOutlined /> Open
+                        </button>
+                        <Popconfirm
+                          title={
+                            <span>
+                              Move this staff member to Deleted?
+                              <div
+                                style={{
+                                  marginTop: 8,
+                                  fontWeight: 400,
+                                  fontSize: 12,
+                                  color: '#595959',
+                                }}
+                              >
+                                {row.total > 0
+                                  ? 'Their documents move to Deleted. You can restore them from the Deleted tab.'
+                                  : 'You can add them again from Directory or Sync Directory staff.'}
+                              </div>
+                            </span>
+                          }
+                          okText="Move to Deleted"
+                          okButtonProps={{ danger: true }}
+                          cancelText="Cancel"
+                          onConfirm={() => removeStaffFromRegister(row)}
+                        >
+                          <button
+                            type="button"
+                            className="scm-btn"
+                            aria-label="Delete"
+                          >
+                            <DeleteOutlined /> Delete
+                          </button>
+                        </Popconfirm>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+            ) : null}
           </section>
         ) : tab === 'categories' ? (
           <section className="ast-panel">
             <div className="ast-toolbar">
               <h2>Internal categories</h2>
               <div className="ast-tools">
-                <button type="button" className="ast-primary" onClick={openAddCategory}>
+                <button
+                  type="button"
+                  className="ast-primary scr-cat-add-desktop"
+                  onClick={openAddCategory}
+                >
                   <PlusOutlined /> Add category
+                </button>
+                <button
+                  type="button"
+                  className="scr-icon-add"
+                  aria-label="Add category"
+                  onClick={openAddCategory}
+                >
+                  <PlusOutlined />
                 </button>
               </div>
             </div>
-            <div className="ast-scroll ast-register-table-panel">
+            <div className="scr-cat-search">
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder="Search categories…"
+                value={categoryQuery}
+                onChange={(e) => setCategoryQuery(e.target.value)}
+              />
+            </div>
+            <div className="ast-scroll ast-register-table-panel scr-register-desktop">
               <Table
                 rowKey="id"
                 pagination={false}
-                dataSource={categories}
+                dataSource={filteredCategories}
                 columns={[
                   {
                     title: 'Category',
@@ -1509,22 +1926,29 @@ const StaffCredentials: React.FC = () => {
                     render: (v?: string) => v || '—',
                   },
                   {
-                    title: 'Created',
-                    dataIndex: 'createdAt',
-                    key: 'createdAt',
-                    width: 160,
+                    title: 'Date',
+                    key: 'createdOrUpdated',
+                    width: 200,
                     sorter: (a: CategoryDef, b: CategoryDef) =>
-                      sortDate(a.createdAt, b.createdAt),
-                    render: (v?: string) => (v ? formatAuDateTime(v) : '—'),
-                  },
-                  {
-                    title: 'Updated',
-                    dataIndex: 'updatedAt',
-                    key: 'updatedAt',
-                    width: 160,
-                    sorter: (a: CategoryDef, b: CategoryDef) =>
-                      sortDate(a.updatedAt, b.updatedAt),
-                    render: (v?: string) => (v ? formatAuDateTime(v) : '—'),
+                      sortDate(
+                        a.updatedAt || a.createdAt,
+                        b.updatedAt || b.createdAt,
+                      ),
+                    render: (_: unknown, row: CategoryDef) => {
+                      const wasUpdated =
+                        Boolean(row.updatedAt) &&
+                        row.updatedAt !== row.createdAt;
+                      const at = wasUpdated ? row.updatedAt : row.createdAt;
+                      if (!at) return '—';
+                      return (
+                        <span>
+                          <span className="scr-muted">
+                            {wasUpdated ? 'Updated' : 'Created'}{' '}
+                          </span>
+                          {formatAuDateTime(at)}
+                        </span>
+                      );
+                    },
                   },
                   {
                     title: 'Action',
@@ -1558,6 +1982,74 @@ const StaffCredentials: React.FC = () => {
                 ]}
               />
             </div>
+
+            <div className="scr-cat-list" aria-label="Categories">
+              {!filteredCategories.length ? (
+                <div className="scm-empty">
+                  {categories.length
+                    ? 'No categories match your search.'
+                    : 'No categories yet.'}
+                </div>
+              ) : (
+                filteredCategories.map((row) => {
+                  const wasUpdated =
+                    Boolean(row.updatedAt) && row.updatedAt !== row.createdAt;
+                  const at = wasUpdated ? row.updatedAt : row.createdAt;
+                  const menu = (
+                    <Menu className="scr-overflow-menu">
+                      <Menu.Item
+                        key="edit"
+                        icon={<EditOutlined />}
+                        onClick={() => openEditCategory(row)}
+                      >
+                        Edit
+                      </Menu.Item>
+                      <Menu.Item
+                        key="remove"
+                        icon={<DeleteOutlined />}
+                        className="scm-danger"
+                        onClick={() => {
+                          Modal.confirm({
+                            title: `Remove category "${row.name}"?`,
+                            okText: 'Remove',
+                            okType: 'danger',
+                            onOk: () => removeCategory(row),
+                          });
+                        }}
+                      >
+                        Remove
+                      </Menu.Item>
+                    </Menu>
+                  );
+                  return (
+                    <article key={row.id} className="scr-cat-row">
+                      <span className="scr-cat-row-icon" aria-hidden>
+                        <FileProtectOutlined />
+                      </span>
+                      <div className="scr-cat-row-body">
+                        <strong>{row.name}</strong>
+                        {row.documents ? <span>{row.documents}</span> : null}
+                        {at ? (
+                          <span className="scr-cat-row-date">
+                            {wasUpdated ? 'Updated' : 'Created'}{' '}
+                            {formatAuDateTime(at)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <Dropdown overlay={menu} trigger={['click']} placement="bottomRight">
+                        <button
+                          type="button"
+                          className="scr-overflow-btn"
+                          aria-label={`Actions for ${row.name}`}
+                        >
+                          <MoreOutlined />
+                        </button>
+                      </Dropdown>
+                    </article>
+                  );
+                })
+              )}
+            </div>
           </section>
         ) : (
           <section className="ast-panel">
@@ -1583,7 +2075,7 @@ const StaffCredentials: React.FC = () => {
               credentials. Save to apply. Add to register picks from this list. Soft-deleted documents
               are purged after 90 days.
             </p>
-            <div className="ast-scroll ast-register-table-panel">
+            <div className="ast-scroll ast-register-table-panel scr-register-desktop">
               <Table
                 rowKey="role"
                 pagination={false}
@@ -1671,97 +2163,590 @@ const StaffCredentials: React.FC = () => {
                 ]}
               />
             </div>
+
+            <div className="scr-register-cards" aria-label="Roles">
+              {!draftRoleRequirements.length ? (
+                <div className="scm-empty">No roles yet — add one above.</div>
+              ) : (
+                draftRoleRequirements.map((row) => (
+                  <article key={row.role} className="scr-register-card">
+                    <div className="scr-register-card-top">
+                      <strong className="scr-register-card-title">{row.role}</strong>
+                      <span className="scr-register-card-meta" style={{ margin: 0 }}>
+                        <strong>Required</strong>
+                        <Switch
+                          className="scr-required-switch"
+                          checked={row.enforced !== false}
+                          onChange={(checked) => {
+                            setDraftRoleRequirements((prev) =>
+                              prev.map((r) =>
+                                r.role === row.role ? { ...r, enforced: checked } : r,
+                              ),
+                            );
+                            setRequirementsDirty(true);
+                          }}
+                        />
+                      </span>
+                    </div>
+                    <div className="scr-tag-row" style={{ marginBottom: 10 }}>
+                      {row.categoryIds.length ? (
+                        row.categoryIds.map((id) => (
+                          <Tag key={id}>{categoryName(id)}</Tag>
+                        ))
+                      ) : (
+                        <span className="scr-muted">No categories</span>
+                      )}
+                    </div>
+                    <div className="scr-register-card-actions">
+                      <button
+                        type="button"
+                        className="scm-btn scm-btn-primary"
+                        onClick={() => openEditRole(row.role)}
+                      >
+                        <EditOutlined /> Edit
+                      </button>
+                      <Popconfirm
+                        title={`Remove role "${row.role}"?`}
+                        okText="Remove"
+                        onConfirm={() => removeRole(row.role)}
+                      >
+                        <button type="button" className="scm-btn" aria-label="Remove role">
+                          <DeleteOutlined /> Remove
+                        </button>
+                      </Popconfirm>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
           </section>
         )}
       </div>
 
-      <Drawer
-        title={detailStaff ? detailStaff.staffName : 'Staff credentials'}
-        placement="right"
-        width={920}
+      <Modal
+        className="scm-modal-shell"
         open={detailStaffId != null}
-        onClose={() => setDetailStaffId(null)}
+        onCancel={() => setDetailStaffId(null)}
+        footer={null}
+        closable={false}
+        width="auto"
+        centered
         destroyOnClose
+        zIndex={1000}
       >
         {detailStaff ? (
-          <div className="scr-detail">
-            <div className="scr-detail-head">
-              <div>
-                <div className="scr-detail-role">
-                  {detailStaff.role || '—'}
-                  <button
-                    type="button"
-                    className="scr-secondary-btn scr-secondary-btn--sm"
-                    style={{ marginLeft: 8 }}
-                    onClick={() => openEditStaff(detailStaff)}
-                  >
-                    <EditOutlined /> Role
-                  </button>
+          <div className="staff-credentials-modal">
+            <header className="scm-header">
+              <button
+                type="button"
+                className="scm-close"
+                aria-label="Close"
+                onClick={() => setDetailStaffId(null)}
+              >
+                <CloseOutlined />
+              </button>
+              <h2>{detailStaff.staffName}</h2>
+            </header>
+
+            <div className="scm-body">
+              <div className="scm-profile">
+                <div className="scm-person">
+                  <div className="scm-avatar" aria-hidden>
+                    {detailStaff.staffName
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((p) => p[0])
+                      .join('')
+                      .toUpperCase() || '?'}
+                  </div>
+                  <div>
+                    <h3>{detailStaff.staffName}</h3>
+                    <div className="scm-role">
+                      <span>{detailStaff.role || 'No role'}</span>
+                      <button
+                        type="button"
+                        className="scm-btn"
+                        onClick={() => openEditStaff(detailStaff)}
+                      >
+                        <EditOutlined /> Role
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <Tag color={OVERALL_META[detailStaff.overall].color}>
-                  {OVERALL_META[detailStaff.overall].label}
-                </Tag>
-              </div>
-              <div className="scr-detail-head-right">
-                <div className="scr-summary-chips">
-                  <Tag color="green">Valid {detailStaff.counts.valid}</Tag>
-                  <Tag color="orange">Expiring {detailStaff.counts.expiring_soon}</Tag>
-                  <Tag color="red">Expired {detailStaff.counts.expired}</Tag>
-                  <Tag>Missing {detailStaff.counts.missing}</Tag>
-                  <Tag color="blue">Pending {detailStaff.counts.pending_verification}</Tag>
+                <div className="scm-summary">
+                  <span className="scm-counter scm-valid">
+                    <CheckCircleOutlined /> Valid {detailStaff.counts.valid}
+                  </span>
+                  <span className="scm-counter scm-expiring">
+                    <ClockCircleOutlined /> Expiring{' '}
+                    {detailStaff.counts.expiring_soon}
+                  </span>
+                  <span className="scm-counter scm-expired">
+                    <ExclamationCircleOutlined /> Expired{' '}
+                    {detailStaff.counts.expired}
+                  </span>
+                  <span className="scm-counter scm-missing">
+                    <WarningOutlined /> Missing {detailStaff.counts.missing}
+                  </span>
+                  <span className="scm-counter scm-pending">
+                    <ClockCircleOutlined /> Pending{' '}
+                    {detailStaff.counts.pending_verification}
+                  </span>
                   {detailStaff.counts.declined > 0 ? (
-                    <Tag color="red">Declined {detailStaff.counts.declined}</Tag>
+                    <span className="scm-counter scm-rejected">
+                      <WarningOutlined /> Declined {detailStaff.counts.declined}
+                    </span>
                   ) : null}
                 </div>
+              </div>
+
+              {(() => {
+                const roleReq = detailStaff.role
+                  ? roleRequirements.find((r) => r.role === detailStaff.role)
+                  : null;
+                if (roleReq && roleReq.enforced === false) {
+                  return (
+                    <div className="scm-alert">
+                      <InfoCircleOutlined />
+                      <div className="scm-alert-copy">
+                        <strong>Role set to Not required</strong>
+                        <p>
+                          Staff will not see a required checklist on My
+                          credentials for this role.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                const req =
+                  roleReq && roleReq.enforced !== false
+                    ? roleReq.categoryIds || []
+                    : [];
+                const held = new Set(detailStaff.docs.map((d) => d.category));
+                const gaps = req.filter((id) => !held.has(id));
+                if (!gaps.length) return null;
+                return (
+                  <div className="scm-alert">
+                    <InfoCircleOutlined />
+                    <div className="scm-alert-copy">
+                      <strong>Missing required categories for role</strong>
+                      <p>{gaps.map((id) => categoryName(id)).join(', ')}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="scm-btn"
+                      onClick={() => openAddForStaff(detailStaff, gaps[0])}
+                    >
+                      View Missing ({gaps.length}) ›
+                    </button>
+                  </div>
+                );
+              })()}
+
+              <div className="scm-toolbar">
+                <h3>
+                  <FileProtectOutlined /> Compliance Documents
+                </h3>
                 <button
                   type="button"
-                  className="ast-primary"
+                  className="scm-btn scm-btn-primary"
                   onClick={() => openAddForStaff(detailStaff)}
                 >
-                  <PlusOutlined /> Add document
+                  <PlusOutlined /> Add Document
                 </button>
               </div>
+
+              {detailStaff.docs.length ? (
+                <>
+                  <div className="scm-table-wrap scm-table-wrap--desktop">
+                    <table className="scm-table">
+                      <thead>
+                        <tr>
+                          <th>Category</th>
+                          <th>Details</th>
+                          <th>Status</th>
+                          <th>Issued Date</th>
+                          <th>Expiry Date</th>
+                          <th>File</th>
+                          <th>Verified</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailStaff.docs.map((row) => {
+                          const status = statusFromExpiry(
+                            row.status,
+                            row.expiryDate,
+                          );
+                          const statusCls =
+                            status === 'pending_verification'
+                              ? 'scm-pending'
+                              : status === 'expiring_soon'
+                                ? 'scm-expiring'
+                                : status === 'declined'
+                                  ? 'scm-rejected'
+                                  : status === 'expired'
+                                    ? 'scm-expired'
+                                    : status === 'valid'
+                                      ? 'scm-valid'
+                                      : 'scm-missing';
+                          const menu = (
+                            <Menu className="scm-menu">
+                              <Menu.Item
+                                key="view"
+                                icon={<EyeOutlined />}
+                                onClick={() => openView(row)}
+                              >
+                                View
+                              </Menu.Item>
+                            <Menu.Item
+                              key="edit"
+                              icon={<EditOutlined />}
+                              onClick={() => openEdit(row)}
+                            >
+                              Edit
+                            </Menu.Item>
+                            <Menu.Item
+                              key="another"
+                              icon={<CopyOutlined />}
+                              onClick={() =>
+                                openAddForStaff(detailStaff, row.category)
+                              }
+                            >
+                              Add Another
+                            </Menu.Item>
+                            {status !== 'expired' ? (
+                              <Menu.Item
+                                key="expire"
+                                icon={<WarningOutlined />}
+                                onClick={async () => {
+                                  const res = await apiUpdateDoc(row.id, {
+                                    status: 'expired',
+                                    verified: false,
+                                  });
+                                  if (res?.code !== 1) {
+                                    message.error(
+                                      res?.message ||
+                                          'Could not mark expired',
+                                    );
+                                    return;
+                                  }
+                                  await reload();
+                                  message.success('Marked as expired');
+                                }}
+                              >
+                                Mark as Expired
+                              </Menu.Item>
+                            ) : null}
+                            <Menu.Item
+                              key="delete"
+                              className="scm-danger"
+                              icon={<DeleteOutlined />}
+                              onClick={() => {
+                                Modal.confirm({
+                                  title: 'Move this document to Deleted?',
+                                  okText: 'Move to Deleted',
+                                  okType: 'danger',
+                                  onOk: () => moveToDeleted(row),
+                                });
+                              }}
+                            >
+                              Delete
+                            </Menu.Item>
+                          </Menu>
+                          );
+                          const actions = (
+                            <div className="scm-actions">
+                              {row.attachmentUrl ? (
+                                <a
+                                  className="scm-icon-btn"
+                                  href={row.attachmentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label="Download"
+                                  title="Download"
+                                >
+                                  <DownloadOutlined />
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="scm-icon-btn"
+                                  disabled
+                                  aria-label="No file"
+                                >
+                                  <DownloadOutlined />
+                                </button>
+                              )}
+                              <Dropdown
+                                overlay={menu}
+                                trigger={['click']}
+                                placement="bottomRight"
+                              >
+                                <button
+                                  type="button"
+                                  className="scm-icon-btn"
+                                  aria-label="More actions"
+                                >
+                                  <MoreOutlined />
+                                </button>
+                              </Dropdown>
+                            </div>
+                          );
+                          return (
+                            <tr key={row.id}>
+                              <td>
+                                <div className="scm-category">
+                                  {row.attachmentKind === 'pdf' ||
+                                  /\.pdf$/i.test(row.attachmentName || '') ? (
+                                    <FilePdfOutlined className="scm-file-icon" />
+                                  ) : (
+                                    <FileOutlined className="scm-file-icon" />
+                                  )}
+                                  <div>{categoryName(row.category)}</div>
+                                </div>
+                              </td>
+                              <td>{row.details || '—'}</td>
+                              <td>
+                                <span className={`scm-status ${statusCls}`}>
+                                  {status === 'pending_verification' ? (
+                                    <ClockCircleOutlined />
+                                  ) : status === 'valid' ? (
+                                    <CheckCircleOutlined />
+                                  ) : (
+                                    <WarningOutlined />
+                                  )}
+                                  {STATUS_META[status]?.label || status}
+                                </span>
+                              </td>
+                              <td>
+                                {row.issueDate
+                                  ? moment(row.issueDate, 'YYYY-MM-DD').format(
+                                      'DD MMM YYYY',
+                                    )
+                                  : '—'}
+                              </td>
+                              <td>
+                                {row.expiryDate
+                                  ? moment(row.expiryDate, 'YYYY-MM-DD').format(
+                                      'DD MMM YYYY',
+                                    )
+                                  : '—'}
+                              </td>
+                              <td>
+                                <FileThumbnail
+                                  name={row.attachmentName}
+                                  url={row.attachmentUrl}
+                                  kind={row.attachmentKind}
+                                />
+                              </td>
+                              <td>
+                                {row.verified ? (
+                                  <span className="scm-status scm-valid">
+                                    Yes
+                                  </span>
+                                ) : (
+                                  <span className="scm-status scm-unverified">
+                                    No
+                                  </span>
+                                )}
+                              </td>
+                              <td>{actions}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="scm-card-list" aria-label="Documents">
+                    {detailStaff.docs.map((row) => {
+                      const status = statusFromExpiry(
+                        row.status,
+                        row.expiryDate,
+                      );
+                      const statusCls =
+                        status === 'pending_verification'
+                          ? 'scm-pending'
+                          : status === 'expiring_soon'
+                            ? 'scm-expiring'
+                            : status === 'declined'
+                              ? 'scm-rejected'
+                              : status === 'expired'
+                                ? 'scm-expired'
+                                : status === 'valid'
+                                  ? 'scm-valid'
+                                  : 'scm-missing';
+                      const menu = (
+                        <Menu className="scm-menu">
+                          <Menu.Item
+                            key="view"
+                            icon={<EyeOutlined />}
+                            onClick={() => openView(row)}
+                          >
+                            View
+                          </Menu.Item>
+                          <Menu.Item
+                            key="edit"
+                            icon={<EditOutlined />}
+                            onClick={() => openEdit(row)}
+                          >
+                            Edit
+                          </Menu.Item>
+                          <Menu.Item
+                            key="another"
+                            icon={<CopyOutlined />}
+                            onClick={() =>
+                              openAddForStaff(detailStaff, row.category)
+                            }
+                          >
+                            Add Another
+                          </Menu.Item>
+                          {status !== 'expired' ? (
+                            <Menu.Item
+                              key="expire"
+                              icon={<WarningOutlined />}
+                              onClick={async () => {
+                                const res = await apiUpdateDoc(row.id, {
+                                  status: 'expired',
+                                  verified: false,
+                                });
+                                if (res?.code !== 1) {
+                                  message.error(
+                                    res?.message || 'Could not mark expired',
+                                  );
+                                  return;
+                                }
+                                await reload();
+                                message.success('Marked as expired');
+                              }}
+                            >
+                              Mark as Expired
+                            </Menu.Item>
+                          ) : null}
+                          <Menu.Item
+                            key="delete"
+                            className="scm-danger"
+                            icon={<DeleteOutlined />}
+                            onClick={() => {
+                              Modal.confirm({
+                                title: 'Move this document to Deleted?',
+                                okText: 'Move to Deleted',
+                                okType: 'danger',
+                                onOk: () => moveToDeleted(row),
+                              });
+                            }}
+                          >
+                            Delete
+                          </Menu.Item>
+                        </Menu>
+                      );
+                      return (
+                        <article key={`card-${row.id}`} className="scm-card">
+                          <div className="scm-card-top">
+                            <div className="scm-category">
+                              {row.attachmentKind === 'pdf' ||
+                              /\.pdf$/i.test(row.attachmentName || '') ? (
+                                <FilePdfOutlined className="scm-file-icon" />
+                              ) : (
+                                <FileOutlined className="scm-file-icon" />
+                              )}
+                              <div>{categoryName(row.category)}</div>
+                            </div>
+                            <span className={`scm-status ${statusCls}`}>
+                              {STATUS_META[status]?.label || status}
+                            </span>
+                          </div>
+                          <div className="scm-card-meta">
+                            <div>
+                              <strong>Details</strong>
+                              <span>{row.details || '—'}</span>
+                            </div>
+                            <div>
+                              <strong>Verified</strong>
+                              <span>{row.verified ? 'Yes' : 'No'}</span>
+                            </div>
+                            <div>
+                              <strong>Issued</strong>
+                              <span>
+                                {row.issueDate
+                                  ? moment(row.issueDate, 'YYYY-MM-DD').format(
+                                      'DD MMM YYYY',
+                                    )
+                                  : '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <strong>Expiry</strong>
+                              <span>
+                                {row.expiryDate
+                                  ? moment(row.expiryDate, 'YYYY-MM-DD').format(
+                                      'DD MMM YYYY',
+                                    )
+                                  : '—'}
+                              </span>
+                            </div>
+                          </div>
+                          {(row.attachmentUrl || row.attachmentName) && (
+                            <div style={{ marginBottom: 10 }}>
+                              <FileThumbnail
+                                name={row.attachmentName}
+                                url={row.attachmentUrl}
+                                kind={row.attachmentKind}
+                              />
+                            </div>
+                          )}
+                          <div className="scm-card-actions">
+                            {row.attachmentUrl ? (
+                              <a
+                                className="scm-icon-btn"
+                                href={row.attachmentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="Download"
+                              >
+                                <DownloadOutlined />
+                              </a>
+                            ) : null}
+                            <Dropdown
+                              overlay={menu}
+                              trigger={['click']}
+                              placement="bottomRight"
+                            >
+                              <button
+                                type="button"
+                                className="scm-icon-btn"
+                                aria-label="More actions"
+                              >
+                                <MoreOutlined />
+                              </button>
+                            </Dropdown>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="scm-empty">
+                  No documents yet for this staff member.
+                </div>
+              )}
             </div>
 
-            {detailStaff.role
-              ? (() => {
-                  const roleReq = roleRequirements.find((r) => r.role === detailStaff.role);
-                  if (!roleReq || roleReq.enforced === false) {
-                    return roleReq ? (
-                      <Alert
-                        type="info"
-                        showIcon
-                        className="scr-reminder"
-                        message="Role set to Not required for staff"
-                        description="Staff will not see a required checklist on My credentials for this role."
-                      />
-                    ) : null;
-                  }
-                  const req = roleReq.categoryIds || [];
-                  const held = new Set(detailStaff.docs.map((d) => d.category));
-                  const gaps = req.filter((id) => !held.has(id));
-                  return gaps.length ? (
-                    <Alert
-                      type="info"
-                      showIcon
-                      className="scr-reminder"
-                      message="Missing required categories for role"
-                      description={gaps.map((id) => categoryName(id)).join(', ')}
-                    />
-                  ) : null;
-                })()
-              : null}
-
-            <Table
-              rowKey="id"
-              columns={docColumns()}
-              dataSource={detailStaff.docs}
-              pagination={false}
-              locale={{ emptyText: 'No documents yet for this staff member.' }}
-            />
+            <footer className="scm-footer">
+              <button
+                type="button"
+                className="scm-btn"
+                onClick={() => setDetailStaffId(null)}
+              >
+                Close
+              </button>
+            </footer>
           </div>
         ) : null}
-      </Drawer>
+      </Modal>
 
       <Modal
         className="scr-doc-modal scr-role-modal"
@@ -1779,30 +2764,44 @@ const StaffCredentials: React.FC = () => {
         <Form form={form} layout="vertical" requiredMark={false} className="scr-doc-form">
           <Row gutter={[12, 0]}>
             <Col span={12}>
-              <Form.Item
-                name="staffId"
-                label="Staff name"
-                rules={[{ required: true, message: 'Select staff' }]}
-              >
-                <StaffPersonnelSelect
-                  disabled={lockStaff}
-                  allowCreate={false}
-                  onPersonChange={(person) => {
-                    setSelectedStaff(person);
-                    if (!person) {
-                      form.setFieldsValue({ role: undefined });
-                      return;
-                    }
-                    const profile = staffList.find((s) => s.staffId === person.id);
-                    form.setFieldsValue({ role: profile?.role || undefined });
-                    void ensureStaffProfile(person, profile?.role || '');
-                  }}
-                  fallbackLabel={
-                    selectedStaff?.name ||
-                    (editing ? staffNameById(editing.staffId) : undefined)
-                  }
-                />
-              </Form.Item>
+              {lockStaff ? (
+                <>
+                  <Form.Item name="staffId" hidden rules={[{ required: true }]}>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item label="Staff name" required>
+                    <Input
+                      readOnly
+                      value={
+                        selectedStaff?.name ||
+                        (editing ? staffNameById(editing.staffId) : '') ||
+                        ''
+                      }
+                    />
+                  </Form.Item>
+                </>
+              ) : (
+                <Form.Item
+                  name="staffId"
+                  label="Staff name"
+                  rules={[{ required: true, message: 'Select staff' }]}
+                >
+                  <StaffPersonnelSelect
+                    allowCreate={false}
+                    onPersonChange={(person) => {
+                      setSelectedStaff(person);
+                      if (!person) {
+                        form.setFieldsValue({ role: undefined });
+                        return;
+                      }
+                      const profile = staffList.find((s) => s.staffId === person.id);
+                      form.setFieldsValue({ role: profile?.role || undefined });
+                      void ensureStaffProfile(person, profile?.role || '');
+                    }}
+                    fallbackLabel={selectedStaff?.name}
+                  />
+                </Form.Item>
+              )}
             </Col>
             <Col span={12}>
               <Form.Item
@@ -1883,21 +2882,16 @@ const StaffCredentials: React.FC = () => {
                     accept="image/*,.pdf,.doc,.docx"
                     showUploadList={false}
                     beforeUpload={(file) => {
-                      const err = assertCredentialFile(file);
-                      if (err) {
-                        message.error(err);
-                        return false;
-                      }
-                      const kind = attachmentKindFromName(file.name, file.type);
                       void (async () => {
                         try {
-                          setAttachmentUrl(await readFileAsDataUrl(file));
-                          setAttachmentName(file.name);
-                          setAttachmentKind(kind);
-                          form.setFieldsValue({ attachmentName: file.name });
+                          const uploaded = await uploadCredentialFile(file);
+                          setAttachmentUrl(uploaded.attachmentUrl);
+                          setAttachmentName(uploaded.attachmentName);
+                          setAttachmentKind(uploaded.attachmentKind);
+                          form.setFieldsValue({ attachmentName: uploaded.attachmentName });
                           message.success(`Attached ${file.name}`);
-                        } catch {
-                          message.error('Could not read file');
+                        } catch (e) {
+                          message.error((e as Error)?.message || 'Could not attach file');
                         }
                       })();
                       return false;
@@ -1915,7 +2909,21 @@ const StaffCredentials: React.FC = () => {
             </Col>
             <Col span={24}>
               <Form.Item name="verified" valuePropName="checked" className="scr-doc-form-check">
-                <Checkbox>Verified</Checkbox>
+                <Checkbox
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      const status = form.getFieldValue('status');
+                      if (status === 'pending_verification' || status === 'declined') {
+                        form.setFieldsValue({
+                          status: 'valid',
+                          verifiedAt: moment(),
+                        });
+                      }
+                    }
+                  }}
+                >
+                  Verified
+                </Checkbox>
               </Form.Item>
             </Col>
             <Form.Item
@@ -2184,6 +3192,45 @@ const StaffCredentials: React.FC = () => {
             />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        className="scr-doc-modal"
+        title="Decline document"
+        open={!!declineDoc}
+        onCancel={() => {
+          setDeclineDoc(null);
+          setDeclineNotes('');
+        }}
+        onOk={() => {
+          void submitDecline();
+        }}
+        okText="Decline"
+        okButtonProps={{ danger: true, loading: declineSaving }}
+        width={480}
+        centered
+        destroyOnClose
+      >
+        {declineDoc ? (
+          <div className="scr-doc-form">
+            <p className="scr-req-intro" style={{ marginBottom: 12 }}>
+              {staffNameById(declineDoc.staffId)} — {docLabel(declineDoc)}
+            </p>
+            <Form.Item
+              label="Decline reason"
+              required
+              extra="Staff will see this note on My credentials."
+            >
+              <Input.TextArea
+                rows={4}
+                value={declineNotes}
+                onChange={(e) => setDeclineNotes(e.target.value)}
+                placeholder="e.g. Photo is unclear — please re-upload"
+                maxLength={500}
+              />
+            </Form.Item>
+          </div>
+        ) : null}
       </Modal>
     </Layout>
   );

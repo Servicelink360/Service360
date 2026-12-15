@@ -161,4 +161,12 @@ export class StaffCredentialsController {
     const user: IUserInfo = req.user;
     return customHttpCode(res, await this.service.hardDeleteDoc(user, id));
   }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Post('docs/purge-deleted')
+  async purgeDeletedDocs(@Res() res, @Request() req) {
+    const user: IUserInfo = req.user;
+    return customHttpCode(res, await this.service.purgeDeletedDocs(user));
+  }
 }

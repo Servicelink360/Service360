@@ -569,11 +569,17 @@ export class StaffCredentialsService {
         : +user.userId;
       if (!staffUserId)
         return { ...errorCode.VALIDATION_ERROR, message: 'Staff is required' };
-      if (!this.assertAdmin(user)) {
+      {
         const onRegister = await this.registerRepo.findOne({
-          where: { staffUserId },
+          where: { staffUserId, deletedAt: IsNull() },
         });
-        if (!onRegister) return errorCode.FORBIDDEN;
+        if (!onRegister)
+          return {
+            ...errorCode.FORBIDDEN,
+            message: this.assertAdmin(user)
+              ? 'Staff is not on the active credentials register (restore them first)'
+              : 'You are not on the active credentials register',
+          };
       }
       const categorySlug = String(body?.category || body?.categorySlug || '').trim();
       if (!categorySlug)
@@ -606,6 +612,9 @@ export class StaffCredentialsService {
       });
       row.status = statusFromExpiry(row.status, row.expiryDate);
       const saved = await this.docRepo.save(row);
+      if (isStaffUpload && saved.status === 'pending_verification') {
+        void this.notifyAdminsOfPendingSubmission(saved, user);
+      }
       return { ...errorCode.SUCCESS, data: this.mapDoc(saved) };
     } catch (e) {
       this.logger.error(`createDoc: ${(e as Error).message}`);
@@ -627,6 +636,14 @@ export class StaffCredentialsService {
       if (!isAdmin && !isOwner) return errorCode.FORBIDDEN;
 
       if (isOwner && !isAdmin) {
+        const onRegister = await this.registerRepo.findOne({
+          where: { staffUserId: row.staffUserId, deletedAt: IsNull() },
+        });
+        if (!onRegister)
+          return {
+            ...errorCode.FORBIDDEN,
+            message: 'You are not on the active credentials register',
+          };
         // Staff replace → pending review
         const attach = await this.resolveAttachment(body);
         if (attach.attachmentUrl) {
@@ -686,6 +703,9 @@ export class StaffCredentialsService {
       row.updatedAt = new Date();
       row.updatedBy = user.userId;
       const saved = await this.docRepo.save(row);
+      if (isOwner && !isAdmin && saved.status === 'pending_verification') {
+        void this.notifyAdminsOfPendingSubmission(saved, user);
+      }
       return { ...errorCode.SUCCESS, data: this.mapDoc(saved) };
     } catch (e) {
       this.logger.error(`updateDoc: ${(e as Error).message}`);
@@ -778,6 +798,83 @@ export class StaffCredentialsService {
     }
   }
 
+  /** Permanently purge all soft-deleted credential documents (admin). */
+  async purgeDeletedDocs(user: IUserInfo) {
+    try {
+      if (!this.assertAdmin(user)) return errorCode.FORBIDDEN;
+      const deleted = await this.docRepo
+        .createQueryBuilder('d')
+        .where('d.deleted_at IS NOT NULL')
+        .getMany();
+      const count = deleted.length;
+      if (count) await this.docRepo.remove(deleted);
+      return {
+        ...errorCode.SUCCESS,
+        data: { purged: count },
+        message: count
+          ? `Permanently deleted ${count} document${count === 1 ? '' : 's'}`
+          : 'No deleted documents to clear',
+      };
+    } catch (e) {
+      this.logger.error(`purgeDeletedDocs: ${(e as Error).message}`);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  private async notifyAdminsOfPendingSubmission(
+    doc: StaffCredentialDoc,
+    submitter: IUserInfo,
+  ) {
+    try {
+      if (!isMailConfigured()) return;
+      const admins: { email: string; full_name: string }[] =
+        await this.registerRepo.manager.query(
+          `SELECT email, full_name FROM users
+           WHERE type = $1 AND status <> $2
+             AND email IS NOT NULL AND TRIM(email) <> ''
+           ORDER BY id ASC
+           LIMIT 20`,
+          [userType.ADMIN, userStatus.DELETE],
+        );
+      if (!admins.length) return;
+      const reg = await this.registerRepo.findOne({
+        where: { staffUserId: doc.staffUserId },
+      });
+      const staffName =
+        reg?.staffName ||
+        submitter.fullName ||
+        `Staff #${doc.staffUserId}`;
+      const cat = await this.categoryRepo.findOne({
+        where: { slug: doc.categorySlug },
+      });
+      const categoryName = cat?.name || doc.categorySlug;
+      const appUrl = String(config.APP_URL || config.BASE_UPLOAD_URL || '')
+        .replace(/\/$/, '');
+      const link = appUrl
+        ? `${appUrl}/staff-credentials`
+        : 'Staff Credentials';
+      const html = `
+        <p>A staff member submitted a credential for review.</p>
+        <p><strong>${staffName}</strong> — ${categoryName}</p>
+        <p>Status: Pending review</p>
+        <p><a href="${link}">Open Staff Credentials</a> to verify or decline.</p>
+      `;
+      for (const admin of admins) {
+        const email = String(admin.email || '').trim();
+        if (!email) continue;
+        await SendMail(
+          email,
+          `Credentials pending review: ${staffName}`,
+          html,
+        );
+      }
+    } catch (e) {
+      this.logger.warn(
+        `notifyAdminsOfPendingSubmission: ${(e as Error).message}`,
+      );
+    }
+  }
+
   /** Add all active Directory staff users to the credentials register (skip existing). */
   async syncDirectoryStaff(user: IUserInfo) {
     try {
@@ -835,16 +932,21 @@ export class StaffCredentialsService {
     }
   }
 
-  /** Email staff who have missing / expired / expiring / declined required docs. */
+  /** Email staff who have missing / expired / expiring / declined required docs. Admin only. */
   async sendReminders(user: IUserInfo) {
     try {
-      if (!this.assertAdmin(user) && +user.type !== userType.STAFF) {
-        return errorCode.FORBIDDEN;
+      if (!this.assertAdmin(user)) {
+        return {
+          ...errorCode.FORBIDDEN,
+          message: 'Only admins can send credential reminders',
+        };
       }
       await this.recomputeAndPersistStatuses();
       const roles = await this.roleRepo.find();
       const roleMap = new Map(roles.map((r) => [r.role, r]));
-      const register = await this.registerRepo.find();
+      const register = (
+        await this.registerRepo.find()
+      ).filter((r) => !r.deletedAt);
       const docs = await this.docRepo.find({ where: { deletedAt: IsNull() } });
       const byStaff = new Map<number, typeof docs>();
       for (const d of docs) {
@@ -855,10 +957,7 @@ export class StaffCredentialsService {
 
       let emailed = 0;
       let skipped = 0;
-      const targets =
-        +user.type === userType.STAFF
-          ? register.filter((r) => r.staffUserId === +user.userId)
-          : register;
+      const targets = register;
 
       for (const staff of targets) {
         const role = staff.role ? roleMap.get(staff.role) : null;

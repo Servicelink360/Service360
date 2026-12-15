@@ -12,15 +12,17 @@ type Props = {
 
 const FileThumbnail: React.FC<Props> = ({ name, url, kind, size = 'sm' }) => {
   if (!name && !url) return <span>—</span>;
-  const resolvedKind = kind || attachmentKindFromName(name);
+  const resolvedKind = kind || attachmentKindFromName(name, undefined);
   const cls = size === 'lg' ? 'scr-thumb scr-thumb--lg' : 'scr-thumb';
+  const title = name || 'Attachment';
 
-  if (url) {
+  // Images: inline preview. PDF/Word/other: open in new tab (antd Image is wrong for non-images).
+  if (url && resolvedKind === 'image') {
     return (
-      <span className={cls} title={name || 'Attachment'}>
+      <span className={cls} title={title}>
         <Image
           src={url}
-          alt={name || 'Attachment'}
+          alt={title}
           width={size === 'lg' ? 96 : 44}
           height={size === 'lg' ? 120 : 56}
           style={{ objectFit: 'cover', borderRadius: 6 }}
@@ -30,8 +32,28 @@ const FileThumbnail: React.FC<Props> = ({ name, url, kind, size = 'sm' }) => {
     );
   }
 
+  if (url) {
+    return (
+      <a
+        className={`${cls} scr-thumb--file`}
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`Open ${title}`}
+        aria-label={`Open ${title}`}
+      >
+        {resolvedKind === 'pdf' ? (
+          <FilePdfOutlined />
+        ) : (
+          <FileTextOutlined />
+        )}
+        <span className="scr-thumb-file-name">{name || 'Open file'}</span>
+      </a>
+    );
+  }
+
   return (
-    <span className={`${cls} scr-thumb--icon`} title={name || 'Attachment'}>
+    <span className={`${cls} scr-thumb--icon`} title={title}>
       {resolvedKind === 'pdf' ? (
         <FilePdfOutlined />
       ) : resolvedKind === 'image' ? (
