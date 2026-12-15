@@ -1194,6 +1194,83 @@ function formatVisitDates(dates: Moment[]) {
   return dates.map((part) => part.format('DD/MM/YYYY')).join(', ');
 }
 
+function parseVisitDateMoment(value: string): Moment | null {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  const parsed = moment(text, VISIT_DATE_FORMATS, true);
+  return parsed.isValid() ? parsed : null;
+}
+
+/** Compact badge label: DD/MM (year shown once above the grid). */
+function formatVisitDayBadge(value: string): string {
+  const parsed = parseVisitDateMoment(value);
+  return parsed ? parsed.format('DD/MM') : String(value || '').trim();
+}
+
+function visitDatesMonthLabel(values: string[]): string {
+  for (const value of values) {
+    const parsed = parseVisitDateMoment(value);
+    if (parsed) return parsed.format('MMMM YYYY');
+  }
+  return '';
+}
+
+function visitInspectionCount(row: {
+  dateLinks?: { date: string; id: number }[];
+  dates?: string;
+}): number {
+  if (Array.isArray(row.dateLinks) && row.dateLinks.length > 0) return row.dateLinks.length;
+  return parseVisitDates(String(row.dates || '')).length;
+}
+
+/** Read-only inspection dates: month once, then a compact DD/MM link grid (no commas). */
+function VisitDateLinksDisplay({
+  dateLinks,
+  datesFallback,
+}: {
+  dateLinks?: { date: string; id: number }[];
+  datesFallback?: string;
+}) {
+  const links = Array.isArray(dateLinks) ? dateLinks.filter((link) => link && String(link.date || '').trim()) : [];
+  if (links.length) {
+    const monthLabel = visitDatesMonthLabel(links.map((link) => link.date));
+    return (
+      <div className="mr-date-block">
+        {monthLabel ? <div className="mr-date-month">{monthLabel}</div> : null}
+        <div className="mr-date-links">
+          {links.map((link) => (
+            <a
+              key={`visit-date-${link.id}-${link.date}`}
+              className="mr-date-link"
+              href={`/new-reports?reportId=${link.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open inspection report"
+            >
+              {formatVisitDayBadge(link.date)}
+            </a>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  const plain = parseVisitDates(String(datesFallback || ''));
+  if (!plain.length) return <>{datesFallback || null}</>;
+  const monthLabel = plain[0].format('MMMM YYYY');
+  return (
+    <div className="mr-date-block">
+      <div className="mr-date-month">{monthLabel}</div>
+      <div className="mr-date-links">
+        {plain.map((part, index) => (
+          <span key={`visit-date-plain-${part.format('YYYY-MM-DD')}-${index}`} className="mr-date-link mr-date-link--plain">
+            {part.format('DD/MM')}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Calendar picker(s) for Date of Service / Date of Inspection while editing. */
 /** Searchable site dropdown (still allows keeping a custom value if not in the list). */
 function VisitSiteSelect({
@@ -2323,6 +2400,8 @@ function ReportBody({
                                 const commentsText = String(row.comments || '').trim();
                                 const showQualityPill = !editing && showQuality && qualityText
                                   && /satisfactory|good|excellent|pass/i.test(qualityText);
+                                const inspectionCount = visitInspectionCount(row);
+                                const countNoun = showQuality ? 'inspection' : 'visit';
                                 return (
                                   <tr
                                     key={`visit-${streamIndex}-${rowIndex}`}
@@ -2331,25 +2410,32 @@ function ReportBody({
                                     <td className={isChild ? 'mr-visit-child-site' : undefined}>
                                       <div className="mr-visit-site-cell">
                                         {isChild ? <VisitSiteIcon /> : null}
-                                        {editing ? (
-                                          <VisitSiteSelect
-                                            value={row.site}
-                                            options={siteOptions}
-                                            onChange={(value) => onDraft((current) => ({
-                                              ...current,
-                                              streams: current.streams.map((item, index) => index === streamIndex
-                                                ? {
-                                                    ...item,
-                                                    visits: (item.visits || []).map((entry, visitIndex) => visitIndex === rowIndex
-                                                      ? { ...entry, site: value }
-                                                      : entry),
-                                                  }
-                                                : item),
-                                            }))}
-                                          />
-                                        ) : (
-                                          <TextField editing={false} value={row.site} onChange={() => undefined} />
-                                        )}
+                                        <div className="mr-visit-site-text">
+                                          {editing ? (
+                                            <VisitSiteSelect
+                                              value={row.site}
+                                              options={siteOptions}
+                                              onChange={(value) => onDraft((current) => ({
+                                                ...current,
+                                                streams: current.streams.map((item, index) => index === streamIndex
+                                                  ? {
+                                                      ...item,
+                                                      visits: (item.visits || []).map((entry, visitIndex) => visitIndex === rowIndex
+                                                        ? { ...entry, site: value }
+                                                        : entry),
+                                                    }
+                                                  : item),
+                                              }))}
+                                            />
+                                          ) : (
+                                            <TextField editing={false} value={row.site} onChange={() => undefined} />
+                                          )}
+                                          {!editing && inspectionCount > 0 ? (
+                                            <div className="mr-visit-count">
+                                              {inspectionCount} {countNoun}{inspectionCount === 1 ? '' : 's'}
+                                            </div>
+                                          ) : null}
+                                        </div>
                                       </div>
                                     </td>
                                     <td className="mr-visit-dates">
@@ -2369,25 +2455,11 @@ function ReportBody({
                                               : item),
                                           }))}
                                         />
-                                      ) : row.dateLinks?.length ? (
-                                        <div className="mr-date-links">
-                                          {row.dateLinks.map((link, linkIndex) => (
-                                            <span key={`visit-date-${streamIndex}-${rowIndex}-${link.id}`}>
-                                              {linkIndex > 0 ? ', ' : null}
-                                              <a
-                                                className="mr-date-link"
-                                                href={`/new-reports?reportId=${link.id}`}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                title="Open inspection report"
-                                              >
-                                                {link.date}
-                                              </a>
-                                            </span>
-                                          ))}
-                                        </div>
                                       ) : (
-                                        row.dates
+                                        <VisitDateLinksDisplay
+                                          dateLinks={row.dateLinks}
+                                          datesFallback={row.dates}
+                                        />
                                       )}
                                     </td>
                                     {showQuality ? (
@@ -2395,7 +2467,10 @@ function ReportBody({
                                         {editing ? (
                                           <TextField editing={editing} fit="num" value={row.quality} onChange={(value) => onDraft((current) => ({ ...current, streams: current.streams.map((item, index) => index === streamIndex ? { ...item, visits: (item.visits || []).map((entry, visitIndex) => visitIndex === rowIndex ? { ...entry, quality: value } : entry) } : item) }))} />
                                         ) : showQualityPill ? (
-                                          <span className="mr-quality-pill">{qualityText}</span>
+                                          <span className="mr-quality-pill">
+                                            <CheckCircleOutlined aria-hidden="true" />
+                                            {qualityText}
+                                          </span>
                                         ) : (
                                           qualityText
                                         )}

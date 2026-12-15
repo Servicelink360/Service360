@@ -1724,13 +1724,77 @@ function monthlyDraftToReportHtml(draft: Record<string, unknown>) {
       const hasDates = String(row.dates || row.date || '').trim().length > 0;
       return !hasDates;
     };
-    const childSiteCell = (site: string): PdfCell => ({
-      html: `<span class="mp-visit-child-site"><span class="mp-visit-site-ico">⌂</span><strong>${pdfText(site)}</strong></span>`,
-    });
+    const visitInspectionCount = (row: Record<string, unknown>) => {
+      const links = Array.isArray(row.dateLinks) ? row.dateLinks : [];
+      if (links.length) return links.length;
+      return String(row.dates || row.date || '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean).length;
+    };
+    const formatVisitDayBadge = (value: unknown) => {
+      const text = String(value || '').trim();
+      const match = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/.exec(text);
+      if (!match) return text;
+      return `${match[1].padStart(2, '0')}/${match[2].padStart(2, '0')}`;
+    };
+    const visitDatesMonthLabel = (values: string[]) => {
+      for (const value of values) {
+        const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(value || '').trim());
+        if (!match) continue;
+        const monthIndex = Number(match[2]) - 1;
+        if (monthIndex < 0 || monthIndex > 11) continue;
+        return `${MONTHS[monthIndex]} ${match[3]}`;
+      }
+      return '';
+    };
+    const childSiteCell = (site: string, inspectionCount = 0, countNoun = 'inspection'): PdfCell => {
+      const countHtml = inspectionCount > 0
+        ? `<span class="mp-visit-count">${inspectionCount} ${pdfText(countNoun)}${inspectionCount === 1 ? '' : 's'}</span>`
+        : '';
+      return {
+        html: `<span class="mp-visit-child-site"><span class="mp-visit-site-ico">⌂</span><span class="mp-visit-site-text"><strong>${pdfText(site)}</strong>${countHtml}</span></span>`,
+      };
+    };
     const blankVisitCell: PdfCell = { html: '&nbsp;' };
     const visitTextCell = (value: unknown): PdfCell | string => {
       const text = String(value ?? '').trim();
       return text || blankVisitCell;
+    };
+    const visitDatesCell = (row: Record<string, unknown>): PdfCell | string => {
+      const links = (Array.isArray(row.dateLinks) ? row.dateLinks : [])
+        .map((item) => (item && typeof item === 'object' ? item as { date?: string; id?: number } : null))
+        .filter((item): item is { date?: string; id?: number } => Boolean(item && String(item.date || '').trim()));
+      if (links.length) {
+        const monthLabel = visitDatesMonthLabel(links.map((link) => String(link.date || '')));
+        const badges = links.map((link) => {
+          const id = Number(link.id);
+          const label = pdfText(formatVisitDayBadge(link.date));
+          if (Number.isFinite(id) && id > 0) {
+            return `<a class="mp-date-link" href="/new-reports?reportId=${id}">${label}</a>`;
+          }
+          return `<span class="mp-date-link mp-date-link--plain">${label}</span>`;
+        }).join('');
+        return {
+          html: `<div class="mp-date-block">${
+            monthLabel ? `<div class="mp-date-month">${pdfText(monthLabel)}</div>` : ''
+          }<div class="mp-date-links">${badges}</div></div>`,
+        };
+      }
+      const parts = String(row.dates || row.date || '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (!parts.length) return blankVisitCell;
+      const monthLabel = visitDatesMonthLabel(parts);
+      const badges = parts
+        .map((part) => `<span class="mp-date-link mp-date-link--plain">${pdfText(formatVisitDayBadge(part))}</span>`)
+        .join('');
+      return {
+        html: `<div class="mp-date-block">${
+          monthLabel ? `<div class="mp-date-month">${pdfText(monthLabel)}</div>` : ''
+        }<div class="mp-date-links">${badges}</div></div>`,
+      };
     };
     // Parent name sits above each child table; order from sites.dropdown_sort_order.
     type PdfVisitBlock = { parent: string | null; sortOrder: number; rows: Record<string, unknown>[] };
@@ -1779,11 +1843,20 @@ function monthlyDraftToReportHtml(draft: Record<string, unknown>) {
             const isChild = Boolean(row.isGroupChild);
             const quality = String(row.quality || '').trim();
             const qualityCell = /satisfactory|good|excellent|pass/i.test(quality)
-              ? { html: `<span class="mp-quality-pill">${pdfText(quality)}</span>` }
+              ? { html: `<span class="mp-quality-pill">✓ ${pdfText(quality)}</span>` }
               : visitTextCell(quality);
+            const count = visitInspectionCount(row);
+            const siteLabel = String(row.site || '');
+            const siteCell = isChild
+              ? childSiteCell(siteLabel, count, 'inspection')
+              : count > 0
+                ? {
+                  html: `<span class="mp-visit-site-text"><strong>${pdfText(siteLabel)}</strong><span class="mp-visit-count">${count} inspection${count === 1 ? '' : 's'}</span></span>`,
+                }
+                : siteLabel;
             return [
-              isChild ? childSiteCell(String(row.site || '')) : String(row.site || ''),
-              visitTextCell(row.dates || row.date),
+              siteCell,
+              visitDatesCell(row),
               qualityCell,
               visitTextCell(row.comments),
             ];
@@ -1795,9 +1868,18 @@ function monthlyDraftToReportHtml(draft: Record<string, unknown>) {
         ['Sites', 'Date of Service', 'Comments'],
         blockRows.map((row) => {
           const isChild = Boolean(row.isGroupChild);
+          const count = visitInspectionCount(row);
+          const siteLabel = String(row.site || '');
+          const siteCell = isChild
+            ? childSiteCell(siteLabel, count, 'visit')
+            : count > 0
+              ? {
+                html: `<span class="mp-visit-site-text"><strong>${pdfText(siteLabel)}</strong><span class="mp-visit-count">${count} visit${count === 1 ? '' : 's'}</span></span>`,
+              }
+              : siteLabel;
           return [
-            isChild ? childSiteCell(String(row.site || '')) : String(row.site || ''),
-            visitTextCell(row.dates || row.date),
+            siteCell,
+            visitDatesCell(row),
             visitTextCell(row.comments),
           ];
         }),
@@ -1888,27 +1970,42 @@ function monthlyDraftToReportHtml(draft: Record<string, unknown>) {
     .mp-prose p, .mp-note { margin: 0 0 8px; white-space: pre-wrap; }
     .mp-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; }
     .mp-table th { background: #f0fdf4; color: #166534; font-weight: 700; text-align: left; padding: 6px 7px; border: 1px solid #d1fae5; }
-    .mp-table td { padding: 6px 7px; border: 1px solid #e5e7eb; vertical-align: top; white-space: pre-wrap; }
-    .mp-table tr { break-inside: avoid; page-break-inside: avoid; }
+    .mp-table td { padding: 8px 7px; border: 1px solid #e5e7eb; vertical-align: top; white-space: pre-wrap; }
+    .mp-table tbody tr:nth-child(even) td { background: #f7fbf8; }
+    .mp-table tr { break-inside: auto; page-break-inside: auto; }
     .mp-table td.num, .mp-table th:nth-child(n) { }
     .mp-table td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
     .mp-table td.nil, .mp-nil, .mp-muted { color: #6b7280; }
-    .mp-visit-block { margin: 0 0 12px; border: 1px solid #d7e5db; border-radius: 10px; overflow: hidden; }
+    .mp-visit-block { margin: 0 0 12px; border: 1px solid #d7e5db; border-radius: 10px; overflow: visible; }
     .mp-visit-parent-head {
       display: flex; align-items: center; gap: 10px; margin: 0;
       padding: 10px 12px; background: linear-gradient(90deg, #0f5c3f 0%, #1f7a45 100%);
     }
     .mp-visit-parent-ico { color: #fff; font-size: 14px; line-height: 1; }
     .mp-visit-group { color: #fff; font-weight: 800; white-space: nowrap; font-size: 13px; }
-    .mp-visit-card { background: #fff; }
+    .mp-visit-card { background: #fff; overflow: visible; }
     .mp-visit-card .mp-table { margin: 0; }
     .mp-visit-card .mp-table th { background: #eaf7ee; color: #0f5c3f; }
-    .mp-visit-child-site { display: inline-flex; align-items: center; gap: 6px; color: #0f5c3f; }
+    .mp-visit-card .mp-table td { white-space: normal; }
+    .mp-visit-child-site { display: inline-flex; align-items: flex-start; gap: 6px; color: #0f5c3f; }
     .mp-visit-child-site strong { font-weight: 800; }
+    .mp-visit-site-text { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .mp-visit-count { color: #6b7f73; font-size: 10px; font-weight: 600; line-height: 1.3; }
     .mp-visit-site-ico {
       display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center;
-      border-radius: 4px; background: #e7f6eb; color: #166534; font-size: 10px;
+      border-radius: 4px; background: #e7f6eb; color: #166534; font-size: 10px; margin-top: 1px;
     }
+    .mp-date-block { display: block; }
+    .mp-date-month { color: #6b7f73; font-size: 10px; font-weight: 600; margin: 0 0 4px; }
+    .mp-date-links {
+      display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start;
+    }
+    .mp-date-link {
+      display: inline-block; padding: 2px 6px; border-radius: 4px;
+      background: #e8f5e9; color: #0f5c3f; font-size: 10px; font-weight: 700;
+      text-decoration: underline; white-space: nowrap; line-height: 1.2;
+    }
+    .mp-date-link--plain { text-decoration: none; }
     .mp-quality-pill {
       display: inline-block; padding: 3px 10px; border-radius: 999px;
       background: #e7f6eb; color: #0f5c3f; font-weight: 800; font-size: 11px;

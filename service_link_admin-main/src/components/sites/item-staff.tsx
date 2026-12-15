@@ -165,7 +165,7 @@ const ItemStaffModal = (props: IProps) => {
                                 <FormSelect
                                     name='staffId'
                                     allowClear={false}
-                                    label={"Staffs"}
+                                    label={"Staff"}
                                     options={staffs}
                                     className="break-line"
                                     optionValue={'id'}
