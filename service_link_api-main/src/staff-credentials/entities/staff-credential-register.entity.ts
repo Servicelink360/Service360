@@ -11,8 +11,20 @@ export class StaffCredentialRegister {
   @Column({ name: 'staff_name', type: 'varchar', length: 255 })
   staffName: string;
 
+  /** @deprecated Prefer `roles` — kept as the first role for older clients. */
   @Column({ type: 'varchar', length: 80, nullable: true })
   role?: string | null;
+
+  /** Compliance roles assigned to this staff member (one or many). */
+  @Column({ type: 'jsonb', nullable: true })
+  roles?: string[] | null;
+
+  /**
+   * Category slugs the admin hard-deleted as empty "missing" placeholders.
+   * Sync must not recreate these until a real document is uploaded or the role changes.
+   */
+  @Column({ name: 'dismissed_category_slugs', type: 'jsonb', nullable: true })
+  dismissedCategorySlugs?: string[] | null;
 
   @Column({ name: 'created_at', type: 'timestamp', default: () => 'NOW()' })
   createdAt: Date;

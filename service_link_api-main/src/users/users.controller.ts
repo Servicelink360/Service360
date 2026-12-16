@@ -1,6 +1,8 @@
-import { Request, Body, Controller, Get, UseGuards, Post, Put, Query, Param, Res, Patch, Delete } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Request, Body, Controller, Get, UseGuards, Post, Put, Query, Param, Res, Patch, Delete, ForbiddenException } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/auth/guards/roles.guard';
+import { Roles } from 'src/auth/decorators/roles.decorator';
 import { IUserInfo } from 'src/interfaces/IUserInfo';
 import { ChangePasswordAdminDto, ChangePasswordDto } from './dto/change-password.dto';
 import { ChangeProfileDto } from './dto/change-profile.dto';
@@ -14,12 +16,21 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { UpdateCustomerNotificationDto } from './dto/update-customer-notification.dto';
+
+const AdminOnly = () => UseGuards(JwtAuthGuard, RolesGuard);
+
 @Controller({
     path: 'users',
     version: ['1'],
 })
 export class UsersController {
     constructor(private readonly userService: UsersService) { }
+
+    private assertAdmin(user: IUserInfo) {
+        if (+user?.type !== userType.ADMIN) {
+            throw new ForbiddenException('Admin only');
+        }
+    }
 
     @UseGuards(JwtAuthGuard)
     @ApiBearerAuth()
@@ -62,137 +73,146 @@ export class UsersController {
 
 
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Post("createUser")
     @ApiTags("Users")
     async createUser(@Res() res, @Request() req, @Body() body: CreateUserDto): Promise<IErrorData> {
-        return customHttpCode(res, await this.userService.create(req.user as IUserInfo, body, userType.STAFF));
+        const user = req.user as IUserInfo;
+        this.assertAdmin(user);
+        // Force STAFF — ignore body.type elevation
+        return customHttpCode(res, await this.userService.create(user, body, { forceType: userType.STAFF }));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Get()
     @ApiTags("Admins")
     async getAll(@Res() res, @Request() req, @Query() body: GetUsersDto): Promise<IErrorData> {
         const user: IUserInfo = req.user;
-        // if (+user.type !== userType.ADMIN) throw new UnauthorizedException();
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.getAll(user, body));
     }
 
     /** Deleted-tab badge: GET users/deleted/count?type=1|2|3 */
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Get("deleted/count")
     @ApiTags("Admins")
     async deletedCount(@Res() res, @Request() req, @Query('type') type?: string): Promise<IErrorData> {
         const user: IUserInfo = req.user;
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.countDeletedTab(user, type ? +type : undefined));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Post()
     @ApiTags("Admins")
     async create(@Res() res, @Request() req, @Body() body: CreateUserDto): Promise<IErrorData> {
         const user: IUserInfo = req.user;
-        // if (+user.type !== userType.ADMIN) throw new UnauthorizedException();
-        return customHttpCode(res, await this.userService.create(user, body, userType.ADMIN));
+        this.assertAdmin(user);
+        return customHttpCode(res, await this.userService.create(user, body, {}));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Patch(":id/restore")
     @ApiTags("Admins")
     async restore(@Res() res, @Request() req, @Param('id') id: string): Promise<IErrorData> {
         const user: IUserInfo = req.user;
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.restore(user, +id));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Patch(":id")
     @ApiTags("Admins")
     async update(@Res() res, @Request() req, @Param('id') id: string, @Body() body: UpdateUserDto): Promise<IErrorData> {
         const user: IUserInfo = req.user;
-        // if (+user.type !== userType.ADMIN) throw new UnauthorizedException();
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.update(user, +id, body));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Put("changeStatus/:userId")
     @ApiTags("Admins")
     async changeStatus(@Res() res, @Request() req, @Param("userId") userId: number, @Body() body: ChangeStatusDto): Promise<IErrorData> {
         const user: IUserInfo = req.user;
-        // if (+user.type !== userType.ADMIN) throw new UnauthorizedException();
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.changeStatus(+userId, +body.status));
     }
 
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Put("resetPassword")
     @ApiTags("Admins")
     async resetPassword(@Res() res, @Request() req, @Body() body: ChangePasswordAdminDto): Promise<IErrorData> {
         const user: IUserInfo = req.user;
-        // if (+user.type !== userType.ADMIN) throw new UnauthorizedException();
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.changePasswordAdmin(body));
     }
 
-    @Get("tryPassword")
-    @ApiOperation({ summary: "Chỉ dành cho admin reset tài khoản " })
-    async tryPassword(@Res() res, @Request() req): Promise<IErrorData> {
-        return customHttpCode(res, await this.userService.tryPassword("123456"));
-    }
-
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Post("updateUserRole")
     @ApiTags("Users")
     async updateUserRole(@Res() res, @Request() req, @Body() body: UpdateUserRoleDto): Promise<IErrorData> {
+        this.assertAdmin(req.user as IUserInfo);
         return customHttpCode(res, await this.userService.updateUserRole(body));
     }
 
-
-    @Post("sendEmail")
-    @ApiTags("Users")
-    async sendEmail(@Res() res, @Request() req): Promise<IErrorData> {
-        return customHttpCode(res, await this.userService.sendEmail());
-    }
-
-
     @Delete(":id")
     @ApiTags("Users")
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     async delete(@Res() res, @Request() req, @Param('id') id: string): Promise<IErrorData> {
         const user: IUserInfo = req.user;
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.delete(user, +id));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Post(':id/duplicate-customer')
     @ApiTags('Admins')
     async duplicateCustomer(@Res() res, @Request() req, @Param('id') id: string) {
         const user: IUserInfo = req.user;
+        this.assertAdmin(user);
         return customHttpCode(res, await this.userService.duplicateCustomer(user, +id));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Post(':id/repair-customer')
     @ApiTags('Admins')
-    async repairCustomer(@Res() res, @Param('id') id: string) {
+    async repairCustomer(@Res() res, @Request() req, @Param('id') id: string) {
+        this.assertAdmin(req.user as IUserInfo);
         return customHttpCode(res, await this.userService.repairCustomerAccount(+id));
     }
 
-    @UseGuards(JwtAuthGuard)
+    @AdminOnly()
+    @Roles(userType.ADMIN)
     @ApiBearerAuth()
     @Post('sync-customer-profiles')
     @ApiTags('Admins')
-    async syncAllCustomers(@Res() res) {
+    async syncAllCustomers(@Res() res, @Request() req) {
+        this.assertAdmin(req.user as IUserInfo);
         return customHttpCode(res, await this.userService.syncAllCustomerProfiles());
     }
 

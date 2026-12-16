@@ -1,11 +1,13 @@
 import { Body, Controller, Post, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from 'src/auth/decorators/public.decorator';
 import { customHttpCode } from 'src/helpers/util';
 import { IErrorData } from 'src/interfaces/IErrorData';
 import { ContactService } from './contact.service';
 import { ContactEnquiryDto } from './dto/contact-enquiry.dto';
 
 @ApiTags('Contact')
+@Public()
 @Controller({
   path: 'contact',
   version: ['1'],

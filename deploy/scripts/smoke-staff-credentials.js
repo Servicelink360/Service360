@@ -6,11 +6,11 @@
  *  3) GET snapshot (categories / roles / staff / docs)
  *  4) Category create + update
  *  5) Roles save (add smoke role, persist categories, no wipe of catalogue)
- *  6) Staff upsert with role + role change
- *  7) Doc create / soft-delete / restore / hard-delete
+ *  6) Staff upsert with roles[] (multi-role) + role change
+ *  7) Doc create / soft-delete / restore / hard-delete + dismiss
  *  7b) GET /mine shape + pending filter path + purge-deleted endpoint
  *  8) Cleanup smoke artefacts
- *  9) Static UI rules (Role on Add/Edit document + Add to register; no "Set role" column CTA)
+ *  9) Static UI rules (multi-select Roles; View Missing scrolls; no Set role CTA)
  *
  * Usage:
  *   node deploy/scripts/smoke-staff-credentials.js
@@ -174,19 +174,41 @@ function staticUiChecks() {
     "roles + staff endpoints",
   );
   assert(
-    "Add/Edit document has Role field",
-    /name="role"/.test(index) && /Select compliance role/.test(index),
-    "role Form.Item on document modal",
+    "Add/Edit document has multi Roles field",
+    /name="roles"/.test(index) &&
+      /mode="multiple"/.test(index) &&
+      /Select compliance roles/.test(index),
+    "roles Form.Item on document modal",
   );
   assert(
-    "Add to register has Role select",
+    "Add to register has Roles multi-select",
     /Add to register/.test(index) && /complianceRoleOptions/.test(index),
     "register modal role options",
+  );
+  assert(
+    "View Missing scrolls (does not open Add)",
+    /viewMissingForStaff/.test(index) &&
+      !/onClick=\{\(\) => openAddForStaff\(detailStaff, gaps\[0\]\)\}/.test(index),
+    "admin View Missing focuses list",
   );
   assert(
     "no Set role CTA in register Role column",
     !/Set role/.test(index),
     "register shows — not Set role",
+  );
+  const myCred = readAdmin("src/containers/my-credentials/index.tsx");
+  assert(
+    "My Credentials View Missing scrolls only",
+    /const viewMissing = \(\) => \{\s*requiredRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\);\s*\};/.test(
+      myCred,
+    ),
+    "staff View Missing does not open upload",
+  );
+  assert(
+    "My Credentials uses multi-role helpers",
+    /requiredCategoriesForStaffRoles/.test(myCred) &&
+      /staffRoleList/.test(myCred),
+    "union of roles for required docs",
   );
   assert(
     "role Select portals to document.body",
@@ -450,7 +472,7 @@ async function main() {
     JSON.stringify(edited?.categoryIds || []),
   );
 
-  console.log("\n[5] Staff upsert + role assign");
+  console.log("\n[5] Staff upsert + multi-role assign");
   const staffUser = (
     await db.query(
       `SELECT id, full_name FROM users WHERE type = 2 ORDER BY id LIMIT 1`,
@@ -459,22 +481,29 @@ async function main() {
   assert("directory staff exists", !!staffUser, staffUser ? `id=${staffUser.id}` : "no type=2 users");
   let smokeStaffId = staffUser ? +staffUser.id : null;
   let createdDocId = null;
+  const secondRole =
+    (snapData.roleRequirements || []).map((r) => r.role).find((n) => n && n !== SMOKE_ROLE) ||
+    null;
 
   if (smokeStaffId) {
+    const multiRoles = secondRole ? [SMOKE_ROLE, secondRole] : [SMOKE_ROLE];
     const upsert = await requestJson("POST", `${API_BASE}/staff-credentials/staff`, {
       headers,
       body: {
         staffId: smokeStaffId,
         staffName: staffUser.full_name || `Staff ${smokeStaffId}`,
-        role: SMOKE_ROLE,
+        roles: multiRoles,
       },
     });
+    const returnedRoles = upsert.json?.data?.roles || [];
     assert(
-      "POST staff with role",
+      "POST staff with roles[]",
       (upsert.status === 200 || upsert.status === 201) &&
         upsert.json?.code === 1 &&
-        upsert.json?.data?.role === SMOKE_ROLE,
-      upsert.json?.data?.role || upsert.json?.message,
+        upsert.json?.data?.role === SMOKE_ROLE &&
+        Array.isArray(returnedRoles) &&
+        multiRoles.every((r) => returnedRoles.includes(r)),
+      JSON.stringify(upsert.json?.data || upsert.json?.message),
     );
 
     const upsert2 = await requestJson("POST", `${API_BASE}/staff-credentials/staff`, {
@@ -482,12 +511,14 @@ async function main() {
       body: {
         staffId: smokeStaffId,
         staffName: staffUser.full_name || `Staff ${smokeStaffId}`,
-        role: "",
+        roles: [],
       },
     });
     assert(
-      "clear staff role",
-      upsert2.json?.code === 1 && !upsert2.json?.data?.role,
+      "clear staff roles",
+      upsert2.json?.code === 1 &&
+        !(upsert2.json?.data?.roles || []).length &&
+        !upsert2.json?.data?.role,
       JSON.stringify(upsert2.json?.data || {}),
     );
 
@@ -496,13 +527,15 @@ async function main() {
       body: {
         staffId: smokeStaffId,
         staffName: staffUser.full_name || `Staff ${smokeStaffId}`,
-        role: SMOKE_ROLE,
+        roles: [SMOKE_ROLE],
       },
     });
     assert(
-      "re-assign staff role",
-      upsert3.json?.code === 1 && upsert3.json?.data?.role === SMOKE_ROLE,
-      upsert3.json?.data?.role,
+      "re-assign staff roles",
+      upsert3.json?.code === 1 &&
+        upsert3.json?.data?.role === SMOKE_ROLE &&
+        (upsert3.json?.data?.roles || []).includes(SMOKE_ROLE),
+      JSON.stringify(upsert3.json?.data || {}),
     );
 
     console.log("\n[6] Document lifecycle");
@@ -548,6 +581,57 @@ async function main() {
       );
       assert("hard-delete doc", hard.json?.code === 1, hard.json?.message);
       createdDocId = null;
+    }
+
+    // Hard-delete empty missing placeholder → must dismiss (not recreate on snapshot)
+    const snapBefore = await requestJson("GET", `${API_BASE}/staff-credentials`, {
+      headers,
+    });
+    const placeholder = (snapBefore.json?.data?.docs || []).find(
+      (d) =>
+        d.staffId === smokeStaffId &&
+        d.status === "missing" &&
+        !d.attachmentUrl &&
+        !d.deletedAt,
+    );
+    if (placeholder?.id) {
+      const hardMiss = await requestJson(
+        "DELETE",
+        `${API_BASE}/staff-credentials/docs/${encodeURIComponent(placeholder.id)}`,
+        { headers },
+      );
+      assert(
+        "hard-delete missing placeholder",
+        hardMiss.json?.code === 1,
+        hardMiss.json?.message,
+      );
+      const snapAfter = await requestJson("GET", `${API_BASE}/staff-credentials`, {
+        headers,
+      });
+      const recreated = (snapAfter.json?.data?.docs || []).some(
+        (d) =>
+          d.staffId === smokeStaffId &&
+          d.category === placeholder.category &&
+          d.status === "missing" &&
+          !d.attachmentUrl &&
+          !d.deletedAt,
+      );
+      assert(
+        "hard-deleted missing stays dismissed",
+        !recreated,
+        `category=${placeholder.category}`,
+      );
+      const staffAfter = (snapAfter.json?.data?.staffList || []).find(
+        (s) => s.staffId === smokeStaffId,
+      );
+      assert(
+        "dismissedCategorySlugs returned on staff",
+        Array.isArray(staffAfter?.dismissedCategorySlugs) &&
+          staffAfter.dismissedCategorySlugs.includes(placeholder.category),
+        JSON.stringify(staffAfter?.dismissedCategorySlugs || []),
+      );
+    } else {
+      ok("hard-delete missing placeholder", "skipped — no placeholder after role sync");
     }
 
     console.log("\n[6b] /mine + pending + purge-deleted");
@@ -615,7 +699,7 @@ async function main() {
       body: {
         staffId: smokeStaffId,
         staffName: staffUser.full_name || `Staff ${smokeStaffId}`,
-        role: "",
+        roles: [],
       },
     });
   }

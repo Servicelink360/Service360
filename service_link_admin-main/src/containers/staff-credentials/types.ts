@@ -52,8 +52,57 @@ export type CredentialDoc = {
 export type StaffProfile = {
   staffId: number;
   staffName: string;
+  /** One or more compliance roles. */
+  roles?: string[];
+  /** First role — legacy single-role field from the API. */
   role?: string;
+  /**
+   * Categories hard-deleted as empty missing placeholders.
+   * Excluded from missing gaps until a real doc is uploaded or roles change.
+   */
+  dismissedCategorySlugs?: string[];
 };
+
+export function staffRoleList(profile?: Pick<StaffProfile, 'roles' | 'role'> | null): string[] {
+  if (!profile) return [];
+  // Empty roles[] is authoritative (cleared). Only fall back to legacy
+  // `role` when roles was never set (undefined/null — older payloads).
+  if (Array.isArray(profile.roles)) {
+    return [...new Set(profile.roles.map((r) => String(r || '').trim()).filter(Boolean))];
+  }
+  const single = String(profile.role || '').trim();
+  return single ? [single] : [];
+}
+
+export function staffRolesLabel(profile?: Pick<StaffProfile, 'roles' | 'role'> | null): string {
+  const roles = staffRoleList(profile);
+  return roles.length ? roles.join(', ') : '';
+}
+
+/** Required category ids from all enforced roles assigned to the staff member. */
+export function requiredCategoriesForStaffRoles(
+  roleNames: string[],
+  roleRequirements: RoleRequirement[],
+  dismissedCategorySlugs: string[] = [],
+): CredentialCategoryId[] {
+  const dismissed = new Set(
+    dismissedCategorySlugs.map((s) => String(s || '').trim()).filter(Boolean),
+  );
+  const required = new Set<CredentialCategoryId>();
+  for (const name of roleNames) {
+    const key = String(name || '').trim().toLowerCase();
+    const req = roleRequirements.find(
+      (r) => String(r.role || '').trim().toLowerCase() === key,
+    );
+    if (!req || req.enforced === false) continue;
+    for (const id of req.categoryIds || []) {
+      const slug = String(id || '').trim();
+      if (!slug || dismissed.has(slug)) continue;
+      required.add(slug);
+    }
+  }
+  return [...required];
+}
 
 export type StaffRegisterRow = StaffProfile & {
   docs: CredentialDoc[];
@@ -64,7 +113,9 @@ export type StaffRegisterRow = StaffProfile & {
 
 export type CredentialFormValues = {
   staffId: number;
-  /** Compliance role for the staff member (register), not a document field. */
+  /** Compliance roles for the staff member (register), not a document field. */
+  roles?: string[];
+  /** @deprecated use roles */
   role?: string;
   category: CredentialCategoryId;
   details?: string;
@@ -173,11 +224,22 @@ export function summarizeStaffCompliance(
   gapCategoryIds: CredentialCategoryId[];
 } {
   const active = docs.filter((d) => !d.deletedAt);
-  const held = new Set(active.map((d) => d.category));
-  const gapCategoryIds = requiredCategoryIds.filter((id) => !held.has(id));
+  // Real hold = anything except empty missing placeholders (matches admin alert + reminders).
+  const heldReal = new Set(
+    active
+      .filter((d) => d.status !== 'missing' || Boolean(d.attachmentUrl))
+      .map((d) => d.category),
+  );
+  const gapCategoryIds = requiredCategoryIds.filter((id) => !heldReal.has(id));
   const summary = summarizeDocs(active);
+  // Placeholders already counted via status=missing. Only add required categories
+  // that have no doc row at all (e.g. hard-deleted + dismissed).
+  const categoriesWithDoc = new Set(active.map((d) => d.category));
+  const absentGaps = gapCategoryIds.filter((id) => !categoriesWithDoc.has(id));
+  if (absentGaps.length) {
+    summary.counts.missing += absentGaps.length;
+  }
   if (gapCategoryIds.length) {
-    summary.counts.missing += gapCategoryIds.length;
     if (
       summary.overall === 'empty' ||
       summary.overall === 'compliant' ||

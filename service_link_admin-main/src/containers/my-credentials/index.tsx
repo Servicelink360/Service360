@@ -53,6 +53,9 @@ import {
   STATUS_META,
   StaffProfile,
   assertCredentialFile,
+  requiredCategoriesForStaffRoles,
+  staffRoleList,
+  staffRolesLabel,
   statusFromExpiry,
 } from '../staff-credentials/types';
 import './my-credentials.css';
@@ -164,12 +167,15 @@ const MyCredentialsPage: React.FC = () => {
   const categoryName = (id: CredentialCategoryId) =>
     categories.find((c) => c.id === id)?.name || id;
 
-  const requiredIds = useMemo(() => {
-    if (!staff?.role) return [] as CredentialCategoryId[];
-    const req = roleRequirements.find((r) => r.role === staff.role);
-    if (!req || req.enforced === false) return [] as CredentialCategoryId[];
-    return req.categoryIds || [];
-  }, [staff?.role, roleRequirements]);
+  const requiredIds = useMemo(
+    () =>
+      requiredCategoriesForStaffRoles(
+        staffRoleList(staff),
+        roleRequirements,
+        staff?.dismissedCategorySlugs || [],
+      ),
+    [staff, roleRequirements],
+  );
 
   const docsByCategory = useMemo(() => {
     const map = new Map<CredentialCategoryId, CredentialDoc[]>();
@@ -181,9 +187,14 @@ const MyCredentialsPage: React.FC = () => {
     return map;
   }, [docs]);
 
+  /** Required categories with no real (non-placeholder) document yet. */
   const missingIds = useMemo(
     () =>
-      requiredIds.filter((id) => !(docsByCategory.get(id) || []).length),
+      requiredIds.filter((id) => {
+        const list = docsByCategory.get(id) || [];
+        if (!list.length) return true;
+        return list.every((d) => d.status === 'missing' && !d.attachmentUrl);
+      }),
     [requiredIds, docsByCategory],
   );
 
@@ -239,12 +250,14 @@ const MyCredentialsPage: React.FC = () => {
     let expired = 0;
     let pending = 0;
     let declined = 0;
+    let missingPlaceholders = 0;
     for (const doc of docs) {
       if (doc.status === 'valid') valid += 1;
       if (doc.status === 'expiring_soon') expiring += 1;
       if (doc.status === 'expired') expired += 1;
       if (doc.status === 'pending_verification') pending += 1;
       if (doc.status === 'declined') declined += 1;
+      if (doc.status === 'missing') missingPlaceholders += 1;
     }
     return {
       total: docs.length,
@@ -253,7 +266,11 @@ const MyCredentialsPage: React.FC = () => {
       expired,
       pending,
       declined,
-      missing: missingIds.length,
+      // Prefer role-gap count (includes dismissed/absent). Fall back to raw
+      // placeholders only when no roles are enforced yet.
+      missing: missingIds.length
+        ? missingIds.length
+        : missingPlaceholders,
     };
   }, [docs, missingIds]);
 
@@ -411,23 +428,9 @@ const MyCredentialsPage: React.FC = () => {
     });
   };
 
+  /** Scroll to required docs — Upload stays on each missing row (not this button). */
   const viewMissing = () => {
     requiredRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (missingIds.length === 1) {
-      openUpload({
-        categoryId: missingIds[0],
-        categoryName: categoryName(missingIds[0]),
-      });
-      return;
-    }
-    if (missingIds.length > 1) {
-      openUpload({
-        pickCategory: true,
-        categoryOptions: missingIds,
-        categoryId: missingIds[0],
-        categoryName: categoryName(missingIds[0]),
-      });
-    }
   };
 
   const categorySelectOptions = (ids?: CredentialCategoryId[]) => {
@@ -800,7 +803,7 @@ const MyCredentialsPage: React.FC = () => {
                 <p className="mc-sub">
                   {loading
                     ? 'Loading…'
-                    : 'Upload and manage your compliance documents required for your role.'}
+                    : 'Upload and manage your compliance documents required for your roles.'}
                 </p>
               </div>
             </div>
@@ -815,7 +818,7 @@ const MyCredentialsPage: React.FC = () => {
                 <div>
                   <h3>{staff?.staffName || 'Staff'}</h3>
                   <div className="scm-role">
-                    <span>{staff?.role || 'No role assigned'}</span>
+                    <span>{staffRolesLabel(staff) || 'No roles assigned'}</span>
                   </div>
                 </div>
               </div>
@@ -899,7 +902,7 @@ const MyCredentialsPage: React.FC = () => {
                   <div className="scm-alert-copy">
                     <strong>
                       {counts.missing
-                        ? 'Missing required categories for role'
+                        ? 'Missing required categories for your roles'
                         : 'Action needed'}
                     </strong>
                     <p>
@@ -950,8 +953,8 @@ const MyCredentialsPage: React.FC = () => {
             >
               <h3>
                 <FileProtectOutlined />{' '}
-                <span className="mc-section-title-full">Required for Your Role</span>
-                <span className="mc-section-title-short">Required for your role</span>
+                <span className="mc-section-title-full">Required for Your Roles</span>
+                <span className="mc-section-title-short">Required for your roles</span>
               </h3>
               <button
                 type="button"
@@ -972,11 +975,23 @@ const MyCredentialsPage: React.FC = () => {
             {renderTable(
               requiredRows,
               !requiredIds.length
-                ? staff?.role &&
-                  roleRequirements.find((r) => r.role === staff.role)
-                    ?.enforced === false
-                  ? 'Your role is set to Not required — nothing is required right now.'
-                  : 'No required categories for your role yet.'
+                ? (() => {
+                    const assigned = staffRoleList(staff);
+                    if (
+                      assigned.length &&
+                      assigned.every((name) => {
+                        const req = roleRequirements.find(
+                          (r) =>
+                            String(r.role || '').trim().toLowerCase() ===
+                            name.trim().toLowerCase(),
+                        );
+                        return req && req.enforced === false;
+                      })
+                    ) {
+                      return 'Your roles are set to Not required — nothing is required right now.';
+                    }
+                    return 'No required categories for your roles yet.';
+                  })()
                 : 'No required documents yet.',
             )}
 

@@ -137,11 +137,71 @@ export class StaffCredentialsService {
     };
   }
 
+  private normalizeRoleNames(input: unknown): string[] {
+    if (Array.isArray(input)) {
+      return [
+        ...new Set(
+          input
+            .map((v) => String(v || '').trim())
+            .filter(Boolean),
+        ),
+      ];
+    }
+    const single = String(input || '').trim();
+    return single ? [single] : [];
+  }
+
+  private staffRoleNames(row: StaffCredentialRegister): string[] {
+    // Empty roles[] is authoritative (cleared). Only fall back to legacy
+    // `role` when roles was never set (null/undefined — pre-multi-role rows).
+    if (Array.isArray(row.roles)) {
+      return this.normalizeRoleNames(row.roles);
+    }
+    return this.normalizeRoleNames(row.role);
+  }
+
+  private findRoleByName(roles: StaffCredentialRole[], name: string) {
+    const key = String(name || '')
+      .trim()
+      .toLowerCase();
+    if (!key) return undefined;
+    return roles.find(
+      (r) =>
+        String(r.role || '')
+          .trim()
+          .toLowerCase() === key,
+    );
+  }
+
+  private requiredCategoriesForRoles(
+    roleNames: string[],
+    roles: StaffCredentialRole[],
+  ): string[] {
+    const required = new Set<string>();
+    for (const name of roleNames) {
+      const role = this.findRoleByName(roles, name);
+      if (!role || role.enforced === false) continue;
+      for (const id of Array.isArray(role.categoryIds) ? role.categoryIds : []) {
+        const slug = String(id || '').trim();
+        if (slug) required.add(slug);
+      }
+    }
+    return [...required];
+  }
+
   private mapStaff(row: StaffCredentialRegister) {
+    const roles = this.staffRoleNames(row);
+    const dismissed = Array.isArray(row.dismissedCategorySlugs)
+      ? [...new Set(row.dismissedCategorySlugs.map(String).filter(Boolean))]
+      : [];
     return {
       staffId: row.staffUserId,
       staffName: row.staffName,
-      role: row.role || undefined,
+      roles,
+      /** First role — kept for older UI that still reads a single role. */
+      role: roles[0] || undefined,
+      /** Categories admin removed as empty missing — do not show as gaps until upload/role change. */
+      dismissedCategorySlugs: dismissed,
       deletedAt: row.deletedAt
         ? row.deletedAt instanceof Date
           ? row.deletedAt.toISOString()
@@ -268,12 +328,95 @@ export class StaffCredentialsService {
     };
   }
 
+  /**
+   * Create status=missing placeholder docs for each enforced role category the
+   * staff member does not already hold. Soft-delete unused placeholders when
+   * the role no longer requires that category (never touch real uploads).
+   */
+  private async syncRoleRequiredDocsForStaff(
+    staffUserId: number,
+    actorUserId?: number | null,
+    rolesCache?: StaffCredentialRole[],
+  ) {
+    const register = await this.registerRepo.findOne({
+      where: { staffUserId, deletedAt: IsNull() },
+    });
+    if (!register) return;
+
+    const roles = rolesCache || (await this.roleRepo.find());
+    const roleNames = this.staffRoleNames(register);
+    const required = this.requiredCategoriesForRoles(roleNames, roles);
+    const requiredSet = new Set(required);
+
+    const docs = await this.docRepo.find({
+      where: { staffUserId, deletedAt: IsNull() },
+    });
+    const heldCategories = new Set(docs.map((d) => d.categorySlug));
+    const dismissedCategories = new Set(
+      (Array.isArray(register.dismissedCategorySlugs)
+        ? register.dismissedCategorySlugs
+        : []
+      ).map(String),
+    );
+    const now = new Date();
+
+    for (const slug of required) {
+      if (!slug || heldCategories.has(slug)) continue;
+      if (dismissedCategories.has(slug)) continue;
+      const row = this.docRepo.create({
+        staffUserId,
+        categorySlug: slug,
+        details: null,
+        status: 'missing',
+        issueDate: null,
+        expiryDate: null,
+        attachmentName: null,
+        attachmentUrl: null,
+        attachmentKind: null,
+        verified: false,
+        verifiedBy: null,
+        verifiedAt: null,
+        verificationNotes: null,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: actorUserId ?? null,
+        updatedBy: actorUserId ?? null,
+      });
+      await this.docRepo.save(row);
+      heldCategories.add(slug);
+    }
+
+    // Permanently drop auto placeholders that are no longer required
+    // (empty missing only). Soft-delete would pollute the Deleted tab.
+    const obsolete: typeof docs = [];
+    for (const doc of docs) {
+      if (doc.status !== 'missing') continue;
+      if (doc.attachmentUrl) continue;
+      if (requiredSet.has(doc.categorySlug)) continue;
+      obsolete.push(doc);
+    }
+    if (obsolete.length) await this.docRepo.remove(obsolete);
+  }
+
+  private async syncRoleRequiredDocsForAllStaff(actorUserId?: number | null) {
+    const roles = await this.roleRepo.find();
+    const register = (await this.registerRepo.find()).filter((r) => !r.deletedAt);
+    for (const staff of register) {
+      await this.syncRoleRequiredDocsForStaff(
+        staff.staffUserId,
+        actorUserId,
+        roles,
+      );
+    }
+  }
+
   async snapshot(user: IUserInfo) {
     try {
       if (!this.assertAdmin(user)) return errorCode.FORBIDDEN;
       await this.ensureDefaults(user.userId);
       await this.purgeExpiredSoftDeletes();
       await this.recomputeAndPersistStatuses();
+      await this.syncRoleRequiredDocsForAllStaff(user.userId);
       const [categories, roles, staffList, docs] = await Promise.all([
         this.categoryRepo.find({
           where: { deletedAt: IsNull() },
@@ -323,6 +466,12 @@ export class StaffCredentialsService {
           })
           .andWhere('r.deleted_at IS NULL')
           .getOne();
+      }
+      if (register) {
+        await this.syncRoleRequiredDocsForStaff(
+          register.staffUserId,
+          user.userId,
+        );
       }
       const [categories, roles, docs] = await Promise.all([
         this.categoryRepo.find({
@@ -444,6 +593,8 @@ export class StaffCredentialsService {
       const byName = new Map(existing.map((e) => [e.role, e]));
       const keepIds = new Set<number>();
       const now = new Date();
+      /** Old role name → new name (so staff roles[] update before sync). */
+      const renames: Array<{ from: string; to: string }> = [];
 
       for (const item of list) {
         const role = String(item.role || '').trim();
@@ -459,6 +610,9 @@ export class StaffCredentialsService {
             createdBy: user.userId,
           });
         } else {
+          if (previous && previous !== role && row.role === previous) {
+            renames.push({ from: previous, to: role });
+          }
           row.role = role;
           byName.delete(previous && previous !== role ? previous : role);
           byName.set(role, row);
@@ -476,6 +630,36 @@ export class StaffCredentialsService {
       for (const old of existing) {
         if (!keepIds.has(old.id)) await this.roleRepo.remove(old);
       }
+
+      // Rename must land on staff before sync, or placeholders for the old
+      // role name look “no longer required” and get dropped.
+      if (renames.length) {
+        const register = await this.registerRepo.find();
+        for (const staff of register) {
+          const current = this.staffRoleNames(staff);
+          if (!current.length) continue;
+          let changed = false;
+          const next = current.map((name) => {
+            const hit = renames.find(
+              (r) =>
+                r.from.trim().toLowerCase() === name.trim().toLowerCase(),
+            );
+            if (!hit) return name;
+            changed = true;
+            return hit.to;
+          });
+          if (!changed) continue;
+          const unique = this.normalizeRoleNames(next);
+          staff.roles = unique;
+          staff.role = unique[0] || null;
+          staff.updatedAt = now;
+          staff.updatedBy = user.userId;
+          await this.registerRepo.save(staff);
+        }
+      }
+
+      // Push updated role defaults onto every staff member who holds those roles.
+      await this.syncRoleRequiredDocsForAllStaff(user.userId);
 
       const roles = await this.roleRepo.find({ order: { role: 'ASC' } });
       return {
@@ -500,23 +684,40 @@ export class StaffCredentialsService {
         };
       let row = await this.registerRepo.findOne({ where: { staffUserId } });
       const now = new Date();
+      const nextRoles =
+        body?.roles !== undefined
+          ? this.normalizeRoleNames(body.roles)
+          : body?.role !== undefined
+            ? this.normalizeRoleNames(body.role)
+            : undefined;
       if (!row) {
         row = this.registerRepo.create({
           staffUserId,
           staffName,
-          role: body?.role ? String(body.role).trim() : null,
+          roles: nextRoles ?? [],
+          role: (nextRoles && nextRoles[0]) || null,
           createdAt: now,
           createdBy: user.userId,
         });
       } else {
         row.staffName = staffName;
-        if (body?.role !== undefined)
-          row.role = body.role ? String(body.role).trim() : null;
+        if (nextRoles !== undefined) {
+          const prevSorted = [...this.staffRoleNames(row)].sort().join('\0');
+          const nextSorted = [...nextRoles].sort().join('\0');
+          if (prevSorted !== nextSorted) {
+            // Role set changed → recreate required placeholders; clear dismissals.
+            // Order-only changes must not clear dismissals.
+            row.dismissedCategorySlugs = null;
+          }
+          row.roles = nextRoles;
+          row.role = nextRoles[0] || null;
+        }
       }
       row.deletedAt = null;
       row.updatedAt = now;
       row.updatedBy = user.userId;
       const saved = await this.registerRepo.save(row);
+      await this.syncRoleRequiredDocsForStaff(saved.staffUserId, user.userId);
       return { ...errorCode.SUCCESS, data: this.mapStaff(saved) };
     } catch (e) {
       this.logger.error(`upsertStaff: ${(e as Error).message}`);
@@ -587,6 +788,48 @@ export class StaffCredentialsService {
       const attach = await this.resolveAttachment(body);
       const isStaffUpload = !this.assertAdmin(user);
       const now = new Date();
+      // Prefer filling an existing role-required "missing" placeholder for this category.
+      const placeholder = await this.docRepo.findOne({
+        where: {
+          staffUserId,
+          categorySlug,
+          status: 'missing',
+          deletedAt: IsNull(),
+        },
+      });
+      if (placeholder && !placeholder.attachmentUrl) {
+        placeholder.details = String(body?.details || '').trim() || null;
+        placeholder.status = isStaffUpload
+          ? 'pending_verification'
+          : String(body?.status || 'pending_verification');
+        placeholder.issueDate = body?.issueDate || null;
+        placeholder.expiryDate = body?.expiryDate || null;
+        placeholder.attachmentName = attach.attachmentName;
+        placeholder.attachmentUrl = attach.attachmentUrl;
+        placeholder.attachmentKind = attach.attachmentKind;
+        placeholder.verified = isStaffUpload ? false : !!body?.verified;
+        placeholder.verifiedBy = isStaffUpload ? null : body?.verifiedBy || null;
+        placeholder.verifiedAt = isStaffUpload ? null : body?.verifiedAt || null;
+        placeholder.verificationNotes = isStaffUpload
+          ? null
+          : body?.verificationNotes || null;
+        placeholder.status = statusFromExpiry(
+          placeholder.status,
+          placeholder.expiryDate,
+        );
+        placeholder.updatedAt = now;
+        placeholder.updatedBy = user.userId;
+        const saved = await this.docRepo.save(placeholder);
+        await this.clearDismissedCategoryForStaff(
+          staffUserId,
+          categorySlug,
+          user.userId,
+        );
+        if (isStaffUpload && saved.status === 'pending_verification') {
+          void this.notifyAdminsOfPendingSubmission(saved, user);
+        }
+        return { ...errorCode.SUCCESS, data: this.mapDoc(saved) };
+      }
       const row = this.docRepo.create({
         staffUserId,
         categorySlug,
@@ -612,6 +855,11 @@ export class StaffCredentialsService {
       });
       row.status = statusFromExpiry(row.status, row.expiryDate);
       const saved = await this.docRepo.save(row);
+      await this.clearDismissedCategoryForStaff(
+        staffUserId,
+        categorySlug,
+        user.userId,
+      );
       if (isStaffUpload && saved.status === 'pending_verification') {
         void this.notifyAdminsOfPendingSubmission(saved, user);
       }
@@ -703,6 +951,13 @@ export class StaffCredentialsService {
       row.updatedAt = new Date();
       row.updatedBy = user.userId;
       const saved = await this.docRepo.save(row);
+      if (saved.status !== 'missing' || saved.attachmentUrl) {
+        await this.clearDismissedCategoryForStaff(
+          saved.staffUserId,
+          saved.categorySlug,
+          user.userId,
+        );
+      }
       if (isOwner && !isAdmin && saved.status === 'pending_verification') {
         void this.notifyAdminsOfPendingSubmission(saved, user);
       }
@@ -769,6 +1024,7 @@ export class StaffCredentialsService {
             staffUserId: row.staffUserId,
             staffName,
             role: null,
+            roles: [],
             deletedAt: null,
             createdAt: now,
             updatedAt: now,
@@ -785,12 +1041,59 @@ export class StaffCredentialsService {
     }
   }
 
+  private async dismissCategoryForStaff(
+    staffUserId: number,
+    categorySlug: string,
+    actorUserId?: number | null,
+  ) {
+    const slug = String(categorySlug || '').trim();
+    if (!slug) return;
+    const reg = await this.registerRepo.findOne({ where: { staffUserId } });
+    if (!reg) return;
+    const current = Array.isArray(reg.dismissedCategorySlugs)
+      ? reg.dismissedCategorySlugs.map(String)
+      : [];
+    if (current.includes(slug)) return;
+    reg.dismissedCategorySlugs = [...current, slug];
+    reg.updatedAt = new Date();
+    reg.updatedBy = actorUserId ?? null;
+    await this.registerRepo.save(reg);
+  }
+
+  private async clearDismissedCategoryForStaff(
+    staffUserId: number,
+    categorySlug: string,
+    actorUserId?: number | null,
+  ) {
+    const slug = String(categorySlug || '').trim();
+    const reg = await this.registerRepo.findOne({ where: { staffUserId } });
+    if (!reg || !Array.isArray(reg.dismissedCategorySlugs) || !reg.dismissedCategorySlugs.length)
+      return;
+    const next = reg.dismissedCategorySlugs.map(String).filter((s) => s !== slug);
+    if (next.length === (reg.dismissedCategorySlugs || []).length) return;
+    reg.dismissedCategorySlugs = next.length ? next : null;
+    reg.updatedAt = new Date();
+    reg.updatedBy = actorUserId ?? null;
+    await this.registerRepo.save(reg);
+  }
+
   async hardDeleteDoc(user: IUserInfo, id: string) {
     try {
       if (!this.assertAdmin(user)) return errorCode.FORBIDDEN;
       const row = await this.docRepo.findOne({ where: { id: Number(id) } });
       if (!row) return errorCode.NOT_FOUND;
+      const wasMissingPlaceholder =
+        row.status === 'missing' && !String(row.attachmentUrl || '').trim();
+      const staffUserId = row.staffUserId;
+      const categorySlug = row.categorySlug;
       await this.docRepo.remove(row);
+      if (wasMissingPlaceholder) {
+        await this.dismissCategoryForStaff(
+          staffUserId,
+          categorySlug,
+          user.userId,
+        );
+      }
       return { ...errorCode.SUCCESS, message: 'Document permanently deleted' };
     } catch (e) {
       this.logger.error(`hardDeleteDoc: ${(e as Error).message}`);
@@ -875,7 +1178,10 @@ export class StaffCredentialsService {
     }
   }
 
-  /** Add all active Directory staff users to the credentials register (skip existing). */
+  /**
+   * Add all Directory staff (type=STAFF, not deleted) to the credentials register.
+   * Soft-removed register rows are restored so Sync brings them back onto Staff.
+   */
   async syncDirectoryStaff(user: IUserInfo) {
     try {
       if (!this.assertAdmin(user)) return errorCode.FORBIDDEN;
@@ -890,19 +1196,35 @@ export class StaffCredentialsService {
         );
       const now = new Date();
       let added = 0;
+      let restored = 0;
       for (const r of rows || []) {
         const staffUserId = +r.id;
         if (!staffUserId) continue;
+        const staffName = String(r.name || `Staff #${staffUserId}`).trim();
         const exists = await this.registerRepo.findOne({
           where: { staffUserId },
         });
-        // Soft-deleted stay deleted until restored from Deleted tab
-        if (exists) continue;
+        if (exists) {
+          const wasDeleted = Boolean(exists.deletedAt);
+          if (wasDeleted) {
+            exists.deletedAt = null;
+            restored += 1;
+          }
+          // Keep names in sync with Directory; do not touch roles/dismissals.
+          if (exists.staffName !== staffName || wasDeleted) {
+            exists.staffName = staffName;
+            exists.updatedAt = now;
+            exists.updatedBy = user.userId;
+            await this.registerRepo.save(exists);
+          }
+          continue;
+        }
         await this.registerRepo.save(
           this.registerRepo.create({
             staffUserId,
-            staffName: String(r.name || `Staff #${staffUserId}`).trim(),
+            staffName,
             role: null,
+            roles: [],
             deletedAt: null,
             createdAt: now,
             updatedAt: now,
@@ -912,18 +1234,24 @@ export class StaffCredentialsService {
         );
         added += 1;
       }
-      const staffList = await this.registerRepo.find({
-        order: { staffName: 'ASC' },
-      });
+      const staffList = (
+        await this.registerRepo.find({
+          order: { staffName: 'ASC' },
+        })
+      ).filter((s) => !s.deletedAt);
+      const parts: string[] = [];
+      if (added) parts.push(`Added ${added}`);
+      if (restored) parts.push(`restored ${restored}`);
       return {
         ...errorCode.SUCCESS,
         data: {
           added,
+          restored,
           totalDirectory: (rows || []).length,
           staffList: staffList.map((s) => this.mapStaff(s)),
         },
-        message: added
-          ? `Added ${added} staff from Directory`
+        message: parts.length
+          ? `${parts.join(', ')} staff from Directory`
           : 'Register already includes Directory staff',
       };
     } catch (e) {
@@ -943,7 +1271,6 @@ export class StaffCredentialsService {
       }
       await this.recomputeAndPersistStatuses();
       const roles = await this.roleRepo.find();
-      const roleMap = new Map(roles.map((r) => [r.role, r]));
       const register = (
         await this.registerRepo.find()
       ).filter((r) => !r.deletedAt);
@@ -960,12 +1287,32 @@ export class StaffCredentialsService {
       const targets = register;
 
       for (const staff of targets) {
-        const role = staff.role ? roleMap.get(staff.role) : null;
-        const required =
-          role && role.enforced !== false ? role.categoryIds || [] : [];
+        const required = this.requiredCategoriesForRoles(
+          this.staffRoleNames(staff),
+          roles,
+        );
+        const dismissed = new Set(
+          (Array.isArray(staff.dismissedCategorySlugs)
+            ? staff.dismissedCategorySlugs
+            : []
+          ).map(String),
+        );
         const staffDocs = byStaff.get(staff.staffUserId) || [];
-        const held = new Set(staffDocs.map((d) => d.categorySlug));
-        const missing = required.filter((id) => !held.has(id));
+        // Placeholders (empty missing) still count as missing required docs.
+        // A missing row with an attachment counts as held (same as admin UI).
+        // Hard-deleted (dismissed) empties are not reminded until re-upload/role change.
+        const heldReal = new Set(
+          staffDocs
+            .filter(
+              (d) =>
+                d.status !== 'missing' ||
+                Boolean(String(d.attachmentUrl || '').trim()),
+            )
+            .map((d) => d.categorySlug),
+        );
+        const missing = required.filter(
+          (id) => !heldReal.has(id) && !dismissed.has(id),
+        );
         const expiring = staffDocs.filter(
           (d) => statusFromExpiry(d.status, d.expiryDate) === 'expiring_soon',
         );

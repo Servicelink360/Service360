@@ -1,6 +1,7 @@
 import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
+import { Public } from './auth/decorators/public.decorator';
 
 type DeployStatus = {
   status: 'ready' | 'deploying' | 'unknown';
@@ -10,6 +11,7 @@ type DeployStatus = {
   message?: string;
 };
 
+@Public()
 @Controller({ path: 'deploy-status', version: [VERSION_NEUTRAL, '1'] })
 export class DeployStatusController {
   @Get()

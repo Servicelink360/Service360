@@ -52,7 +52,7 @@ import {
   message,
 } from 'antd';
 import moment from 'moment';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import '../assets/asset-register.css';
 import {
@@ -67,7 +67,6 @@ import {
   apiRemoveStaff,
   apiSaveRoles,
   apiSendCredentialReminders,
-  apiSoftDeleteDoc,
   apiSyncDirectoryStaff,
   apiUpdateCategory,
   apiUpdateDoc,
@@ -92,8 +91,11 @@ import {
   STATUS_META,
   OVERALL_META,
   attachmentKindFromName,
+  requiredCategoriesForStaffRoles,
   slugifyCategoryId,
   sortDate,
+  staffRoleList,
+  staffRolesLabel,
   summarizeStaffCompliance,
   statusFromExpiry,
 } from './types';
@@ -105,7 +107,7 @@ type CategoryFormValues = {
 
 type AddStaffFormValues = {
   staffId: number;
-  role?: string;
+  roles?: string[];
 };
 
 type StaffModalMode = 'add' | 'edit';
@@ -136,6 +138,8 @@ const StaffCredentials: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<CredentialStatus | 'all'>('all');
   const [tab, setTab] = useState<'register' | 'categories' | 'requirements'>('register');
   const [registerListTab, setRegisterListTab] = useState<'active' | 'deleted'>('active');
+  const [selectedDeletedKeys, setSelectedDeletedKeys] = useState<React.Key[]>([]);
+  const [deletedBulkBusy, setDeletedBulkBusy] = useState(false);
   const [draftRoleRequirements, setDraftRoleRequirements] = useState<RoleRequirement[]>(() =>
     roleRequirements.map((r) => ({
       ...r,
@@ -157,6 +161,11 @@ const StaffCredentials: React.FC = () => {
   }, [roleRequirements, requirementsDirty]);
 
   const [detailStaffId, setDetailStaffId] = useState<number | null>(null);
+  /** When set, detail list highlights/focuses these missing required categories. */
+  const [detailMissingFocus, setDetailMissingFocus] = useState<
+    CredentialCategoryId[] | null
+  >(null);
+  const detailDocsRef = useRef<HTMLDivElement | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   const [editing, setEditing] = useState<CredentialDoc | null>(null);
@@ -227,9 +236,11 @@ const StaffCredentials: React.FC = () => {
     return staffList
       .map((profile) => {
         const staffDocs = byStaff.get(profile.staffId) || [];
-        const roleReq = roleRequirements.find((r) => r.role === profile.role);
-        const requiredIds =
-          roleReq && roleReq.enforced !== false ? roleReq.categoryIds || [] : [];
+        const requiredIds = requiredCategoriesForStaffRoles(
+          staffRoleList(profile),
+          roleRequirements,
+          profile.dismissedCategorySlugs || [],
+        );
         const summary = summarizeStaffCompliance(staffDocs, requiredIds);
         return { ...profile, docs: staffDocs, ...summary };
       })
@@ -244,9 +255,7 @@ const StaffCredentials: React.FC = () => {
       if (!q) return true;
       return (
         row.staffName.toLowerCase().includes(q) ||
-        String(row.role || '')
-          .toLowerCase()
-          .includes(q)
+        staffRolesLabel(row).toLowerCase().includes(q)
       );
     });
   }, [staffRegister, query, overallFilter, statusFilter]);
@@ -263,6 +272,15 @@ const StaffCredentials: React.FC = () => {
       );
     });
   }, [deletedDocs, query, staffList]);
+
+  useEffect(() => {
+    if (!selectedDeletedKeys.length) return;
+    const alive = new Set(deletedDocs.map((d) => d.id));
+    setSelectedDeletedKeys((prev) => {
+      const next = prev.filter((k) => alive.has(String(k)));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [deletedDocs, selectedDeletedKeys.length]);
 
   const summary = useMemo(() => {
     const all = activeDocs;
@@ -325,10 +343,16 @@ const StaffCredentials: React.FC = () => {
       setOverallFilter('all');
       setStatusFilter('all');
       const added = Number(res?.data?.added || 0);
+      const restored = Number(res?.data?.restored || 0);
       message.success(
         res.message ||
-          (added
-            ? `Added ${added} staff from Directory`
+          (added || restored
+            ? [
+                added ? `Added ${added}` : null,
+                restored ? `restored ${restored}` : null,
+              ]
+                .filter(Boolean)
+                .join(', ') + ' staff from Directory'
             : 'Register already includes Directory staff'),
       );
     } catch {
@@ -381,10 +405,63 @@ const StaffCredentials: React.FC = () => {
           message.error(res?.message || 'Could not clear deleted documents');
           return Promise.reject(new Error('purge'));
         }
+        setSelectedDeletedKeys([]);
         await reload();
         message.success(res.message || 'Deleted documents cleared');
       },
     });
+  };
+
+  const restoreSelectedDeleted = async () => {
+    const ids = selectedDeletedKeys.map(String).filter(Boolean);
+    if (!ids.length) return;
+    setDeletedBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of ids) {
+        const res = await apiRestoreDoc(id);
+        if (res?.code === 1) okCount += 1;
+      }
+      setSelectedDeletedKeys([]);
+      await reload();
+      if (!okCount) {
+        message.error('Could not restore selected documents');
+        return;
+      }
+      message.success(
+        okCount === ids.length
+          ? `Restored ${okCount} document${okCount === 1 ? '' : 's'}`
+          : `Restored ${okCount} of ${ids.length} documents`,
+      );
+    } finally {
+      setDeletedBulkBusy(false);
+    }
+  };
+
+  const hardDeleteSelectedDeleted = async () => {
+    const ids = selectedDeletedKeys.map(String).filter(Boolean);
+    if (!ids.length) return;
+    setDeletedBulkBusy(true);
+    try {
+      let okCount = 0;
+      for (const id of ids) {
+        const res = await apiHardDeleteDoc(id);
+        if (res?.code === 1) okCount += 1;
+      }
+      setSelectedDeletedKeys([]);
+      await reload();
+      if (!okCount) {
+        message.error('Could not delete selected documents');
+        return;
+      }
+      message.success(
+        okCount === ids.length
+          ? `Permanently deleted ${okCount} document${okCount === 1 ? '' : 's'}`
+          : `Deleted ${okCount} of ${ids.length} documents`,
+      );
+    } finally {
+      setDeletedBulkBusy(false);
+    }
   };
 
   const detailStaff = useMemo(
@@ -392,21 +469,59 @@ const StaffCredentials: React.FC = () => {
     [staffRegister, detailStaffId],
   );
 
+  /** Required categories without a real (non-placeholder) document. */
+  const detailGapCategoryIds = useMemo(() => {
+    if (!detailStaff) return [] as CredentialCategoryId[];
+    const req = requiredCategoriesForStaffRoles(
+      staffRoleList(detailStaff),
+      roleRequirements,
+      detailStaff.dismissedCategorySlugs || [],
+    );
+    const heldReal = new Set(
+      detailStaff.docs
+        .filter((d) => d.status !== 'missing' || d.attachmentUrl)
+        .map((d) => d.category),
+    );
+    return req.filter((id) => !heldReal.has(id));
+  }, [detailStaff, roleRequirements]);
+
+  /** Gap categories with no doc row at all (hard-deleted / not yet synced). */
+  const detailAbsentGapIds = useMemo(() => {
+    if (!detailStaff) return [] as CredentialCategoryId[];
+    const have = new Set(detailStaff.docs.map((d) => d.category));
+    return detailGapCategoryIds.filter((id) => !have.has(id));
+  }, [detailStaff, detailGapCategoryIds]);
+
+  const detailDocsSorted = useMemo(() => {
+    if (!detailStaff) return [] as CredentialDoc[];
+    return [...detailStaff.docs].sort((a, b) => {
+      if (!detailMissingFocus?.length) return 0;
+      const aMiss = detailMissingFocus.includes(a.category) ? 0 : 1;
+      const bMiss = detailMissingFocus.includes(b.category) ? 0 : 1;
+      return aMiss - bMiss;
+    });
+  }, [detailStaff, detailMissingFocus]);
+
   const ensureStaffProfile = async (
     person: StaffPersonOption,
-    role?: string | null,
+    roles?: string[] | null,
   ) => {
     const payload: {
       staffId: number;
       staffName: string;
+      roles?: string[];
       role?: string;
     } = {
       staffId: person.id,
       staffName: person.name,
     };
-    // Include role key whenever caller passes a string (incl. '') so clears persist
-    if (role !== undefined && role !== null) {
-      payload.role = String(role).trim();
+    // Include roles whenever caller passes an array (incl. []) so clears persist
+    if (roles !== undefined && roles !== null) {
+      const roleNames = [
+        ...new Set(roles.map((r) => String(r || '').trim()).filter(Boolean)),
+      ];
+      payload.roles = roleNames;
+      payload.role = roleNames[0] || '';
     }
     const res = await apiUpsertStaff(payload);
     if (res?.code !== 1) {
@@ -417,7 +532,17 @@ const StaffCredentials: React.FC = () => {
     return true;
   };
 
-  const openStaffDetail = (staffId: number) => setDetailStaffId(staffId);
+  const openStaffDetail = (staffId: number) => {
+    setDetailMissingFocus(null);
+    setDetailStaffId(staffId);
+  };
+
+  const viewMissingForStaff = (gaps: CredentialCategoryId[]) => {
+    setDetailMissingFocus(gaps.length ? [...gaps] : null);
+    window.requestAnimationFrame(() => {
+      detailDocsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const removeStaffFromRegister = async (row: StaffRegisterRow) => {
     const docCount = row.total || 0;
@@ -463,10 +588,10 @@ const StaffCredentials: React.FC = () => {
         const profile = staffList.find((s) => s.staffId === addStaffPerson.id);
         addStaffForm.setFieldsValue({
           staffId: addStaffPerson.id,
-          role: profile?.role || undefined,
+          roles: staffRoleList(profile),
         });
       } else if (staffModalMode === 'add') {
-        addStaffForm.setFieldsValue({ staffId: undefined, role: undefined } as any);
+        addStaffForm.setFieldsValue({ staffId: undefined, roles: [] } as any);
       }
     }, 50);
     return () => window.clearTimeout(t);
@@ -498,12 +623,12 @@ const StaffCredentials: React.FC = () => {
         message.warning('This staff member is already in the register');
         return;
       }
-      // Always send role (including empty) so clear/edit persists
-      const role = String(values.role || '').trim();
+      // Always send roles (including empty) so clear/edit persists
+      const roles = Array.isArray(values.roles) ? values.roles : [];
       setAddStaffSaving(true);
       const ok = await ensureStaffProfile(
         { id: values.staffId, name },
-        role,
+        roles,
       );
       if (!ok) {
         setAddStaffSaving(false);
@@ -580,7 +705,7 @@ const StaffCredentials: React.FC = () => {
         const profile = staffList.find((s) => s.staffId === doc.staffId);
         form.setFieldsValue({
           staffId: doc.staffId,
-          role: profile?.role || undefined,
+          roles: staffRoleList(profile),
           category: doc.category,
           details: doc.details || '',
           status: doc.status,
@@ -604,7 +729,7 @@ const StaffCredentials: React.FC = () => {
         const profile = staffList.find((s) => s.staffId === lockedPerson.id);
         form.setFieldsValue({
           staffId: lockedPerson.id,
-          role: profile?.role || undefined,
+          roles: staffRoleList(profile),
           category: defaultCategory,
           details: '',
           status: 'pending_verification',
@@ -619,7 +744,7 @@ const StaffCredentials: React.FC = () => {
       }
       form.setFieldsValue({
         staffId: undefined,
-        role: undefined,
+        roles: [],
         category: defaultCategory,
         details: '',
         status: 'pending_verification',
@@ -653,10 +778,10 @@ const StaffCredentials: React.FC = () => {
         message.warning('Add a decline reason in Notes — staff will see it');
         return;
       }
-      const role = String(values.role || '').trim();
+      const roles = Array.isArray(values.roles) ? values.roles : [];
       const ok = await ensureStaffProfile(
         { id: staffId, name: staffName },
-        role,
+        roles,
       );
       if (!ok) return;
       const isDeclined = values.status === 'declined';
@@ -813,15 +938,9 @@ const StaffCredentials: React.FC = () => {
       message.error(res?.message || 'Could not save roles');
       return;
     }
-    // Persist staff role renames that were applied locally in the draft flow
-    for (const s of staffList) {
-      if (!s.role) continue;
-      await apiUpsertStaff({
-        staffId: s.staffId,
-        staffName: s.staffName,
-        role: s.role,
-      });
-    }
+    // Role renames on staff are handled in handleSaveRole — do not re-upsert
+    // every staff here (that can clear dismissedCategorySlugs and recreate
+    // hard-deleted missing placeholders).
     await reload();
     setRequirementsDirty(false);
     message.success('Required credentials by role saved');
@@ -910,16 +1029,8 @@ const StaffCredentials: React.FC = () => {
         return;
       }
 
-      if (editingRole && editingRole !== name) {
-        const renamed = staffList.filter((s) => s.role === editingRole);
-        for (const s of renamed) {
-          await apiUpsertStaff({
-            staffId: s.staffId,
-            staffName: s.staffName,
-            role: name,
-          });
-        }
-      }
+      // Staff role arrays are renamed server-side in saveRoles (before sync).
+      // No client re-upsert here — that used to clear dismissedCategorySlugs.
 
       await reload();
       setDraftRoleRequirements(
@@ -934,7 +1045,10 @@ const StaffCredentials: React.FC = () => {
   };
 
   const removeRole = (role: string) => {
-    const inUse = staffList.some((s) => s.role === role);
+    const key = String(role || '').trim().toLowerCase();
+    const inUse = staffList.some((s) =>
+      staffRoleList(s).some((r) => r.trim().toLowerCase() === key),
+    );
     if (inUse) {
       message.error('Cannot remove — role is assigned to staff on the register');
       return;
@@ -944,14 +1058,35 @@ const StaffCredentials: React.FC = () => {
     message.success('Role removed');
   };
 
-  const moveToDeleted = async (doc: CredentialDoc) => {
-    const res = await apiSoftDeleteDoc(doc.id);
+  /** Document delete is permanent — never soft-move to the Deleted tab. */
+  const deleteDocumentPermanently = async (doc: CredentialDoc) => {
+    const res = await apiHardDeleteDoc(doc.id);
     if (res?.code !== 1) {
-      message.error(res?.message || 'Could not move document');
+      message.error(res?.message || 'Could not delete document');
       return;
     }
+    // Drop from local store immediately so the detail modal updates before reload.
+    setStore((prev) => ({
+      ...prev,
+      docs: prev.docs.filter((d) => d.id !== doc.id),
+      staffList: prev.staffList.map((s) => {
+        if (s.staffId !== doc.staffId) return s;
+        if (doc.status !== 'missing' || doc.attachmentUrl) return s;
+        const dismissed = [
+          ...new Set([
+            ...(s.dismissedCategorySlugs || []),
+            doc.category,
+          ].filter(Boolean)),
+        ];
+        return { ...s, dismissedCategorySlugs: dismissed };
+      }),
+    }));
     await reload();
-    message.success('Document moved to Deleted');
+    message.success(
+      doc.status === 'missing' && !doc.attachmentUrl
+        ? 'Removed from checklist'
+        : 'Document permanently deleted',
+    );
   };
 
   const restoreDoc = async (doc: CredentialDoc) => {
@@ -992,7 +1127,7 @@ const StaffCredentials: React.FC = () => {
       helperFunc.exportToCSV(
         filteredStaff.map((s) => ({
           Staff: s.staffName,
-          Role: s.role || '',
+          Roles: staffRolesLabel(s) || '',
           Documents: s.total,
           Overall: OVERALL_META[s.overall].label,
           Valid: s.counts.valid,
@@ -1105,15 +1240,14 @@ const StaffCredentials: React.FC = () => {
       ),
     },
     {
-      title: 'Role',
-      dataIndex: 'role',
-      key: 'role',
-      width: 160,
+      title: 'Roles',
+      key: 'roles',
+      width: 200,
       sorter: (a: StaffRegisterRow, b: StaffRegisterRow) =>
-        String(a.role || '').localeCompare(String(b.role || ''), undefined, {
+        staffRolesLabel(a).localeCompare(staffRolesLabel(b), undefined, {
           sensitivity: 'base',
         }),
-      render: (v?: string) => v || '—',
+      render: (_: unknown, row: StaffRegisterRow) => staffRolesLabel(row) || '—',
     },
     {
       title: 'Documents',
@@ -1352,9 +1486,10 @@ const StaffCredentials: React.FC = () => {
               </Tooltip>
             ) : null}
             <Popconfirm
-              title="Move this document to Deleted?"
-              okText="Move to Deleted"
-              onConfirm={() => moveToDeleted(row)}
+              title="Permanently delete this document?"
+              okText="Delete permanently"
+              okType="danger"
+              onConfirm={() => deleteDocumentPermanently(row)}
             >
               <button type="button" className="btnDelete" aria-label="Delete">
                 <DeleteOutlined />
@@ -1636,7 +1771,7 @@ const StaffCredentials: React.FC = () => {
               <Input
                 allowClear
                 prefix={<SearchOutlined />}
-                placeholder={isDeletedTab ? 'Search staff or document' : 'Search staff or role'}
+                placeholder={isDeletedTab ? 'Search staff or document' : 'Search staff or roles'}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 style={{ width: 220 }}
@@ -1685,13 +1820,81 @@ const StaffCredentials: React.FC = () => {
 
             <Tabs
               activeKey={registerListTab}
-              onChange={(key) => setRegisterListTab(key as 'active' | 'deleted')}
+              onChange={(key) => {
+                setRegisterListTab(key as 'active' | 'deleted');
+                if (key !== 'deleted') setSelectedDeletedKeys([]);
+              }}
               style={{ marginBottom: 8 }}
               items={[
                 { key: 'active', label: 'Staff' },
                 { key: 'deleted', label: `Deleted (${deletedDocs.length})` },
               ]}
             />
+
+            {isDeletedTab && deletedDocs.length ? (
+              <div className="scr-deleted-bulk-bar" style={{ marginBottom: 12 }}>
+                <span className="scr-deleted-bulk-hint">
+                  {selectedDeletedKeys.length
+                    ? `${selectedDeletedKeys.length} selected`
+                    : '0 selected · choose rows for bulk actions'}
+                </span>
+                <Space wrap>
+                  <Popconfirm
+                    title={`Restore ${selectedDeletedKeys.length} selected document${
+                      selectedDeletedKeys.length === 1 ? '' : 's'
+                    } to the register?`}
+                    okText="Restore"
+                    disabled={!selectedDeletedKeys.length || deletedBulkBusy}
+                    onConfirm={() => restoreSelectedDeleted()}
+                  >
+                    <button
+                      type="button"
+                      className="scr-secondary-btn"
+                      disabled={!selectedDeletedKeys.length || deletedBulkBusy}
+                    >
+                      <UndoOutlined /> Restore selected
+                      {selectedDeletedKeys.length
+                        ? ` (${selectedDeletedKeys.length})`
+                        : ''}
+                    </button>
+                  </Popconfirm>
+                  <Popconfirm
+                    title={
+                      <span>
+                        Permanently delete {selectedDeletedKeys.length} selected
+                        document
+                        {selectedDeletedKeys.length === 1 ? '' : 's'}?
+                        <div
+                          style={{
+                            marginTop: 8,
+                            fontWeight: 400,
+                            fontSize: 12,
+                            color: '#595959',
+                          }}
+                        >
+                          This cannot be undone.
+                        </div>
+                      </span>
+                    }
+                    okText="Delete permanently"
+                    okType="danger"
+                    disabled={!selectedDeletedKeys.length || deletedBulkBusy}
+                    onConfirm={() => hardDeleteSelectedDeleted()}
+                  >
+                    <button
+                      type="button"
+                      className="scr-secondary-btn"
+                      disabled={!selectedDeletedKeys.length || deletedBulkBusy}
+                    >
+                      <DeleteOutlined /> Delete selected
+                      {selectedDeletedKeys.length
+                        ? ` (${selectedDeletedKeys.length})`
+                        : ''}
+                    </button>
+                  </Popconfirm>
+                </Space>
+              </div>
+            ) : null}
 
             {!isDeletedTab && pendingQueue.length ? (
               <Alert
@@ -1753,6 +1956,11 @@ const StaffCredentials: React.FC = () => {
                   dataSource={filteredDeletedDocs}
                   pagination={{ pageSize: 20, hideOnSinglePage: true }}
                   locale={{ emptyText: 'No deleted documents.' }}
+                  rowSelection={{
+                    selectedRowKeys: selectedDeletedKeys,
+                    onChange: (keys) => setSelectedDeletedKeys(keys),
+                    preserveSelectedRowKeys: true,
+                  }}
                 />
               ) : (
                 <Table
@@ -1797,7 +2005,7 @@ const StaffCredentials: React.FC = () => {
                       </div>
                       <div className="scr-register-card-meta">
                         <span>
-                          <strong>Role</strong> {row.role || '—'}
+                          <strong>Roles</strong> {staffRolesLabel(row) || '—'}
                         </span>
                         <span>
                           <strong>Documents</strong> {row.total}
@@ -2226,7 +2434,10 @@ const StaffCredentials: React.FC = () => {
       <Modal
         className="scm-modal-shell"
         open={detailStaffId != null}
-        onCancel={() => setDetailStaffId(null)}
+        onCancel={() => {
+          setDetailMissingFocus(null);
+          setDetailStaffId(null);
+        }}
         footer={null}
         closable={false}
         width="auto"
@@ -2263,13 +2474,13 @@ const StaffCredentials: React.FC = () => {
                   <div>
                     <h3>{detailStaff.staffName}</h3>
                     <div className="scm-role">
-                      <span>{detailStaff.role || 'No role'}</span>
+                      <span>{staffRolesLabel(detailStaff) || 'No roles'}</span>
                       <button
                         type="button"
                         className="scm-btn"
                         onClick={() => openEditStaff(detailStaff)}
                       >
-                        <EditOutlined /> Role
+                        <EditOutlined /> Roles
                       </button>
                     </div>
                   </div>
@@ -2302,41 +2513,50 @@ const StaffCredentials: React.FC = () => {
               </div>
 
               {(() => {
-                const roleReq = detailStaff.role
-                  ? roleRequirements.find((r) => r.role === detailStaff.role)
-                  : null;
-                if (roleReq && roleReq.enforced === false) {
+                const assigned = staffRoleList(detailStaff);
+                if (!assigned.length) return null;
+                const req = requiredCategoriesForStaffRoles(
+                  assigned,
+                  roleRequirements,
+                  detailStaff.dismissedCategorySlugs || [],
+                );
+                const allNotRequired =
+                  !req.length &&
+                  assigned.every((name) => {
+                    const roleReq = roleRequirements.find(
+                      (r) =>
+                        String(r.role || '').trim().toLowerCase() ===
+                        name.trim().toLowerCase(),
+                    );
+                    return roleReq && roleReq.enforced === false;
+                  });
+                if (allNotRequired) {
                   return (
                     <div className="scm-alert">
                       <InfoCircleOutlined />
                       <div className="scm-alert-copy">
-                        <strong>Role set to Not required</strong>
+                        <strong>Roles set to Not required</strong>
                         <p>
                           Staff will not see a required checklist on My
-                          credentials for this role.
+                          credentials for these roles.
                         </p>
                       </div>
                     </div>
                   );
                 }
-                const req =
-                  roleReq && roleReq.enforced !== false
-                    ? roleReq.categoryIds || []
-                    : [];
-                const held = new Set(detailStaff.docs.map((d) => d.category));
-                const gaps = req.filter((id) => !held.has(id));
+                const gaps = detailGapCategoryIds;
                 if (!gaps.length) return null;
                 return (
                   <div className="scm-alert">
                     <InfoCircleOutlined />
                     <div className="scm-alert-copy">
-                      <strong>Missing required categories for role</strong>
+                      <strong>Missing required categories for roles</strong>
                       <p>{gaps.map((id) => categoryName(id)).join(', ')}</p>
                     </div>
                     <button
                       type="button"
                       className="scm-btn"
-                      onClick={() => openAddForStaff(detailStaff, gaps[0])}
+                      onClick={() => viewMissingForStaff(gaps)}
                     >
                       View Missing ({gaps.length}) ›
                     </button>
@@ -2344,7 +2564,7 @@ const StaffCredentials: React.FC = () => {
                 );
               })()}
 
-              <div className="scm-toolbar">
+              <div className="scm-toolbar" ref={detailDocsRef}>
                 <h3>
                   <FileProtectOutlined /> Compliance Documents
                 </h3>
@@ -2357,7 +2577,7 @@ const StaffCredentials: React.FC = () => {
                 </button>
               </div>
 
-              {detailStaff.docs.length ? (
+              {detailStaff.docs.length || detailAbsentGapIds.length ? (
                 <>
                   <div className="scm-table-wrap scm-table-wrap--desktop">
                     <table className="scm-table">
@@ -2374,7 +2594,50 @@ const StaffCredentials: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {detailStaff.docs.map((row) => {
+                        {detailAbsentGapIds.map((categoryId) => {
+                          const focusedMissing = Boolean(
+                            detailMissingFocus?.includes(categoryId),
+                          );
+                          return (
+                            <tr
+                              key={`gap-${categoryId}`}
+                              className={
+                                focusedMissing ? 'scm-row-missing-focus' : undefined
+                              }
+                            >
+                              <td>
+                                <div className="scm-category">
+                                  <FileOutlined className="scm-file-icon" />
+                                  <div>{categoryName(categoryId)}</div>
+                                </div>
+                              </td>
+                              <td>—</td>
+                              <td>
+                                <span className="scm-status scm-missing">
+                                  <WarningOutlined /> Missing
+                                </span>
+                              </td>
+                              <td>—</td>
+                              <td>—</td>
+                              <td>—</td>
+                              <td>
+                                <span className="scm-status scm-unverified">No</span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="scm-btn"
+                                  onClick={() =>
+                                    openAddForStaff(detailStaff, categoryId)
+                                  }
+                                >
+                                  <PlusOutlined /> Add
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {detailDocsSorted.map((row) => {
                           const status = statusFromExpiry(
                             row.status,
                             row.expiryDate,
@@ -2445,10 +2708,11 @@ const StaffCredentials: React.FC = () => {
                               icon={<DeleteOutlined />}
                               onClick={() => {
                                 Modal.confirm({
-                                  title: 'Move this document to Deleted?',
-                                  okText: 'Move to Deleted',
+                                  title: 'Permanently delete this document?',
+                                  content: 'This cannot be undone. The document will not appear in Deleted.',
+                                  okText: 'Delete permanently',
                                   okType: 'danger',
-                                  onOk: () => moveToDeleted(row),
+                                  onOk: () => deleteDocumentPermanently(row),
                                 });
                               }}
                             >
@@ -2494,8 +2758,15 @@ const StaffCredentials: React.FC = () => {
                               </Dropdown>
                             </div>
                           );
+                          const focusedMissing =
+                            Boolean(detailMissingFocus?.includes(row.category));
                           return (
-                            <tr key={row.id}>
+                            <tr
+                              key={row.id}
+                              className={
+                                focusedMissing ? 'scm-row-missing-focus' : undefined
+                              }
+                            >
                               <td>
                                 <div className="scm-category">
                                   {row.attachmentKind === 'pdf' ||
@@ -2561,10 +2832,47 @@ const StaffCredentials: React.FC = () => {
                   </div>
 
                   <div className="scm-card-list" aria-label="Documents">
-                    {detailStaff.docs.map((row) => {
+                    {detailAbsentGapIds.map((categoryId) => {
+                      const focusedMissing = Boolean(
+                        detailMissingFocus?.includes(categoryId),
+                      );
+                      return (
+                        <article
+                          key={`gap-card-${categoryId}`}
+                          className={
+                            focusedMissing
+                              ? 'scm-card scm-row-missing-focus'
+                              : 'scm-card'
+                          }
+                        >
+                          <div className="scm-card-top">
+                            <div className="scm-category">
+                              <FileOutlined className="scm-file-icon" />
+                              <div>{categoryName(categoryId)}</div>
+                            </div>
+                            <span className="scm-status scm-missing">Missing</span>
+                          </div>
+                          <div className="scm-card-actions">
+                            <button
+                              type="button"
+                              className="scm-btn"
+                              onClick={() =>
+                                openAddForStaff(detailStaff, categoryId)
+                              }
+                            >
+                              <PlusOutlined /> Add
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                    {detailDocsSorted.map((row) => {
                       const status = statusFromExpiry(
                         row.status,
                         row.expiryDate,
+                      );
+                      const focusedMissing = Boolean(
+                        detailMissingFocus?.includes(row.category),
                       );
                       const statusCls =
                         status === 'pending_verification'
@@ -2631,10 +2939,11 @@ const StaffCredentials: React.FC = () => {
                             icon={<DeleteOutlined />}
                             onClick={() => {
                               Modal.confirm({
-                                title: 'Move this document to Deleted?',
-                                okText: 'Move to Deleted',
+                                title: 'Permanently delete this document?',
+                                content: 'This cannot be undone. The document will not appear in Deleted.',
+                                okText: 'Delete permanently',
                                 okType: 'danger',
-                                onOk: () => moveToDeleted(row),
+                                onOk: () => deleteDocumentPermanently(row),
                               });
                             }}
                           >
@@ -2643,7 +2952,14 @@ const StaffCredentials: React.FC = () => {
                         </Menu>
                       );
                       return (
-                        <article key={`card-${row.id}`} className="scm-card">
+                        <article
+                          key={`card-${row.id}`}
+                          className={
+                            focusedMissing
+                              ? 'scm-card scm-row-missing-focus'
+                              : 'scm-card'
+                          }
+                        >
                           <div className="scm-card-top">
                             <div className="scm-category">
                               {row.attachmentKind === 'pdf' ||
@@ -2739,7 +3055,10 @@ const StaffCredentials: React.FC = () => {
               <button
                 type="button"
                 className="scm-btn"
-                onClick={() => setDetailStaffId(null)}
+                onClick={() => {
+                  setDetailMissingFocus(null);
+                  setDetailStaffId(null);
+                }}
               >
                 Close
               </button>
@@ -2791,12 +3110,13 @@ const StaffCredentials: React.FC = () => {
                     onPersonChange={(person) => {
                       setSelectedStaff(person);
                       if (!person) {
-                        form.setFieldsValue({ role: undefined });
+                        form.setFieldsValue({ roles: [] });
                         return;
                       }
                       const profile = staffList.find((s) => s.staffId === person.id);
-                      form.setFieldsValue({ role: profile?.role || undefined });
-                      void ensureStaffProfile(person, profile?.role || '');
+                      const roles = staffRoleList(profile);
+                      form.setFieldsValue({ roles });
+                      void ensureStaffProfile(person, roles);
                     }}
                     fallbackLabel={selectedStaff?.name}
                   />
@@ -2805,15 +3125,16 @@ const StaffCredentials: React.FC = () => {
             </Col>
             <Col span={12}>
               <Form.Item
-                name="role"
-                label="Role"
-                extra="Staff compliance role (Required by role)."
+                name="roles"
+                label="Roles"
+                extra="Staff compliance roles (Required by role). Required docs are the union of all selected roles."
               >
                 <Select
+                  mode="multiple"
                   allowClear
                   showSearch
                   optionFilterProp="label"
-                  placeholder="Select compliance role"
+                  placeholder="Select compliance roles"
                   options={complianceRoleOptions}
                   notFoundContent="No roles yet — add one under Required by role"
                   getPopupContainer={() => document.body}
@@ -3074,8 +3395,9 @@ const StaffCredentials: React.FC = () => {
             </p>
           ) : (
             <p className="scr-req-intro" style={{ marginBottom: 12 }}>
-              Set the compliance role for this staff member. Roles are managed under{' '}
-              <strong>Required by role</strong>.
+              Set compliance roles for this staff member. Roles are managed under{' '}
+              <strong>Required by role</strong>. Required docs are the union of
+              all selected roles.
             </p>
           )}
           <Form.Item
@@ -3096,19 +3418,20 @@ const StaffCredentials: React.FC = () => {
             />
           </Form.Item>
           <Form.Item
-            name="role"
-            label="Role"
+            name="roles"
+            label="Roles"
             extra={
               complianceRoleOptions.length
-                ? 'Compliance role for My credentials checklist.'
+                ? 'Compliance roles for My credentials checklist.'
                 : 'No roles yet — add one under Required by role first.'
             }
           >
             <Select
+              mode="multiple"
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="Select compliance role"
+              placeholder="Select compliance roles"
               options={complianceRoleOptions}
               notFoundContent="No roles yet — add one under Required by role"
               getPopupContainer={() => document.body}

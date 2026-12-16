@@ -6,10 +6,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from 'src/auth/decorators/public.decorator';
 import { customHttpCode } from 'src/helpers/util';
 import { PublicService } from './public.service';
 
 @ApiTags('Public')
+@Public()
 @Controller({
   path: 'public',
   version: ['1'],

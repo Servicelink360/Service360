@@ -10,6 +10,7 @@ import {
 import { FastifyReply } from 'fastify';
 import { createReadStream, existsSync } from 'fs';
 import { basename, join } from 'path';
+import { Public } from '../auth/decorators/public.decorator';
 import { getPublicRoot } from '../paths';
 
 /** Only `report_<unix_ms>.pdf` — same naming as objects on S3. */
@@ -20,6 +21,7 @@ const REPORT_PDF_NAME = /^report_\d{10,}\.pdf$/i;
  * Production report URLs must be the S3 HTTPS URL returned by `convertHtmlToPdf` (e.g.
  * `https://<bucket>.s3.<region>.amazonaws.com/report_<timestamp>.pdf`).
  */
+@Public()
 @Controller({ path: 'public/pdf', version: VERSION_NEUTRAL })
 export class PublicPdfController {
   @Get(':filename')

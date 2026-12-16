@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { AppService } from './app.service';
 import { ScheduleModule } from '@nestjs/schedule';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
+import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { ConfigModule } from '@nestjs/config';
 import databaseConfig from './config/database.config'
 import authConfig from './config/auth.config'
@@ -125,7 +127,11 @@ import { MeetingsModule } from './meetings/meetings.module';
     MeetingsModule,
   ],
   controllers: [DeployStatusController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    /** Default-deny: every route needs JWT unless marked @Public(). */
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+  ],
 
 })
 export class AppModule { }

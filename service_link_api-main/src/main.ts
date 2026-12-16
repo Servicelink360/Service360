@@ -79,19 +79,31 @@ async function bootstrap() {
     type: VersioningType.URI,
   });
   app.useGlobalFilters(new HttpExceptionFilter());
-  const config = new DocumentBuilder()
-    .setTitle('ServicleLink API')
-    .setDescription('ServicleLink service')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup(process.env.MODE == 'DEV' ? 'api' : "api-6cff369fd3fe9f132e986b2a3ea7d921", app, document, {
-    customSiteTitle: 'News Service',
-    swaggerOptions: {
-      docExpansion: 'none',
-    },
-  });
+  // SEC-M3: Swagger only when explicitly enabled (or local DEV).
+  const swaggerEnabled =
+    process.env.SWAGGER_ENABLED === 'true' ||
+    process.env.MODE === 'DEV' ||
+    process.env.NODE_ENV === 'development';
+  if (swaggerEnabled) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('ServicleLink API')
+      .setDescription('ServicleLink service')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup(
+      process.env.MODE == 'DEV' ? 'api' : 'api-6cff369fd3fe9f132e986b2a3ea7d921',
+      app,
+      document,
+      {
+        customSiteTitle: 'News Service',
+        swaggerOptions: {
+          docExpansion: 'none',
+        },
+      },
+    );
+  }
   app.use(morgan('tiny'));
   // app.enableCors({
   //   allowedHeaders: "*",

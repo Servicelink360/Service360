@@ -31,8 +31,8 @@ const LOCAL_UPLOAD_DIR = './public/upload/files';
   version: ['1'],
 })
 @ApiTags('Upload File')
+@UseGuards(JwtAuthGuard)
 export class UploadController {
-  @UseGuards(JwtAuthGuard)
   @Get('geo/reverse')
   async reverseGeocode(@Query('lat') latRaw: string, @Query('lng') lngRaw: string) {
     const lat = Number(latRaw);

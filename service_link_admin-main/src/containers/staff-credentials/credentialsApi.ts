@@ -129,6 +129,8 @@ export async function apiSaveRoles(
 export async function apiUpsertStaff(payload: {
   staffId: number;
   staffName: string;
+  roles?: string[];
+  /** @deprecated use roles */
   role?: string;
 }) {
   return callAPIAsync(

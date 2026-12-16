@@ -18,6 +18,10 @@ import {
     countComplianceResultValues,
 } from '../user-tasks/user-task-report-value.util';
 import { momentSydney, sydneyOffsetMinutes } from './sydney-time';
+import {
+    buildIncidentReportHtml,
+    isIncidentReportPdf,
+} from './incident-report-pdf';
 const sharp = require('sharp');
 
 /** Footer / [REPORT_BY]: always Usr-{id} — never a person name or "Admin". */
@@ -470,9 +474,14 @@ const imageFileFilter = (
     callback
 ) => {
     const name = String(file?.originalname || '').toLowerCase();
+    // Block path traversal / weird names
+    if (name.includes('..') || name.includes('/') || name.includes('\\')) {
+        return callback(new Error('Invalid file name'), false);
+    }
     const mime = String(file?.mimetype || '').toLowerCase();
+    // SEC-M2: strict allow-list (no dll/evtx/dat/exe/etc.)
     const extOk = !!name.match(
-        /\.(webp|jpg|jpeg|png|gif|avif|txt|log|doc|docx|pdf|dmp|erl|dat|evtx|dll|ini|mp4|mov|m4v|webm|avi|3gp|mpeg|mpg|heic|heif)$/,
+        /\.(webp|jpg|jpeg|png|gif|avif|heic|heif|doc|docx|pdf|xls|xlsx|mp4|mov|m4v|webm|avi|3gp|mpeg|mpg)$/,
     );
     // Some Android/iOS camera uploads omit an extension; allow by MIME type.
     const mimeOk =
@@ -481,7 +490,10 @@ const imageFileFilter = (
         mime === 'application/pdf' ||
         mime === 'application/msword' ||
         mime ===
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        mime === 'application/vnd.ms-excel' ||
+        mime ===
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     if (!extOk && !mimeOk) {
         return callback(new Error('Only image/video/document files are allowed!'), false);
     }
@@ -1472,8 +1484,42 @@ async function convertHtmlToPdf(
     }
 
     const auditLayout = isSafetyAuditPdf(row, newItems);
+    const incidentLayout = isIncidentReportPdf(row, newItems);
     const complianceCounts = countComplianceResultValues(newItems);
     const overallAssessment = findOverallAssessmentLabel(newItems);
+
+    // Dedicated WHS mockup HTML — does not use the generic table template.
+    if (incidentLayout) {
+        const built = await buildIncidentReportHtml(row, newItems, {
+            formatDate: formatReportPdfDateDisplay,
+            formatTime: formatReportPdfTimeDisplay,
+            formatDateTime: formatReportPdfDateTimeValue,
+            submittedByLabel: getReportPdfSubmittedByLabel,
+            siteName: (r, items) =>
+                resolvePdfSiteName(r, items.find(isPdfSiteNameItem)),
+            siteAddress: (r, items) =>
+                resolvePdfSiteAddress(r, items.find(isPdfSiteAddressItem)),
+            referenceDateLabel: (r, items) =>
+                getReportPdfReferenceMoment(r, items).format(REPORT_PDF_DATE_FORMAT),
+            parseMediaUrls: parseReportMediaList,
+            logoDataUri,
+            resolveImageDataUri: async (src: string) => {
+                const buf = await loadImageBufferForPdf(src);
+                return imageBufferToJpegDataUri(buf);
+            },
+        });
+        return publishReportPdf(
+            built.html,
+            {
+                title: built.title,
+                submittedBy: getReportPdfSubmittedByLabel(row),
+                submittedStamp: formatReportPdfSubmittedStamp(row, newItems),
+                rowNumber,
+            },
+            options,
+        );
+    }
+
     const scorecardHtml =
         complianceCounts.total > 0
             ? buildComplianceScorecardHtml(complianceCounts, overallAssessment)
@@ -1633,82 +1679,118 @@ async function publishReportPdf(
         return Math.max(el.scrollHeight, el.offsetHeight, document.documentElement.scrollHeight || 0);
     });
 
+    // Must match body marker from template-incident.html — never match CSS class names in template.html.
+    const isIncidentPdf = /data-s360-incident-whs\s*=\s*["']1["']/.test(html);
+    const pdfOptsBase = {
+        path: localPdfPath,
+        format: 'A4' as const,
+        // Must stay false (or supply empty templates). Chromium's default
+        // header prints locale date/time like "9/10/26, 11:54 AM" over the report.
+        displayHeaderFooter: false,
+        printBackground: true,
+        preferCSSPageSize: false,
+        // Leave room for pdf-lib footer (title ~y40, submitted ~y26, id ~y14, green rule ~y48).
+        margin: isIncidentPdf
+            ? { top: '12mm', bottom: '14mm', left: '10mm', right: '10mm' }
+            : { top: '28px', bottom: '58px', left: '22px', right: '22px' },
+    };
+
     console.log('3 convert to pdf');
+    let pdfDoc: PDFDocument;
     try {
-        await page.pdf({
-            path: localPdfPath,
-            format: 'A4',
-            // Must stay false (or supply empty templates). Chromium's default
-            // header prints locale date/time like "9/10/26, 11:54 AM" over the report.
-            displayHeaderFooter: false,
-            printBackground: true,
-            preferCSSPageSize: false,
-            // Leave room for pdf-lib footer (title ~y40, submitted ~y26, id ~y14, green rule ~y48).
-            margin: { top: '28px', bottom: '58px', left: '22px', right: '22px' },
-        });
+        if (isIncidentPdf) {
+            // Exactly 2 pages like the React IncidentReport layout.
+            let chosen: PDFDocument | null = null;
+            for (const scale of [1, 0.96, 0.92, 0.88, 0.84, 0.8]) {
+                await page.pdf({ ...pdfOptsBase, scale });
+                const bytes = await fs.promises.readFile(localPdfPath);
+                const doc = await PDFDocument.load(bytes);
+                console.log('incident pdf scale', scale, 'pages', doc.getPageCount());
+                chosen = doc;
+                if (doc.getPageCount() <= 2) break;
+            }
+            pdfDoc = chosen!;
+            while (pdfDoc.getPageCount() > 2) {
+                pdfDoc.removePage(pdfDoc.getPageCount() - 1);
+            }
+        } else {
+            await page.pdf(pdfOptsBase);
+            const documentAsBytes = await fs.promises.readFile(localPdfPath);
+            pdfDoc = await PDFDocument.load(documentAsBytes);
+            // A4 ~842pt tall; usable content ~842 - top/bottom margins (~86pt) ≈ 756pt ≈ 1008px @ 96dpi.
+            const approxContentPxPerPage = 980;
+            const expectedFromHeight = Math.max(1, Math.ceil(contentHeightPx / approxContentPxPerPage));
+            // CSS page-break-before / break-before:page creates extra print pages that scrollHeight
+            // does not account for. Height-only trim was dropping sections 3–5 from monthly PDFs.
+            const forcedBreaks = (
+                html.match(/page-break-before\s*:\s*always|break-before\s*:\s*page/gi) || []
+            ).length;
+            const expectedPages = Math.max(
+                expectedFromHeight,
+                forcedBreaks > 0 ? forcedBreaks + 1 : 1,
+            );
+            console.log(
+                'pdf pages before trim',
+                pdfDoc.getPageCount(),
+                'contentHeightPx',
+                contentHeightPx,
+                'expectedFromHeight',
+                expectedFromHeight,
+                'forcedBreaks',
+                forcedBreaks,
+                'expected',
+                expectedPages,
+            );
+            if (forcedBreaks === 0) {
+                while (pdfDoc.getPageCount() > expectedPages && pdfDoc.getPageCount() > 1) {
+                    pdfDoc.removePage(pdfDoc.getPageCount() - 1);
+                }
+            } else {
+                // Keep every Chromium page — height estimates under-count CSS page breaks and were
+                // cutting monthly reports off after section 2.
+                console.log('pdf skip height trim (forced page breaks present)');
+            }
+        }
     } finally {
         await browser.close().catch(() => undefined);
     }
 
-    const documentAsBytes = await fs.promises.readFile(localPdfPath);
-    const pdfDoc = await PDFDocument.load(documentAsBytes);
-    // A4 ~842pt tall; usable content ~842 - top/bottom margins (~86pt) ≈ 756pt ≈ 1008px @ 96dpi.
-    const approxContentPxPerPage = 980;
-    const expectedFromHeight = Math.max(1, Math.ceil(contentHeightPx / approxContentPxPerPage));
-    // CSS page-break-before / break-before:page creates extra print pages that scrollHeight
-    // does not account for. Height-only trim was dropping sections 3–5 from monthly PDFs.
-    const forcedBreaks = (html.match(/page-break-before\s*:\s*always|break-before\s*:\s*page/gi) || []).length;
-    const expectedPages = Math.max(expectedFromHeight, forcedBreaks > 0 ? forcedBreaks + 1 : 1);
-    console.log(
-        'pdf pages before trim',
-        pdfDoc.getPageCount(),
-        'contentHeightPx',
-        contentHeightPx,
-        'expectedFromHeight',
-        expectedFromHeight,
-        'forcedBreaks',
-        forcedBreaks,
-        'expected',
-        expectedPages,
-    );
-    if (forcedBreaks === 0) {
-        while (pdfDoc.getPageCount() > expectedPages && pdfDoc.getPageCount() > 1) {
-            pdfDoc.removePage(pdfDoc.getPageCount() - 1);
-        }
-    } else {
-        // Keep every Chromium page — height estimates under-count CSS page breaks and were
-        // cutting monthly reports off after section 2.
-        console.log('pdf skip height trim (forced page breaks present)');
-    }
     const numberOfPages = pdfDoc.getPageCount();
     console.log('pdf pages after trim', numberOfPages);
     for (let i = 0; i < numberOfPages; i++) {
         const pg = pdfDoc.getPages()[i];
         if (pg) {
             const pageSize = pg.getSize();
-            const bottomX = pageSize.width - 70;
-            pg.drawText(`Page ${i + 1}`, { x: bottomX, y: 14, size: 8 });
-            pg.drawText(normalizeUnicodeForPdf(meta.title), { x: 30, y: 40, size: 8 });
-            pg.drawText(
-                `Submitted by: ${normalizeUnicodeForPdf(meta.submittedBy)} @ ${meta.submittedStamp}`,
-                {
-                    x: 30,
-                    y: 26,
-                    size: 8,
-                },
-            );
-            pg.drawText(`Submitted Id: ${meta.rowNumber} Your Partner in Facilities www.servicelink.net.au`, {
-                x: 30,
-                y: 14,
-                size: 8,
-            });
-            pg.drawLine({
-                start: { x: 10, y: 48 },
-                end: { x: pageSize.width - 10, y: 48 },
-                thickness: 2,
-                color: rgb(0.21, 0.66, 0),
-                opacity: 0.75,
-            });
+            if (isIncidentPdf) {
+                // Incident HTML footer already includes Submitted by / Page X of Y.
+            } else {
+                const bottomX = pageSize.width - 70;
+                pg.drawText(`Page ${i + 1}`, { x: bottomX, y: 14, size: 8 });
+                pg.drawText(normalizeUnicodeForPdf(meta.title), { x: 30, y: 40, size: 8 });
+                pg.drawText(
+                    `Submitted by: ${normalizeUnicodeForPdf(meta.submittedBy)} @ ${meta.submittedStamp}`,
+                    {
+                        x: 30,
+                        y: 26,
+                        size: 8,
+                    },
+                );
+                pg.drawText(
+                    `Submitted Id: ${meta.rowNumber} Your Partner in Facilities www.servicelink.net.au`,
+                    {
+                        x: 30,
+                        y: 14,
+                        size: 8,
+                    },
+                );
+                pg.drawLine({
+                    start: { x: 10, y: 48 },
+                    end: { x: pageSize.width - 10, y: 48 },
+                    thickness: 2,
+                    color: rgb(0.21, 0.66, 0),
+                    opacity: 0.75,
+                });
+            }
         }
     }
 

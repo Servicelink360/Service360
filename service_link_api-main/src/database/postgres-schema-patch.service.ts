@@ -2654,6 +2654,21 @@ export class PostgresSchemaPatchService implements OnModuleInit {
         ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP NULL;
       `);
       await this.dataSource.query(`
+        ALTER TABLE public.staff_credential_register
+        ADD COLUMN IF NOT EXISTS dismissed_category_slugs JSONB NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.staff_credential_register
+        ADD COLUMN IF NOT EXISTS roles JSONB NULL;
+      `);
+      await this.dataSource.query(`
+        UPDATE public.staff_credential_register
+        SET roles = jsonb_build_array(TRIM(role))
+        WHERE role IS NOT NULL
+          AND TRIM(role) <> ''
+          AND (roles IS NULL OR roles = 'null'::jsonb OR roles = '[]'::jsonb);
+      `);
+      await this.dataSource.query(`
         CREATE TABLE IF NOT EXISTS public.staff_credential_docs (
           id SERIAL PRIMARY KEY,
           staff_user_id INTEGER NOT NULL,

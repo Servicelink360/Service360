@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FastifyReply } from 'fastify';
+import { Public } from '../auth/decorators/public.decorator';
 
 const sharp = require('sharp');
 
@@ -33,6 +34,7 @@ function isAllowedImageUrl(raw: string): boolean {
   }
 }
 
+@Public()
 @Controller({ version: ['1'] })
 @ApiTags('Upload File')
 export class ImageThumbController {

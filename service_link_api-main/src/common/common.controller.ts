@@ -36,11 +36,15 @@ export class CommonController {
 
 
   @Post("uploadImage")
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async uploadImage(@Res() res, @Body() body: UploadImageDto): Promise<IErrorData> {
     return customHttpCode(res, await this.commonService.uploadImage(body));
   }
 
   @Post("generatePresignedUrl")
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async generatePresignedUrl(@Res() res, @Body() body: GeneratePresignedUrlDto): Promise<IErrorData> {
     return customHttpCode(res, await this.commonService.generatePresignedUrl(body));
   }

@@ -105,7 +105,21 @@ export class UsersService {
     return company.id;
   }
 
-  private resolveUserType(body: { type?: number; companyName?: string }): number {
+  /**
+   * Resolve account type. Never trust arbitrary body.type for elevation:
+   * only CUSTOMER | STAFF | ADMIN are allowed; forceType wins when set.
+   */
+  private resolveUserType(
+    body: { type?: number; companyName?: string },
+    opts?: { forceType?: number },
+  ): number {
+    if (
+      opts?.forceType === userType.CUSTOMER ||
+      opts?.forceType === userType.STAFF ||
+      opts?.forceType === userType.ADMIN
+    ) {
+      return opts.forceType;
+    }
     const t = Number(body.type);
     if (t === userType.CUSTOMER || t === userType.STAFF || t === userType.ADMIN) {
       return t;
@@ -113,7 +127,7 @@ export class UsersService {
     if (body.companyName) {
       return userType.CUSTOMER;
     }
-    return Number.isFinite(t) && t > 0 ? t : userType.STAFF;
+    return userType.STAFF;
   }
 
   private async buildCustomerDetailsFromBody(
@@ -584,12 +598,110 @@ export class UsersService {
     } else if (!includeDeleted) {
       query.andWhere('users.status != :deletedStatus', { deletedStatus: userStatus.DELETE });
     }
-    if (body.orderBy) {
-      query.orderBy(`users.${body.orderBy}`, body.orderValue && body.orderValue === 'ASC' ? 'ASC' : 'DESC');
+    const orderDir = body.orderValue && body.orderValue === 'ASC' ? 'ASC' : 'DESC';
+    const orderBy = String(body.orderBy || '').trim();
+    if (orderBy === 'customer' || orderBy === 'customerLabel') {
+      // Sort staff by assigned customer company (job sites), then staff.company_name.
+      query.addSelect(
+        `COALESCE(
+          (
+            SELECT MIN(lbl)
+            FROM (
+              SELECT COALESCE(
+                NULLIF(TRIM(co.name), ''),
+                NULLIF(TRIM(cc.company_name), ''),
+                NULLIF(TRIM(cu.full_name), '')
+              ) AS lbl
+              FROM public.site_item_staffs sis
+              INNER JOIN public.site_items si ON si.id = sis.site_item_id
+              INNER JOIN public.users cu ON cu.id = si.customer_id AND cu.status <> 4
+              LEFT JOIN public.customers cc ON cc.user_id = cu.id
+              LEFT JOIN public.customer_companies co
+                ON co.id = COALESCE(si.company_id, cc.company_id)
+              WHERE sis.staff_id = users.id
+            ) customer_lbl
+            WHERE lbl IS NOT NULL
+          ),
+          NULLIF(TRIM(staffInfo.company_name), '')
+        )`,
+        'staff_customer_sort',
+      );
+      query.orderBy('staff_customer_sort', orderDir, 'NULLS LAST');
+      query.addOrderBy('users.id', 'DESC');
     } else {
-      query.orderBy(`users.id`, 'DESC');
+      const allowedOrderBy: Record<string, string> = {
+        id: 'users.id',
+        fullName: 'users.fullName',
+        email: 'users.email',
+        username: 'users.username',
+        phone: 'users.phone',
+        status: 'users.status',
+        createdAt: 'users.createdAt',
+        updatedAt: 'users.updatedAt',
+      };
+      const orderExpr = allowedOrderBy[orderBy] || 'users.id';
+      query.orderBy(orderExpr, orderDir);
+      if (orderExpr !== 'users.id') {
+        query.addOrderBy('users.id', 'DESC');
+      }
     }
     return query;
+  }
+
+  /**
+   * Customer labels for staff list: companies from job-site assignments
+   * (site_item_staffs → site_items → customer company), then staff.company_name.
+   */
+  private async attachStaffCustomerLabels(rows: User[]): Promise<User[]> {
+    const staffIds = rows
+      .filter((row) => +row.type === userType.STAFF)
+      .map((row) => +row.id)
+      .filter((id) => Number.isFinite(id) && id > 0);
+    if (!staffIds.length) return rows;
+
+    const linked: Array<{ staffId: number; label: string }> = await this.userRepository.query(
+      `
+      SELECT
+        sis.staff_id AS "staffId",
+        COALESCE(
+          NULLIF(TRIM(co.name), ''),
+          NULLIF(TRIM(cc.company_name), ''),
+          NULLIF(TRIM(cu.full_name), '')
+        ) AS label
+      FROM public.site_item_staffs sis
+      INNER JOIN public.site_items si ON si.id = sis.site_item_id
+      INNER JOIN public.users cu ON cu.id = si.customer_id AND cu.status <> 4
+      LEFT JOIN public.customers cc ON cc.user_id = cu.id
+      LEFT JOIN public.customer_companies co
+        ON co.id = COALESCE(si.company_id, cc.company_id)
+      WHERE sis.staff_id = ANY($1::int[])
+      `,
+      [staffIds],
+    );
+
+    const byStaff = new Map<number, string[]>();
+    for (const row of linked) {
+      const id = +row.staffId;
+      const label = this.sanitizeCompanyDisplayName(row.label);
+      if (!id || !label) continue;
+      const list = byStaff.get(id) || [];
+      if (!list.some((item) => item.toLowerCase() === label.toLowerCase())) {
+        list.push(label);
+      }
+      byStaff.set(id, list);
+    }
+
+    return rows.map((row) => {
+      if (+row.type !== userType.STAFF) return row;
+      const fromSites = byStaff.get(+row.id) || [];
+      const fromProfile = this.sanitizeCompanyDisplayName(row.staffInfo?.companyName || '');
+      const labels = [...fromSites];
+      if (fromProfile && !labels.some((item) => item.toLowerCase() === fromProfile.toLowerCase())) {
+        labels.push(fromProfile);
+      }
+      (row as User & { customerLabel?: string }).customerLabel = labels.join(', ');
+      return row;
+    });
   }
 
   //admin
@@ -601,15 +713,22 @@ export class UsersService {
         if (!result) {
           return { ...errorCode.SUCCESS, data: { count: 0, rows: [] } };
         }
-        const newRows = result[0].map((row) => this.normalizeUserListRow(row));
+        let newRows = result[0].map((row) => this.normalizeUserListRow(row));
+        if (+body.type === userType.STAFF) {
+          newRows = await this.attachStaffCustomerLabels(newRows);
+        }
 
         return { ...errorCode.SUCCESS, data: { count: result[1], rows: newRows } };
       }
-      const rows = await this.createQueryGetAll(userInfo, body).getMany();
+      let rows = await this.createQueryGetAll(userInfo, body).getMany();
+      rows = rows.map((row) => this.normalizeUserListRow(row));
+      if (+body.type === userType.STAFF) {
+        rows = await this.attachStaffCustomerLabels(rows);
+      }
 
       return {
         ...errorCode.SUCCESS,
-        data: { count: rows.length, rows: rows.map((row) => this.normalizeUserListRow(row)) },
+        data: { count: rows.length, rows },
       };
     } catch (error) {
       console.log("error", error);
@@ -652,8 +771,14 @@ export class UsersService {
     return errorCode.SUCCESS;
   }
 
-  async create(userInfo: IUserInfo, body: CreateUserDto, type: number) {
+  async create(
+    userInfo: IUserInfo,
+    body: CreateUserDto,
+    opts: { forceType?: number } | number = {},
+  ) {
     try {
+      const options: { forceType?: number } =
+        typeof opts === 'number' ? { forceType: opts } : opts || {};
       const data: User = new User();
       data.email = body.email;
       data.username = this.loginUsernameFromBody(body);
@@ -663,7 +788,7 @@ export class UsersService {
 
       data.password = body.password;
       data.fullName = `${body.firstName ?? ''} ${body.lastName ?? ''}`.trim();
-      data.type = this.resolveUserType(body);
+      data.type = this.resolveUserType(body, options);
       data.allowDelete = body.allowDelete;
       data.avatar = body.avatar;
       data.phone = body.phone;
@@ -713,13 +838,13 @@ export class UsersService {
           await this.finalizeCustomerAccount(result.id, body);
         }
         if (body.sendLoginInfo) {
+          // SEC-M4: never email plaintext passwords — point to sign-in + forgot password.
           const html = `
           <p>Hello ${body.email},</p>
-          <p>The system has just created your account</p>
-          <p>Your account:</p>
-          <p>email (login): <b>${body.email}</b></p>
-          <p>password: <b>${body.password}</b></p>
-          <p>link: <b>${emailSignInUrl()}</b></p>
+          <p>Your Service360 account has been created.</p>
+          <p>Sign-in email: <b>${body.email}</b></p>
+          <p>Sign in: <b>${emailSignInUrl()}</b></p>
+          <p>Use <b>Forgot password</b> on the sign-in page to set your password. Your administrator will not send the password by email.</p>
           ${emailSupportFooterHtml()}`
           SendMail(body.email, "Your Account", html);
         }
@@ -804,6 +929,10 @@ export class UsersService {
             ? String(body.ratings).trim()
             : null;
         details.startDate = body.startDate;
+        details.companyName =
+          body.companyName != null && String(body.companyName).trim() !== ''
+            ? String(body.companyName).trim()
+            : null;
         data.staffInfo = details;
       }
       if (+data.type === userType.ADMIN && body.companyName) {
@@ -1191,12 +1320,6 @@ export class UsersService {
       }
       return errorCode.EXCEPTION;
     }
-  }
-
-  async tryPassword(password: string) {
-    const saltOrRounds = 10;
-    const hash = await bcrypt.hash("" + password + config.PASSWORD_SALT, saltOrRounds);
-    return { ...errorCode.SUCCESS, data: hash };
   }
 
   async updateUserRole(body: UpdateUserRoleDto) {

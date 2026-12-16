@@ -2,6 +2,7 @@ import { Controller, Request, Post, UseGuards, Get, Body, Query, Res, Ip } from 
 import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LocalAuthGuard } from './guards/local-auth.guard';
+import { Public } from './decorators/public.decorator';
 import { LoginDto } from './dto/login.dto';
 import { ForgotPassword2Dto, ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -16,6 +17,7 @@ import { GetTokenDto } from './dto/get-token.dto';
 import { RequestSignUpDto } from './dto/request-sign-up.dto';
 import { VerifyForgotPasswordDto } from './dto/verify-forgot-password-password.dto';
 @ApiTags("Auth")
+@Public()
 @Controller({
   path: 'auth',
   version: ['1'],
