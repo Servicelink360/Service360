@@ -15,6 +15,7 @@ import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
 import '../assets/asset-register.css';
+import '../shared/directory-s360.css';
 import {
   IconBadgeCheck,
   IconCalendar,
@@ -1766,13 +1767,13 @@ const ToolboxPage: React.FC = () => {
           </div>
           {showDeletedTabs ? (
             <Tabs
+              className="sv-s360-tabs"
               activeKey={listTab}
               onChange={(key) => setListTab(key as 'active' | 'deleted')}
               items={[
                 { key: 'active', label: deletedActiveLabel },
                 { key: 'deleted', label: `Deleted (${deletedCount})` },
               ]}
-              style={{ marginBottom: 8 }}
             />
           ) : null}
           <div className="ast-scroll ast-register-table-panel">

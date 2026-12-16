@@ -5853,13 +5853,13 @@ const NewReports: React.FC<{
             </div>
             {showReportDeletedTabs ? (
               <Tabs
+                className="nr-list-chrome-tabs"
                 activeKey={reportListTab}
                 onChange={(k) => {
                   setReportListTab(k as ReportListTab);
                   setPage(1);
                   setSelectedRowKeys([]);
                 }}
-                style={{ marginBottom: 8 }}
                 items={[
                   { key: "active", label: "Reports" },
                   { key: "deleted", label: `Deleted (${deletedReportCount})` },

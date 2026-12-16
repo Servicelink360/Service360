@@ -22,6 +22,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import styled from 'styled-components';
 import '../assets/asset-register.css';
+import '../shared/directory-s360.css';
 
 const { RangePicker } = DatePicker;
 
@@ -835,9 +836,9 @@ const MeetingHistory: React.FC = () => {
           </div>
 
           <Tabs
+            className="sv-s360-tabs"
             activeKey={listTab}
             onChange={(key) => setListTab(key as 'active' | 'deleted')}
-            style={{ marginBottom: 8 }}
             items={[
               { key: 'active', label: 'History' },
               { key: 'deleted', label: `Deleted (${deletedCount})` },

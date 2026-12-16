@@ -36,6 +36,7 @@ import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
 import { formatTrainingBody } from './formatTrainingBody';
 import { TrainingAdminShell } from './trainingAdminShell';
 import './training.css';
+import '../shared/directory-s360.css';
 import { resolveReportPdfHref } from '../reports/new-reports-display-utils';
 
 const TrainingAdminPage: React.FC = () => {
@@ -727,13 +728,13 @@ const TrainingAdminPage: React.FC = () => {
             ) : (
               <>
                 <Tabs
+                  className="sv-s360-tabs"
                   activeKey={modulesListTab}
                   onChange={(key) => setModulesListTab(key as 'active' | 'deleted')}
                   items={[
                     { key: 'active', label: 'Modules' },
                     { key: 'deleted', label: `Deleted (${deletedModules.length})` },
                   ]}
-                  style={{ marginBottom: 8 }}
                 />
                 <div className="ast-scroll ast-register-table-panel">
                   <Table

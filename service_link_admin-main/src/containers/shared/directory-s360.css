@@ -161,6 +161,7 @@
 
 /* Match New Reports pill tabs (Services | Deleted) — not full-width buttons */
 .sv-s360-tabs.ant-tabs {
+  --sv-green: #146438;
   margin-bottom: 12px !important;
 }
 

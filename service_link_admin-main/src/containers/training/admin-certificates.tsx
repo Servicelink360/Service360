@@ -12,6 +12,7 @@ import {
   defaultCertificateLayout,
 } from './certificatePreview';
 import { TrainingAdminShell } from './trainingAdminShell';
+import '../shared/directory-s360.css';
 
 const TrainingCertificatesPage: React.FC = () => {
   const history = useHistory();
@@ -648,9 +649,9 @@ const TrainingCertificatesPage: React.FC = () => {
           </div>
         </div>
         <Tabs
+          className="sv-s360-tabs"
           activeKey={certTab}
           onChange={setCertTab}
-          style={{ marginBottom: 8 }}
           items={[
             { key: 'definitions', label: `Certificates (${rows.length})` },
             { key: 'issued', label: `Awarded (${issuedRows.length})` },

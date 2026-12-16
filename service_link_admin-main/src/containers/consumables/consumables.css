@@ -89,6 +89,15 @@
   filter: brightness(0.96);
 }
 
+.consumables-heading > button.consumables-primary:disabled,
+.consumables-heading > button.consumables-primary:disabled:hover {
+  background: #d1d5db;
+  border-color: #d1d5db;
+  color: #6b7280;
+  cursor: not-allowed;
+  filter: none;
+}
+
 .consumables-tabs {
   display: flex;
   gap: 8px;

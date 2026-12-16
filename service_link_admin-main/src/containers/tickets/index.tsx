@@ -37,6 +37,7 @@ import { callAPIAsync } from "../../library/helpers/api";
 import { ticketStatus, userType } from "../../constants/statusUser";
 import moment from "moment";
 import "../assets/asset-register.css";
+import "../shared/directory-s360.css";
 
 type StatusTab = "2" | "3" | "1";
 
@@ -780,9 +781,9 @@ const Index: React.FC = () => {
 
                     {showTicketDeletedTabs ? (
                         <Tabs
+                            className="sv-s360-tabs"
                             activeKey={ticketListTab}
                             onChange={(key) => setTicketListTab(key as TicketListTab)}
-                            style={{ marginBottom: 8 }}
                             items={[
                                 { key: "active", label: statusTab.label },
                                 { key: "deleted", label: `Deleted (${deletedTicketCount})` },

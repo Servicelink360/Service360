@@ -49,6 +49,7 @@ import { userType } from '../../constants/statusUser';
 import { callAPIAsync, callAPIUploadAsync } from '../../library/helpers/api';
 import EmailTemplateEditor from './EmailTemplateEditor';
 import './consumables.css';
+import '../shared/directory-s360.css';
 
 type ConsumablesMainTab = 'order' | 'history' | 'catalog' | 'supplies' | 'email';
 type ConsumablesTabIcon = React.ComponentType<{ style?: React.CSSProperties; className?: string }>;
@@ -1133,6 +1134,31 @@ export default function ConsumablesPage() {
   const watchedSiteName = Form.useWatch('siteName', sendForm);
   const watchedEmailTo = Form.useWatch('emailTo', sendForm);
   const watchedEmailCc = Form.useWatch('emailCc', sendForm);
+  const watchedSubject = Form.useWatch('subject', sendForm);
+  const watchedNotes = Form.useWatch('notes', sendForm);
+
+  const orderFormHasInput = useMemo(() => {
+    const hasText = (value: unknown) => String(value ?? '').trim().length > 0;
+    const hasList = (value: unknown) =>
+      Array.isArray(value) ? value.some((item) => hasText(item)) : hasText(value);
+    return (
+      hasText(watchedPartyKey) ||
+      hasText(watchedSiteName) ||
+      hasList(watchedEmailTo) ||
+      hasList(watchedEmailCc) ||
+      hasText(watchedSubject) ||
+      hasText(watchedNotes) ||
+      lineItems.length > 0
+    );
+  }, [
+    watchedPartyKey,
+    watchedSiteName,
+    watchedEmailTo,
+    watchedEmailCc,
+    watchedSubject,
+    watchedNotes,
+    lineItems.length,
+  ]);
 
   useEffect(() => {
     setSelectedPartyKey(watchedPartyKey ? String(watchedPartyKey) : null);
@@ -3526,6 +3552,7 @@ export default function ConsumablesPage() {
               </Space>
             </div>
             <Tabs
+              className="sv-s360-tabs"
               activeKey={historyListTab}
               onChange={(key) => {
                 const next = key as 'active' | 'deleted';
@@ -3534,7 +3561,6 @@ export default function ConsumablesPage() {
                 setHistory([]);
                 void loadHistory(next);
               }}
-              style={{ marginBottom: 8 }}
               items={[
                 { key: 'active', label: 'Orders' },
                 { key: 'deleted', label: `Deleted (${deletedCount})` },
@@ -3685,7 +3711,9 @@ export default function ConsumablesPage() {
           <button
             type="button"
             className="consumables-primary"
+            disabled={!orderFormHasInput}
             onClick={() => {
+              if (!orderFormHasInput) return;
               clearOrderForm();
               setTab('order');
             }}
@@ -4087,6 +4115,7 @@ export default function ConsumablesPage() {
                   </Space>
                 </div>
                 <Tabs
+                  className="sv-s360-tabs"
                   activeKey={historyListTab}
                   onChange={(key) => {
                     const next = key as 'active' | 'deleted';
@@ -4095,7 +4124,6 @@ export default function ConsumablesPage() {
                     setHistory([]);
                     void loadHistory(next);
                   }}
-                  style={{ marginBottom: 8 }}
                   items={[
                     { key: 'active', label: 'Orders' },
                     { key: 'deleted', label: `Deleted (${deletedCount})` },
@@ -4169,6 +4197,7 @@ export default function ConsumablesPage() {
                   </Space>
                 </div>
                 <Tabs
+                  className="sv-s360-tabs"
                   activeKey={catalogListTab}
                   onChange={(key) => {
                     const next = key as 'active' | 'deleted';
@@ -4177,7 +4206,6 @@ export default function ConsumablesPage() {
                     setCatalog([]);
                     void loadCatalog({ listTab: next });
                   }}
-                  style={{ marginBottom: 8 }}
                   items={[
                     { key: 'active', label: 'Catalog' },
                     { key: 'deleted', label: `Deleted (${catalogDeletedCount})` },

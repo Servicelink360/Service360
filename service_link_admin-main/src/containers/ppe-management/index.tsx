@@ -44,6 +44,7 @@ import {
   defaultIconKeyForCategory,
 } from './ppe-constants';
 import './ppe-management.css';
+import '../shared/directory-s360.css';
 
 type IconType = React.ComponentType<{ style?: React.CSSProperties; className?: string }>;
 
@@ -2388,13 +2389,13 @@ export default function PpeManagementPage() {
           {tab === 'PPE Register' && (
             <>
               <Tabs
+                className="sv-s360-tabs"
                 activeKey={registerListTab}
                 onChange={(key) => setRegisterListTab(key as 'active' | 'deleted')}
                 items={[
                   { key: 'active', label: 'PPE Items' },
                   { key: 'deleted', label: `Deleted (${deletedCount})` },
                 ]}
-                style={{ marginBottom: 8 }}
               />
               {registerListTab === 'active' && categoryFilter !== ALL_CATEGORIES && (
                 <div className="ppe-cat-filter">

@@ -49,6 +49,7 @@ import {
   STATUSES,
 } from './asset-constants';
 import './asset-register.css';
+import '../shared/directory-s360.css';
 
 type Asset = {
   id: string;
@@ -2000,13 +2001,13 @@ const AssetsPage: React.FC = () => {
 
             {isAdmin ? (
               <Tabs
+                className="sv-s360-tabs"
                 activeKey={registerListTab}
                 onChange={(key) => setRegisterListTab(key as 'active' | 'deleted')}
                 items={[
                   { key: 'active', label: 'Assets' },
                   { key: 'deleted', label: `Deleted (${deletedCount})` },
                 ]}
-                style={{ marginBottom: 8 }}
               />
             ) : null}
 

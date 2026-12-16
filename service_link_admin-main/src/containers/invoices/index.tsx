@@ -60,6 +60,7 @@ import serviceType from '../../constants/serviceType';
 import { userType } from '../../constants/statusUser';
 import { callAPIAsync } from '../../library/helpers/api';
 import '../assets/asset-register.css';
+import '../shared/directory-s360.css';
 import './invoice-form-modal.css';
 
 const { RangePicker } = DatePicker;
@@ -1073,9 +1074,9 @@ const InvoicesPage: React.FC = () => {
 
           {showInvoiceDeletedTabs ? (
             <Tabs
+              className="sv-s360-tabs"
               activeKey={registerListTab}
               onChange={(key) => setRegisterListTab(key as 'active' | 'deleted')}
-              style={{ marginBottom: 8 }}
               items={[
                 { key: 'active', label: 'Invoices' },
                 { key: 'deleted', label: `Deleted (${deletedCount})` },

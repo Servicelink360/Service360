@@ -55,6 +55,7 @@ import moment from 'moment';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import '../assets/asset-register.css';
+import '../shared/directory-s360.css';
 import {
   apiCreateCategory,
   apiCreateDoc,
@@ -1703,7 +1704,7 @@ const StaffCredentials: React.FC = () => {
           </>
         ) : null}
 
-        <section className="ast-metrics scr-metrics scr-metrics--7" aria-label="Credentials summary">
+        <section className="ast-metrics scr-metrics scr-metrics--8" aria-label="Credentials summary">
           {metrics.map(([label, value, tone, icon, onClick]) => (
             <button
               key={label}
@@ -1819,12 +1820,12 @@ const StaffCredentials: React.FC = () => {
             </div>
 
             <Tabs
+              className="sv-s360-tabs"
               activeKey={registerListTab}
               onChange={(key) => {
                 setRegisterListTab(key as 'active' | 'deleted');
                 if (key !== 'deleted') setSelectedDeletedKeys([]);
               }}
-              style={{ marginBottom: 8 }}
               items={[
                 { key: 'active', label: 'Staff' },
                 { key: 'deleted', label: `Deleted (${deletedDocs.length})` },
