@@ -367,7 +367,13 @@ const StaffCredentials: React.FC = () => {
       message.error(res?.message || 'Reminders failed');
       return;
     }
-    message.success(res.message || 'Reminders sent');
+    const emailed = Number(res?.data?.emailed || 0);
+    if (emailed > 0) {
+      message.success(res.message || 'Reminders sent');
+    } else {
+      message.warning(res.message || 'No reminder emails sent');
+    }
+    await reload();
   };
 
   const submitDecline = async () => {

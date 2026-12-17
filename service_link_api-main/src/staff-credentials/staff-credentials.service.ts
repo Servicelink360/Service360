@@ -160,6 +160,93 @@ export class StaffCredentialsService {
     return this.normalizeRoleNames(row.role);
   }
 
+  /** True when Directory sync created the row and no compliance role was ever saved. */
+  private registerRolesUnset(row: StaffCredentialRegister): boolean {
+    return row.roles == null && !String(row.role || '').trim();
+  }
+
+  private escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * Map a Directory job position onto credential roles.
+   * Exact names win; otherwise a role name may appear as a whole word
+   * (e.g. "A1 Arborist Tree Services" → Arborist).
+   */
+  private credentialRolesFromDirectoryPosition(
+    position: string,
+    roles: StaffCredentialRole[],
+  ): string[] {
+    const raw = String(position || '').trim();
+    if (!raw) return [];
+    const catalogue = roles
+      .map((r) => String(r.role || '').trim())
+      .filter(Boolean);
+    if (!catalogue.length) return [];
+
+    const found = new Set<string>();
+    const matchText = (text: string) => {
+      const key = text.trim().toLowerCase();
+      if (!key) return;
+      const exact = catalogue.find((name) => name.toLowerCase() === key);
+      if (exact) {
+        found.add(exact);
+        return;
+      }
+      for (const name of catalogue) {
+        const re = new RegExp(`\\b${this.escapeRegExp(name)}\\b`, 'i');
+        if (re.test(text)) found.add(name);
+      }
+    };
+
+    const parts = raw
+      .split(/[,/|]+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    for (const part of parts) matchText(part);
+    if (!found.size) matchText(raw);
+    return [...found];
+  }
+
+  /** Fill never-assigned register roles from Directory position when it matches. */
+  private async backfillUnsetRegisterRolesFromDirectory(
+    actorUserId?: number | null,
+  ): Promise<number> {
+    const register = (await this.registerRepo.find()).filter(
+      (row) => !row.deletedAt && this.registerRolesUnset(row),
+    );
+    if (!register.length) return 0;
+
+    const roles = await this.roleRepo.find();
+    const ids = register.map((row) => row.staffUserId);
+    const users: { id: number; position: string }[] =
+      await this.registerRepo.manager.query(
+        `SELECT id, position FROM users WHERE id = ANY($1::int[])`,
+        [ids],
+      );
+    const positionById = new Map(
+      (users || []).map((u) => [Number(u.id), String(u.position || '')]),
+    );
+
+    let updated = 0;
+    const now = new Date();
+    for (const row of register) {
+      const matched = this.credentialRolesFromDirectoryPosition(
+        positionById.get(row.staffUserId) || '',
+        roles,
+      );
+      if (!matched.length) continue;
+      row.roles = matched;
+      row.role = matched[0] || null;
+      row.updatedAt = now;
+      row.updatedBy = actorUserId ?? row.updatedBy ?? null;
+      await this.registerRepo.save(row);
+      updated += 1;
+    }
+    return updated;
+  }
+
   private findRoleByName(roles: StaffCredentialRole[], name: string) {
     const key = String(name || '')
       .trim()
@@ -416,6 +503,7 @@ export class StaffCredentialsService {
       await this.ensureDefaults(user.userId);
       await this.purgeExpiredSoftDeletes();
       await this.recomputeAndPersistStatuses();
+      await this.backfillUnsetRegisterRolesFromDirectory(user.userId);
       await this.syncRoleRequiredDocsForAllStaff(user.userId);
       const [categories, roles, staffList, docs] = await Promise.all([
         this.categoryRepo.find({
@@ -454,6 +542,7 @@ export class StaffCredentialsService {
       }
       await this.ensureDefaults(user.userId);
       await this.recomputeAndPersistStatuses();
+      await this.backfillUnsetRegisterRolesFromDirectory(user.userId);
       const staffId = +user.userId;
       let register = await this.registerRepo.findOne({
         where: { staffUserId: staffId, deletedAt: IsNull() },
@@ -1024,7 +1113,7 @@ export class StaffCredentialsService {
             staffUserId: row.staffUserId,
             staffName,
             role: null,
-            roles: [],
+            roles: null,
             deletedAt: null,
             createdAt: now,
             updatedAt: now,
@@ -1224,7 +1313,7 @@ export class StaffCredentialsService {
             staffUserId,
             staffName,
             role: null,
-            roles: [],
+            roles: null,
             deletedAt: null,
             createdAt: now,
             updatedAt: now,
@@ -1234,6 +1323,8 @@ export class StaffCredentialsService {
         );
         added += 1;
       }
+      await this.backfillUnsetRegisterRolesFromDirectory(user.userId);
+      await this.syncRoleRequiredDocsForAllStaff(user.userId);
       const staffList = (
         await this.registerRepo.find({
           order: { staffName: 'ASC' },
@@ -1270,6 +1361,8 @@ export class StaffCredentialsService {
         };
       }
       await this.recomputeAndPersistStatuses();
+      await this.backfillUnsetRegisterRolesFromDirectory(user.userId);
+      await this.syncRoleRequiredDocsForAllStaff(user.userId);
       const roles = await this.roleRepo.find();
       const register = (
         await this.registerRepo.find()
@@ -1376,7 +1469,9 @@ export class StaffCredentialsService {
         data: { emailed, skipped },
         message: emailed
           ? `Sent ${emailed} reminder email(s)`
-          : 'No reminder emails sent',
+          : register.length
+            ? 'No reminder emails sent. Staff need a compliance role with missing, expired, expiring, or declined documents, and an email address.'
+            : 'No reminder emails sent. No staff are on the credentials register.',
       };
     } catch (e) {
       this.logger.error(`sendReminders: ${(e as Error).message}`);
