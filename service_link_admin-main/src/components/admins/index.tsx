@@ -32,6 +32,7 @@ type IProps = {
     title: string,
     isAnother?: boolean,
     roles: any,
+    companies?: Array<{ id: number; name?: string; companyName?: string }>
     type: number,
     isDetail?: boolean
 }
@@ -55,11 +56,22 @@ const Section = ({
 )
 
 const Index = (props: IProps) => {
-    const { modalType, isSuccess, loadingAction, data, title, roles, type, isDetail } = props
+    const { modalType, isSuccess, loadingAction, data, title, roles, companies = [], type, isDetail } = props
     const dispatch = useDispatch()
     const intl = useIntl()
     const [changed, setChanged] = useState(false)
     const [form] = Form.useForm()
+
+    const customerCompanyOptions = React.useMemo(
+        () =>
+            (companies || [])
+                .map((c) => {
+                    const name = String(c.name || c.companyName || '').trim()
+                    return name ? { id: name, name } : null
+                })
+                .filter(Boolean) as Array<{ id: string; name: string }>,
+        [companies],
+    )
 
     useEffect(() => {
         dispatch(actions.getDataInit({}))
@@ -234,6 +246,21 @@ const Index = (props: IProps) => {
                             note="Job role and employment details for this staff member."
                         >
                             <Row gutter={[16, 0]}>
+                                <Col md={12} sm={12} xs={24}>
+                                    <Fieldset>
+                                        <FormSelect
+                                            name="companyName"
+                                            allowClear={true}
+                                            label="Customer"
+                                            options={customerCompanyOptions}
+                                            className="break-line"
+                                            optionValue="id"
+                                            optionLabel="name"
+                                            isRequired={false}
+                                            placeholder="Select customer company"
+                                        />
+                                    </Fieldset>
+                                </Col>
                                 <Col md={12} sm={12} xs={24}>
                                     <Fieldset>
                                         <InputForm

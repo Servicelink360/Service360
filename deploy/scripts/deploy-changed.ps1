@@ -85,6 +85,10 @@ function Build-Api {
   New-Item -ItemType Directory -Path (Join-Path $apiOut 'dist') -Force | Out-Null
   Copy-Item -Recurse (Join-Path $repoRoot 'service_link_api-main\dist\*') (Join-Path $apiOut 'dist')
   Copy-Item (Join-Path $repoRoot 'service_link_api-main\template.html') $apiOut
+  $incidentTemplate = Join-Path $repoRoot 'service_link_api-main\template-incident.html'
+  if (Test-Path $incidentTemplate) {
+    Copy-Item $incidentTemplate $apiOut
+  }
   $tar = Join-Path $env:TEMP 'api-artifact.tar.gz'
   if (Get-Command tar -ErrorAction SilentlyContinue) {
     tar czf $tar -C $artifactDir api
@@ -155,12 +159,12 @@ function Deploy-Artifact {
   $tarName = Split-Path -Leaf $TarPath
   Write-Host "=== Upload & apply $Service (~30 sec on server) ===" -ForegroundColor Green
   Invoke-Scp -LocalPath $TarPath -RemoteDest "ubuntu@${Ec2Host}:/tmp/$tarName"
+  $applySh = Join-Path $repoRoot 'deploy\ec2-apply-artifacts.sh'
+  Invoke-Scp -LocalPath $applySh -RemoteDest "ubuntu@${Ec2Host}:/tmp/ec2-apply-artifacts.sh"
   if ($Service -eq 'admin') {
-    $applySh = Join-Path $repoRoot 'deploy\ec2-apply-artifacts.sh'
-    Invoke-Scp -LocalPath $applySh -RemoteDest "ubuntu@${Ec2Host}:/tmp/ec2-apply-artifacts.sh"
     $remote = "set -e; sudo mkdir -p /tmp/deploy-artifacts/admin; sudo rm -rf /tmp/deploy-artifacts/admin/build; sudo tar xzf /tmp/$tarName -C /tmp/deploy-artifacts; sudo bash /tmp/ec2-apply-artifacts.sh admin"
   } else {
-    $remote = "set -e; sudo mkdir -p /tmp/deploy-artifacts; sudo rm -rf /tmp/deploy-artifacts/$Service; sudo tar xzf /tmp/$tarName -C /tmp/deploy-artifacts; sudo bash /opt/app/deploy/ec2-apply-artifacts.sh $Service"
+    $remote = "set -e; sudo mkdir -p /tmp/deploy-artifacts; sudo rm -rf /tmp/deploy-artifacts/$Service; sudo tar xzf /tmp/$tarName -C /tmp/deploy-artifacts; sudo bash /tmp/ec2-apply-artifacts.sh $Service"
   }
   Invoke-Ssh -RemoteCommand $remote
 }

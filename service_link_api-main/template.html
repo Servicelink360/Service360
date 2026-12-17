@@ -133,6 +133,31 @@
             border: 1px solid rgba(255, 255, 255, 0.28);
         }
 
+        /* Incident WHS: severity colour only on the pill, never the whole title bar */
+        .title-bar .report-severity.report-severity--low {
+            background: #ecfdf5;
+            color: #047857;
+            border-color: #a7f3d0;
+            opacity: 1;
+        }
+        .title-bar .report-severity.report-severity--medium {
+            background: #fffbeb;
+            color: #b45309;
+            border-color: #fcd34d;
+            opacity: 1;
+        }
+        .title-bar .report-severity.report-severity--high,
+        .title-bar .report-severity.report-severity--critical {
+            background: #fef2f2;
+            color: #b91c1c;
+            border-color: #fca5a5;
+            opacity: 1;
+        }
+        .title-bar .report-severity.report-severity--default {
+            background: rgba(255, 255, 255, 0.22);
+            color: #fff;
+        }
+
         .audit-scorecard-wrap {
             margin: 0 0 12px;
             break-inside: avoid;
@@ -575,6 +600,294 @@
 
         .a-right {
             text-align: right;
+        }
+
+        /* —— Incident Report: exactly 2 A4 pages (mockup) —— */
+        .container--incident .logo { height: 48px; }
+        .container--incident .header {
+            margin-bottom: 6px;
+            padding-bottom: 6px;
+        }
+        .container--incident .header-contact { font-size: 9.5px; line-height: 1.35; }
+        .container--incident .header-contact .company { font-size: 11px; margin-bottom: 1px; }
+        .container--incident .title-bar {
+            padding: 9px 12px;
+            margin-bottom: 8px;
+            border-radius: 8px;
+        }
+        .container--incident .title-bar .report-title { font-size: 15px; }
+        .container--incident .title-bar .report-date,
+        .container--incident .title-bar .report-severity {
+            font-size: 10px;
+            padding: 3px 8px;
+        }
+
+        .tcontent.tcontent--incident {
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
+            background: transparent;
+            overflow: visible;
+        }
+
+        .inc-layout { display: block; }
+
+        .inc-page--1 {
+            page-break-after: always;
+            break-after: page;
+        }
+
+        .inc-page--2 {
+            page-break-before: avoid;
+            break-before: avoid;
+        }
+
+        .inc-row {
+            display: flex;
+            gap: 7px;
+            margin-bottom: 7px;
+            align-items: stretch;
+        }
+
+        .inc-row > .inc-card,
+        .inc-row > .inc-col {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+
+        .inc-row--half > .inc-card--half {
+            flex: 0 0 calc(50% - 4px);
+            max-width: calc(50% - 4px);
+        }
+
+        .inc-col {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .inc-card {
+            background: #f3faf5;
+            border: 1px solid #b7dcc4;
+            border-radius: 8px;
+            overflow: hidden;
+            /* do NOT use break-inside:avoid — it pushes cards and creates a 3rd page */
+        }
+
+        .inc-card--full {
+            width: 100%;
+            margin-bottom: 7px;
+        }
+
+        .inc-card-head {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: #166534;
+            color: #fff;
+            padding: 5px 9px;
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+
+        .inc-card-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            opacity: 0.95;
+            flex-shrink: 0;
+        }
+
+        .inc-card-icon svg {
+            display: block;
+            width: 12px;
+            height: 12px;
+        }
+
+        .inc-card-body {
+            padding: 5px 8px 6px;
+            background: #f6fbf7;
+        }
+
+        .inc-kv {
+            display: flex;
+            gap: 6px;
+            padding: 2px 0;
+            border-bottom: 1px solid #e0efe6;
+            align-items: flex-start;
+        }
+
+        .inc-kv:last-child { border-bottom: none; padding-bottom: 0; }
+
+        .inc-k {
+            width: 38%;
+            flex-shrink: 0;
+            color: #475569;
+            font-size: 9.5px;
+            font-weight: 600;
+            line-height: 1.3;
+            padding-top: 1px;
+        }
+
+        .inc-v {
+            flex: 1;
+            min-width: 0;
+            color: #0f172a;
+            font-size: 10.5px;
+            font-weight: 500;
+            line-height: 1.3;
+            word-break: break-word;
+        }
+
+        .inc-tiles {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0;
+        }
+
+        .inc-tile {
+            width: 50%;
+            box-sizing: border-box;
+            padding: 3px 8px 3px 0;
+        }
+
+        .inc-tile:nth-child(even) { padding-left: 8px; padding-right: 0; }
+
+        .inc-tile .inc-k {
+            width: 100%;
+            margin-bottom: 1px;
+            padding-top: 0;
+            font-size: 9px;
+        }
+
+        .inc-tile .inc-v { font-size: 10.5px; font-weight: 600; }
+
+        .inc-prose {
+            white-space: pre-wrap;
+            font-size: 10.5px;
+            line-height: 1.35;
+            color: #0f172a;
+            font-weight: 500;
+        }
+
+        .inc-layout .muted {
+            color: #94a3b8;
+            font-weight: 400;
+        }
+
+        .inc-layout .pill {
+            padding: 2px 7px;
+            font-size: 10px;
+        }
+
+        .inc-actions {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .inc-actions li {
+            display: flex;
+            gap: 6px;
+            align-items: flex-start;
+            margin: 0 0 4px;
+            font-size: 10.5px;
+            line-height: 1.35;
+        }
+
+        .inc-actions .inc-num {
+            flex-shrink: 0;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #166534;
+            color: #fff;
+            font-size: 9px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-top: 1px;
+        }
+
+        .inc-photos {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .inc-photo {
+            margin: 0;
+            flex: 1 1 100%;
+            background: #fff;
+            border: 1px solid #dbe3ec;
+            border-radius: 6px;
+            overflow: hidden;
+            padding: 3px;
+        }
+
+        .inc-photo img {
+            display: block;
+            width: 100%;
+            height: auto;
+            max-height: 130px;
+            object-fit: contain;
+            object-position: center;
+            border-radius: 3px;
+        }
+
+        .inc-photo--missing {
+            min-height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px;
+        }
+
+        .inc-photos-empty { font-size: 10px; padding: 2px 0; }
+
+        .inc-sign {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 5px;
+            padding: 4px 6px;
+            display: inline-block;
+            max-width: 100%;
+        }
+
+        .inc-sign img {
+            display: block;
+            max-width: 160px;
+            max-height: 56px;
+            object-fit: contain;
+        }
+
+        .inc-page2-chrome {
+            margin-bottom: 6px;
+        }
+
+        .inc-page2-chrome .header {
+            margin-bottom: 6px;
+            padding-bottom: 5px;
+        }
+
+        .inc-page2-chrome .logo { height: 44px; }
+
+        .inc-page2-chrome .title-bar,
+        .inc-continued-bar {
+            margin-bottom: 8px;
+            padding: 8px 12px;
+        }
+
+        .inc-page2-chrome .report-title { font-size: 14px; }
+
+        .inc-videos {
+            margin-top: 4px;
+            font-size: 9.5px;
+            word-break: break-all;
         }
     </style>
 </head>

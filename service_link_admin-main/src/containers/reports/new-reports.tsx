@@ -5,6 +5,7 @@ import { Fieldset } from "@app/components/common/Common.styles";
 import { UploadImageMultilHandle } from "@app/components/common/upload-image-multi";
 import { UsersDiv } from "@app/components/common/container.style";
 import endPoint from "@app/constants/endPoint";
+import urlConfig from "@app/config/site.config";
 import serviceType from "@app/constants/serviceType";
 import { ArrowLeftOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, EyeOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined, MailOutlined, MoreOutlined, SaveOutlined, SearchOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
 import { Link, useHistory, useLocation } from "react-router-dom";
@@ -2641,11 +2642,6 @@ const NewReports: React.FC<{
     return null;
   }, [viewRow, profileType, markingUnreadId, markReportUnread]);
 
-  const viewPdfHref = useMemo(
-    () => (viewRow ? resolveReportPdfHref(getReportPdfField(viewRow)) : ""),
-    [viewRow],
-  );
-
   const openMobilePdf = useCallback((href: string) => {
     if (href) setMobilePdfUrl(href);
   }, []);
@@ -2665,6 +2661,84 @@ const NewReports: React.FC<{
       window.open(href, "_blank", "noopener,noreferrer");
     },
     [isMobilePortrait, openMobilePdf, markReportOpenedForViewer],
+  );
+
+  /** On-demand PDF from DB when no stored pdfFile URL. */
+  const openReportPdfFromDb = useCallback(
+    async (row: any) => {
+      const reportId = +row?.id;
+      if (!Number.isFinite(reportId) || reportId <= 0) return;
+      if (pendingPdfIds.has(reportId)) return;
+      setPendingPdfIds((prev) => {
+        const next = new Set(prev);
+        next.add(reportId);
+        return next;
+      });
+      const hide = message.loading("Generating PDF…", 0);
+      try {
+        void markReportOpenedForViewer(row);
+        const token = localStorage.getItem("id_token") || "";
+        const res = await fetch(
+          `${urlConfig.orderApiURL}${endPoint.USER_TASKS}/${reportId}/pdf`,
+          {
+            method: "GET",
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+        if (!res.ok) {
+          let msg = "Could not generate PDF";
+          try {
+            const body = await res.json();
+            if (body?.message) msg = body.message;
+          } catch {
+            /* ignore */
+          }
+          message.error(msg);
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        if (isMobilePortrait) {
+          openMobilePdf(url);
+        } else {
+          window.open(url, "_blank", "noopener,noreferrer");
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } catch (e) {
+        message.error((e as Error)?.message || "Could not generate PDF");
+      } finally {
+        hide();
+        setPendingPdfIds((prev) => {
+          const next = new Set(prev);
+          next.delete(reportId);
+          return next;
+        });
+      }
+    },
+    [pendingPdfIds, markReportOpenedForViewer, isMobilePortrait, openMobilePdf],
+  );
+
+  const openReportPdf = useCallback(
+    (row: any) => {
+      // Incident / WHS layout is generated on demand — never open a stored legacy table PDF.
+      const forceGenerate =
+        isIncidentReportMode ||
+        String(row?.reportTemplate?.category || row?.category || "")
+          .trim()
+          .toUpperCase() === "INCIDENT" ||
+        /incident/i.test(String(row?.reportTemplate?.name || row?.taskName || ""));
+      if (forceGenerate) {
+        void openReportPdfFromDb(row);
+        return;
+      }
+      const href = resolveReportPdfHref(getReportPdfField(row));
+      if (href) {
+        handleOpenReportPdf(href, row);
+        return;
+      }
+      void openReportPdfFromDb(row);
+    },
+    [handleOpenReportPdf, openReportPdfFromDb, isIncidentReportMode],
   );
 
   useEffect(() => {
@@ -4590,7 +4664,6 @@ const NewReports: React.FC<{
 
   const renderReportActions = useCallback(
     (r: any) => {
-      const pdfHref = resolveReportPdfHref(getReportPdfField(r));
       const menuItems: React.ReactNode[] = [];
 
       if (+profileType !== userType.CUSTOMER && !isDeletedReportTab) {
@@ -4674,27 +4747,22 @@ const NewReports: React.FC<{
 
       return (
         <div className="nr-action-row new-reports-row-actions">
-          {pdfHref ? (
-            <a
-              className="nr-action-btn nr-action-btn--pdf"
-              href={pdfHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open report PDF"
-              title="PDF"
-              onClick={() => {
-                void markReportOpenedForViewer(r);
-              }}
-            >
-              <FilePdfOutlined />
-            </a>
-          ) : pendingPdfIds.has(+r.id) ? (
+          {pendingPdfIds.has(+r.id) ? (
             <button type="button" className="nr-action-btn nr-action-btn--pdf" disabled aria-label="Preparing PDF" title="PDF">
               <FilePdfOutlined />
             </button>
           ) : (
-            <button type="button" className="nr-action-btn nr-action-btn--pdf" disabled aria-label="PDF unavailable" title="PDF">
-              <FilePdfOutlined style={{ opacity: 0.35 }} />
+            <button
+              type="button"
+              className="nr-action-btn nr-action-btn--pdf"
+              aria-label="Open report PDF"
+              title="PDF"
+              onClick={(e) => {
+                e.stopPropagation();
+                openReportPdf(r);
+              }}
+            >
+              <FilePdfOutlined />
             </button>
           )}
           <button
@@ -4732,14 +4800,13 @@ const NewReports: React.FC<{
       deleteReport,
       restoreReport,
       canSoftDeleteReport,
-      markReportOpenedForViewer,
       pendingPdfIds,
+      openReportPdf,
     ],
   );
 
   const renderMobileReportCard = useCallback(
     (r: any) => {
-      const pdfHref = resolveReportPdfHref(getReportPdfField(r));
       const title = formatMobileReportCardTitle(r);
       const submittedLabel = formatReportSubmittedAt(r);
       const highlighted = linkedReportId != null && +r.id === +linkedReportId;
@@ -5066,30 +5133,18 @@ const NewReports: React.FC<{
           </MobileReportCardDetails>
 
           <MobileReportCardActions $dark={mobileUiDark}>
-            {pdfHref ? (
-              <Button
-                size="small"
-                type="default"
-                className={mobileUiDark ? "nr-mobile-btn-dark nr-mobile-pdf-btn" : undefined}
-                icon={<FilePdfOutlined />}
-                style={mobileDarkBtnDefaultStyle}
-                onClick={() => handleOpenReportPdf(pdfHref, r)}
-              >
-                PDF
-              </Button>
-            ) : pendingPdfIds.has(+r.id) ? (
-              <Button
-                size="small"
-                type="default"
-                className={mobileUiDark ? "nr-mobile-btn-dark nr-mobile-pdf-btn" : undefined}
-                icon={<FilePdfOutlined />}
-                style={mobileDarkBtnDefaultStyle}
-                loading
-                disabled
-              >
-                PDF
-              </Button>
-            ) : null}
+            <Button
+              size="small"
+              type="default"
+              className={mobileUiDark ? "nr-mobile-btn-dark nr-mobile-pdf-btn" : undefined}
+              icon={<FilePdfOutlined />}
+              style={mobileDarkBtnDefaultStyle}
+              loading={pendingPdfIds.has(+r.id)}
+              disabled={pendingPdfIds.has(+r.id)}
+              onClick={() => openReportPdf(r)}
+            >
+              PDF
+            </Button>
             <MobileReportCardActionsIcons $dark={mobileUiDark}>
               {renderReportActions(r)}
             </MobileReportCardActionsIcons>
@@ -5109,7 +5164,7 @@ const NewReports: React.FC<{
       markReportUnread,
       mobileUiDark,
       mobileDarkBtnDefaultStyle,
-      handleOpenReportPdf,
+      openReportPdf,
       isIncidentReportMode,
       isPpeReportMode,
       isAssetReportMode,
@@ -5124,37 +5179,23 @@ const NewReports: React.FC<{
     align: "center" as const,
     render: (_: unknown, r: any) => {
       const href = resolveReportPdfHref(getReportPdfField(r));
-      if (!href) {
-        if (pendingPdfIds.has(+r.id)) {
-          return (
-            <Button
-              type="link"
-              size="small"
-              loading
-              disabled
-              icon={<FilePdfOutlined />}
-              aria-label="Preparing PDF"
-              style={tableLinkIconBtnStyle}
-            />
-          );
-        }
-        return <span style={{ color: "#bfbfbf" }}>{EM_DASH}</span>;
-      }
-      const label = reportPdfLinkLabel(r, href);
+      const busy = pendingPdfIds.has(+r.id);
+      const label = href ? reportPdfLinkLabel(r, href) : "Generate PDF";
       return (
-        <Tooltip title={label || "Open or download PDF"}>
+        <Tooltip title={busy ? "Preparing PDF" : label || "Open or download PDF"}>
           <Button
             type="link"
             size="small"
             className="nr-pdf-col-btn"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={label || "Open report PDF"}
+            loading={busy}
+            disabled={busy}
+            aria-label={busy ? "Preparing PDF" : label || "Open report PDF"}
             icon={<FilePdfOutlined />}
             style={tableLinkIconBtnStyle}
-            onClick={() => {
-              void markReportOpenedForViewer(r);
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              openReportPdf(r);
             }}
           />
         </Tooltip>
@@ -6587,16 +6628,17 @@ const NewReports: React.FC<{
                     ? formatSubmittedByRow(viewRow)
                     : formatSubmittedByUserCode(viewRow)}
                 </span>
-                {viewPdfHref ? (
+                {viewRow ? (
                   <div style={{ marginTop: 12 }}>
                     <Typography.Link
                       onClick={(e) => {
                         e.preventDefault();
-                        handleOpenReportPdf(viewPdfHref);
+                        openReportPdf(viewRow);
                       }}
                       style={{ fontSize: 13 }}
                     >
-                      <FilePdfOutlined /> Download PDF
+                      <FilePdfOutlined />{" "}
+                      {pendingPdfIds.has(+viewRow.id) ? "Preparing PDF…" : "Download PDF"}
                     </Typography.Link>
                   </div>
                 ) : null}

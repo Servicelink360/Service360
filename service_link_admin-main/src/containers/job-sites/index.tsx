@@ -443,12 +443,14 @@ const JobSite = (props: IProps) => {
                     }
                 } else if (checkRole("ADMIN") || checkRole("EDIT")) {
                     moreItems.push(
-                        <Menu.Item
-                            key="edit"
-                            icon={<EditOutlined />}
-                            onClick={() => handleOnClick(actionType.UPDATE, row)}
-                        >
-                            Edit
+                        <Menu.Item key="view-detail" icon={<EyeOutlined />}>
+                            <Link
+                                to={"/site-detail?id=" + row.id}
+                                target="_blank"
+                                style={{ color: "inherit" }}
+                            >
+                                View site detail
+                            </Link>
                         </Menu.Item>,
                     );
                 }
@@ -483,16 +485,15 @@ const JobSite = (props: IProps) => {
                 return (
                     <div className="sv-s360-action-row">
                         {!isDeletedTab && (checkRole("ADMIN") || checkRole("EDIT")) ? (
-                            <Tooltip title="View site detail">
-                                <Link
-                                    to={"/site-detail?id=" + row.id}
-                                    target="_blank"
+                            <Tooltip title="Edit">
+                                <button
+                                    type="button"
                                     className="sv-s360-action-btn sv-s360-action-btn--view"
-                                    aria-label="View job site"
-                                    style={{ textDecoration: "none" }}
+                                    aria-label="Edit"
+                                    onClick={() => handleOnClick(actionType.UPDATE, row)}
                                 >
-                                    <EyeOutlined />
-                                </Link>
+                                    <EditOutlined />
+                                </button>
                             </Tooltip>
                         ) : null}
                         {moreItems.length ? (

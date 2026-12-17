@@ -3,7 +3,6 @@ import {
     DeleteOutlined,
     EditOutlined,
     EllipsisOutlined,
-    EyeOutlined,
     FileAddOutlined,
     FileTextOutlined,
     SearchOutlined,
@@ -260,14 +259,14 @@ const Unit: React.FC = () => {
                     return (
                         <div className="sv-s360-action-row">
                             {!isDeletedTab && (checkRole("ADMIN") || checkRole("EDIT")) ? (
-                                <Tooltip title="View / Edit">
+                                <Tooltip title="Edit">
                                     <button
                                         type="button"
                                         className="sv-s360-action-btn sv-s360-action-btn--view"
-                                        aria-label="View service"
+                                        aria-label="Edit"
                                         onClick={() => handleOnClick(actionType.UPDATE, record)}
                                     >
-                                        <EyeOutlined />
+                                        <EditOutlined />
                                     </button>
                                 </Tooltip>
                             ) : null}

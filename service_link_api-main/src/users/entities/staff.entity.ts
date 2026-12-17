@@ -16,8 +16,8 @@ export class Staff  {
     @Column({ name: 'ratings', type: 'varchar', length: 40, nullable: true })
     ratings: string | null
 
-    @Column({ name: 'company_name' })
-    companyName: string
+    @Column({ name: 'company_name', nullable: true })
+    companyName: string | null
 
 }
 

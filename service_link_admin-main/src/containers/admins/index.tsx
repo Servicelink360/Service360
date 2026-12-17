@@ -3,7 +3,7 @@ import {
     CopyOutlined,
     DeleteOutlined,
     EllipsisOutlined,
-    EyeOutlined,
+    EditOutlined,
     FileAddOutlined,
     SearchOutlined,
     TeamOutlined,
@@ -143,11 +143,17 @@ const Index: React.FC = () => {
     const onTableChange = (pagination: any, filters, sorter): void => {
         setPage(pagination.current);
         setLimit(pagination.pageSize);
+        const sortField =
+            sorter?.field ||
+            sorter?.columnKey ||
+            (Array.isArray(sorter) ? sorter[0]?.field || sorter[0]?.columnKey : null) ||
+            "id";
+        const sortOrder = Array.isArray(sorter) ? sorter[0]?.order : sorter?.order;
         handleResetSearch(
             pagination.current,
             pagination.pageSize,
-            sorter?.field ?? "id",
-            sorter?.order ? (sorter?.order === "ascend" ? "ASC" : "DESC") : "DESC",
+            String(sortField || "id"),
+            sortOrder ? (sortOrder === "ascend" ? "ASC" : "DESC") : "DESC",
         );
     };
 
@@ -204,9 +210,32 @@ const Index: React.FC = () => {
                           },
                       },
                   ]
-                : []),
+                : type === userType.STAFF
+                  ? [
+                        {
+                            title: "Customer",
+                            key: "customer",
+                            dataIndex: "customer",
+                            width: 220,
+                            ellipsis: true,
+                            sorter: true,
+                            render: (_text: string, record: any) => {
+                                const name =
+                                    record?.customerLabel ||
+                                    record?.staffInfo?.companyName ||
+                                    record?.companyName ||
+                                    "";
+                                return String(name || "").trim() || "—";
+                            },
+                        },
+                    ]
+                  : []),
             {
                 title: "Status",
+                dataIndex: "status",
+                key: "status",
+                sorter: true,
+                width: 100,
                 render: (_text: string, record: any) => {
                     if (+record.status === 4) {
                         return <StatusTag className="draft">Deleted</StatusTag>;
@@ -216,7 +245,6 @@ const Index: React.FC = () => {
                     }
                     return <StatusTag className="draft">Inactive</StatusTag>;
                 },
-                width: 100,
             },
             {
                 title: "Created by",
@@ -352,14 +380,14 @@ const Index: React.FC = () => {
                     return (
                         <div className="sv-s360-action-row">
                             {!isDeletedTab ? (
-                                <Tooltip title="View / Edit">
+                                <Tooltip title="Edit">
                                     <button
                                         type="button"
                                         className="sv-s360-action-btn sv-s360-action-btn--view"
-                                        aria-label="View / Edit"
+                                        aria-label="Edit"
                                         onClick={() => handleOnClick(actionType.UPDATE, record)}
                                     >
-                                        <EyeOutlined />
+                                        <EditOutlined />
                                     </button>
                                 </Tooltip>
                             ) : null}
@@ -601,6 +629,7 @@ const Index: React.FC = () => {
                         loadingAction={loadingAction}
                         data={row}
                         roles={roles}
+                        companies={companies}
                         modalType={modalType}
                         isSuccess={success}
                     />

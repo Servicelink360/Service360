@@ -13,6 +13,7 @@ apply_api() {
   echo "=== apply API dist ==="
   docker cp "${dir}/dist/." "${API_CONTAINER}:/usr/src/app/dist/"
   [ -f "${dir}/template.html" ] && docker cp "${dir}/template.html" "${API_CONTAINER}:/usr/src/app/template.html"
+  [ -f "${dir}/template-incident.html" ] && docker cp "${dir}/template-incident.html" "${API_CONTAINER}:/usr/src/app/template-incident.html"
   docker restart "${API_CONTAINER}"
   echo "=== API live ==="
 }

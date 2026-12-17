@@ -2122,12 +2122,28 @@ export class UserTasksService {
     try {
       const taskId = +id;
       const data = await this.userTasksRepository.findOne({ where: { id: taskId } });
-      if (!data || data.type !== 'CUSTOM') {
+      if (!data) {
         return errorCode.NOT_FOUND;
       }
 
       const userId = +userInfo.userId;
       const type = +userInfo.type;
+
+      // Schedule / assignment tasks (DYNAMIC, FIXED, …) — admin only, back to Pending.
+      if (data.type !== 'CUSTOM') {
+        if (type !== userType.ADMIN) {
+          return errorCode.CAN_NOT_DELETE;
+        }
+        if (+data.status !== dJobStatus.DELETED) {
+          return errorCode.NOT_FOUND;
+        }
+        data.status = dJobStatus.PENDING;
+        data.clearedAt = null;
+        data.updatedBy = userId;
+        data.updatedAt = new Date();
+        await this.userTasksRepository.save(data);
+        return errorCode.SUCCESS;
+      }
 
       if (type === userType.CUSTOMER) {
         if (

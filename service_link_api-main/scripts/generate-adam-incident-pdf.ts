@@ -25,12 +25,14 @@ async function main() {
   if (!resolvedTaskId) {
     // Prefer latest Adam sample incident if no id passed.
     const latest = await client.query(
-      `SELECT id FROM user_tasks
-       WHERE type = 'CUSTOM' AND report_template_id = 82 AND staff_id = 140
-         AND task_name ILIKE 'Incident Report - sample (Adam)%'
-       ORDER BY id DESC LIMIT 1`,
+      `SELECT ut.id FROM user_tasks ut
+       JOIN report_templates rt ON rt.id = ut.report_template_id
+       WHERE ut.type = 'CUSTOM'
+         AND UPPER(COALESCE(rt.category, '')) = 'INCIDENT'
+         AND (ut.task_name ILIKE '%incident%' OR rt.name ILIKE '%incident%')
+       ORDER BY ut.id DESC LIMIT 1`,
     );
-    if (!latest.rows.length) throw new Error('No Adam sample incident found. Pass TASK_ID.');
+    if (!latest.rows.length) throw new Error('No incident report found. Pass TASK_ID.');
     resolvedTaskId = Number(latest.rows[0].id);
   }
 

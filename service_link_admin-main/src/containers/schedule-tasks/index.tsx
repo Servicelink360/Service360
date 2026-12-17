@@ -17,7 +17,7 @@ import Layout from "@app/components/layout/Layout";
 import { dateFormat, dateTimeFormat, pageData } from "@app/config/data.config";
 import urlConfig from "@app/config/site.config";
 import { FaultMedia, isFaultVideoUrl } from "@app/components/report-faults/fault-media";
-import { Button, Col, Form, Image, Modal, Tag, Row, Popconfirm, Tooltip, message } from "antd";
+import { Button, Col, Form, Image, Modal, Tag, Row, Popconfirm, Tabs, Tooltip, message } from "antd";
 import moment from "moment";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -38,6 +38,7 @@ import { notification } from "../../components";
 import UserTaskModal from "@app/components/schedule-tasks/user-job-create-report";
 import TaskModal from "@app/components/schedule-tasks";
 import { checkRole } from "../../library/helpers/utility";
+import "../shared/directory-s360.css";
 import "../staff-my-tasks/staff-my-tasks.css";
 import "../assets/asset-register.css";
 
@@ -95,6 +96,7 @@ const scheduleStatusTag = (status: number) => {
     }
     if (status === dJobStatus.INPROGRESS) return <Tag color="#F44336">In progress</Tag>;
     if (status === dJobStatus.COMPLETED) return <Tag color="#4caf50">Completed</Tag>;
+    if (status === dJobStatus.DELETED) return <Tag>Deleted</Tag>;
     return <Tag>—</Tag>;
 };
 
@@ -119,6 +121,19 @@ const TaskToday: React.FC = () => {
     const [page, setPage] = useState(pageData);
     const [date, setDate] = useState(new Date());
     const [pdfBusyId, setPdfBusyId] = useState<number | null>(null);
+    const [registerListTab, setRegisterListTab] = useState<'active' | 'deleted'>('active');
+    const [deletedCount, setDeletedCount] = useState(0);
+
+    const profile = useMemo(() => {
+        try {
+            const raw = localStorage.getItem('profile');
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
+    }, []);
+    const canCreate = !!(profile && +profile.type === userType.ADMIN);
+    const isDeletedTab = canCreate && registerListTab === 'deleted';
 
     const openTaskPdfFromDb = useCallback(async (taskId: number) => {
         if (!taskId) return;
@@ -171,18 +186,54 @@ const TaskToday: React.FC = () => {
     }, [success]);
 
 
-    const getUserTasks = async (siteId: number, serviceId: string, month: number, year: number, ipage?: number, ilimit?: number) => {
-        // const dataLog = await callAPIAsync(serviceType.COMMON, endPoint.USER_TASKS + "/getAllUserTasksByUserId", 'GET', { siteId: siteId ? siteId : 0, serviceId: serviceId ? serviceId : '', month, year })
-        // if (dataLog.data) {
-        //     setItems(dataLog.data.rows)
-        // }
-        dispatch(actions.getData({ siteId: siteId ? siteId : 0, serviceId: serviceId ? serviceId : '', month, year, page: ipage ? ipage : page, limit: ilimit ? ilimit : limit }));
-    }
-    useEffect(() => {
+    const getUserTasks = async (
+        siteId: number,
+        serviceId: string,
+        month: number,
+        year: number,
+        ipage?: number,
+        ilimit?: number,
+        listTab: 'active' | 'deleted' = registerListTab,
+    ) => {
+        dispatch(
+            actions.getData({
+                siteId: siteId ? siteId : 0,
+                serviceId: serviceId ? serviceId : '',
+                month,
+                year,
+                page: ipage ? ipage : page,
+                limit: ilimit ? ilimit : limit,
+                ...(listTab === 'deleted' ? { status: 'deleted' } : {}),
+            }),
+        );
+    };
 
-
-    }, [])
-
+    const loadDeletedCount = useCallback(async () => {
+        if (!canCreate) {
+            setDeletedCount(0);
+            return;
+        }
+        const siteId = form.getFieldValue('siteId');
+        const serviceId = form.getFieldValue('serviceId');
+        const res = await callAPIAsync(
+            serviceType.COMMON,
+            `${endPoint.USER_TASKS}/getCountUserTasksByUserId`,
+            'GET',
+            {
+                siteId: siteId ? siteId : 0,
+                serviceId: serviceId ? serviceId : '',
+                month: +moment(date).format('MM'),
+                year: +moment(date).format('YYYY'),
+                status: 'deleted',
+            },
+        );
+        if (res?.code === 1) {
+            const n = typeof res.data === 'number' ? res.data : +(res?.data?.count ?? 0);
+            setDeletedCount(Number.isFinite(n) ? n : 0);
+        } else {
+            setDeletedCount(0);
+        }
+    }, [canCreate, date, form]);
 
     useEffect(() => {
         getFilter()
@@ -196,12 +247,37 @@ const TaskToday: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
+    useEffect(() => {
+        if (canCreate) void loadDeletedCount();
+    }, [canCreate, loadDeletedCount, success, registerListTab]);
+
+    const restoreTask = async (taskId: number) => {
+        const res = await callAPIAsync(
+            serviceType.COMMON,
+            `${endPoint.USER_TASKS}/${taskId}/restore`,
+            'PATCH',
+            {},
+        );
+        if (res?.code !== 1) {
+            message.error(res?.message || 'Could not restore task');
+            return;
+        }
+        message.success('Task restored');
+        const siteId = form.getFieldValue('siteId');
+        const serviceId = form.getFieldValue('serviceId');
+        void getUserTasks(
+            siteId,
+            serviceId,
+            +moment(date).format('MM'),
+            +moment(date).format('YYYY'),
+            page,
+            limit,
+            registerListTab,
+        );
+        void loadDeletedCount();
+    };
+
     let userColumn = [];
-    const profileRaw = localStorage.getItem('profile');
-    let profile = null;
-    if (profileRaw) {
-        profile = JSON.parse(profileRaw)
-    }
 
     if (profile && profile.type === userType.STAFF) {
         userColumn = [{
@@ -268,13 +344,41 @@ const TaskToday: React.FC = () => {
     };
     const actionColumn = profile && profile.type !== userType.ADMIN ? [] : [{
         title: intl.formatMessage({ id: "table.column.action" }),
-        width: 160,
+        width: isDeletedTab ? 120 : 160,
         fixed: "right",
         align: 'center',
         dataIndex: "action",
         render: (text: string, record: any) => {
             if (record.type !== 'DYNAMIC')
                 return "";
+            if (isDeletedTab) {
+                return (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                        <Tooltip title="Restore">
+                            <Popconfirm
+                                title="Restore this task to Schedule?"
+                                okText="Restore"
+                                cancelText={intl.formatMessage({ id: "button.No" })}
+                                placement="topRight"
+                                onConfirm={() => void restoreTask(+record.id)}
+                            >
+                                <Button type="link" icon={<UndoOutlined />} aria-label="Restore task" />
+                            </Popconfirm>
+                        </Tooltip>
+                        <Popconfirm
+                            title="Permanently delete this task?"
+                            okText="Delete permanently"
+                            cancelText={intl.formatMessage({ id: "button.No" })}
+                            placement="topRight"
+                            onConfirm={() => {
+                                dispatch(actions.saveInto({ id: record?.id }, actionType.DELETE, false));
+                            }}
+                        >
+                            <button className="btnDelete"><DeleteOutlined /></button>
+                        </Popconfirm>
+                    </div>
+                );
+            }
             return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
                 <Tooltip title="View">
                     <ButtonMR
@@ -337,8 +441,15 @@ const TaskToday: React.FC = () => {
                     </Tooltip>
                 ) : null}
                 <Popconfirm
-                    title={intl.formatMessage({ id: "notification.confirm_delete", })}
-                    okText={intl.formatMessage({ id: "button.Yes" })}
+                    title={
+                        <div>
+                            <div>Move this task to Deleted?</div>
+                            <div style={{ marginTop: 6, fontSize: 12, color: '#6b7280' }}>
+                                You can restore or permanently delete it later from the Deleted tab.
+                            </div>
+                        </div>
+                    }
+                    okText="Move to Deleted"
                     cancelText={intl.formatMessage({ id: "button.No" })}
                     placement="topRight"
                     onConfirm={(e) => {
@@ -406,14 +517,17 @@ const TaskToday: React.FC = () => {
             dataIndex: "status",
             width: 100,
             render: (text: string, row: any) => {
-                if (row.status === dJobStatus.NEW)
+                if (+row.status === dJobStatus.NEW)
                     return <Tag style={{ cursor: 'pointer' }} color="gray">New</Tag>
-                if (row.status === dJobStatus.PENDING)
+                if (+row.status === dJobStatus.PENDING)
                     return <Tag style={{ cursor: 'pointer' }} color="#ffc107">Pending</Tag>
-                else if (row.status === dJobStatus.INPROGRESS)
+                if (+row.status === dJobStatus.INPROGRESS)
                     return <Tag style={{ cursor: 'pointer' }} color="#F44336">In progress</Tag>
-                else
+                if (+row.status === dJobStatus.DELETED)
+                    return <Tag style={{ cursor: 'pointer' }} color="default">Deleted</Tag>
+                if (+row.status === dJobStatus.COMPLETED)
                     return <Tag style={{ cursor: 'pointer' }} color="#4caf50">Completed</Tag>
+                return <Tag>—</Tag>
             },
         }
     ].concat(actionColumn)), [actionColumn, userColumn]);
@@ -435,7 +549,6 @@ const TaskToday: React.FC = () => {
         dispatch(actions.getDataInit(payload));
     }, [dispatch]);
 
-    const canCreate = profile && +profile.type === userType.ADMIN;
     const metrics: [string, number, string][] = [
         ["Showing", +count || 0, ""],
     ];
@@ -453,7 +566,7 @@ const TaskToday: React.FC = () => {
                             <p>Plan and assign site tasks by month, job site and service</p>
                         </div>
                     </div>
-                    {canCreate ? (
+                    {canCreate && !isDeletedTab ? (
                         <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
                             <FileAddOutlined /> New
                         </button>
@@ -486,7 +599,7 @@ const TaskToday: React.FC = () => {
 
                 <section className="ast-panel">
                     <div className="ast-toolbar">
-                        <h2>Schedule</h2>
+                        <h2>{isDeletedTab ? 'Deleted' : 'Schedule'}</h2>
                         <div className="ast-tools">
                             <button
                                 type="button"
@@ -495,13 +608,36 @@ const TaskToday: React.FC = () => {
                             >
                                 <SearchOutlined /> Search
                             </button>
-                            {canCreate ? (
-                                <button type="button" className="ast-primary" onClick={() => handleOnClick(actionType.ADD)}>
-                                    <FileAddOutlined /> New
-                                </button>
-                            ) : null}
                         </div>
                     </div>
+
+                    {canCreate ? (
+                        <Tabs
+                            className="sv-s360-tabs"
+                            activeKey={registerListTab}
+                            onChange={(key) => {
+                                const next = key as 'active' | 'deleted';
+                                setRegisterListTab(next);
+                                setPage(pageData);
+                                const siteId = form.getFieldValue('siteId');
+                                const serviceId = form.getFieldValue('serviceId');
+                                void getUserTasks(
+                                    siteId,
+                                    serviceId,
+                                    +moment(date).format('MM'),
+                                    +moment(date).format('YYYY'),
+                                    pageData,
+                                    limit,
+                                    next,
+                                );
+                                void loadDeletedCount();
+                            }}
+                            items={[
+                                { key: 'active', label: 'Schedule' },
+                                { key: 'deleted', label: `Deleted (${deletedCount})` },
+                            ]}
+                        />
+                    ) : null}
 
                     <Form form={form} layout="vertical" style={{ marginBottom: 12 }}>
                         <Row gutter={[12, 8]}>

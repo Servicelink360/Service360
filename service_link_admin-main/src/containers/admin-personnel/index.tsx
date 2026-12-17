@@ -5,7 +5,6 @@ import {
   DeleteOutlined,
   EditOutlined,
   EllipsisOutlined,
-  EyeOutlined,
   FileAddOutlined,
   SearchOutlined,
   TeamOutlined,
@@ -212,14 +211,14 @@ const AdminPersonnelPage: React.FC = () => {
                   align: 'right' as const,
                   render: (_: unknown, row: PersonnelRow) => (
                     <div className="sv-s360-action-row">
-                      <Tooltip title="View / Edit">
+                      <Tooltip title="Edit">
                         <button
                           type="button"
                           className="sv-s360-action-btn sv-s360-action-btn--view"
-                          aria-label="Edit personnel"
+                          aria-label="Edit"
                           onClick={() => openEdit(row)}
                         >
-                          <EyeOutlined />
+                          <EditOutlined />
                         </button>
                       </Tooltip>
                       <Dropdown
