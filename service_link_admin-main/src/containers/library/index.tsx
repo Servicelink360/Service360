@@ -25,7 +25,7 @@ import {
   UnorderedListOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Button, Checkbox, Input, Modal, Popconfirm, Tooltip, message } from 'antd';
+import { Button, Checkbox, Input, Modal, Popconfirm, Progress, Tooltip, message } from 'antd';
 import axios from 'axios';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './library.css';
@@ -74,20 +74,30 @@ type DropNode =
   | { kind: 'file'; file: File }
   | { kind: 'folder'; name: string; children: DropNode[] };
 
-async function collectDropTree(transfer: DataTransfer): Promise<DropNode[]> {
+async function collectDropTree(transfer: DataTransfer, onFound?: (files: number, folders: number) => void): Promise<DropNode[]> {
   const entries = Array.from(transfer.items || [])
     .map((item) => (typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null))
     .filter(Boolean);
   if (!entries.length) {
-    return Array.from(transfer.files || []).map((file) => ({ kind: 'file' as const, file }));
+    const files = Array.from(transfer.files || []).map((file) => ({ kind: 'file' as const, file }));
+    onFound?.(files.length, 0);
+    return files;
   }
+
+  let foundFiles = 0;
+  let foundFolders = 0;
+  const noteFound = () => onFound?.(foundFiles, foundFolders);
 
   const readEntry = async (entry: any): Promise<DropNode | null> => {
     if (entry.isFile) {
       const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+      foundFiles += 1;
+      noteFound();
       return { kind: 'file', file };
     }
     if (entry.isDirectory) {
+      foundFolders += 1;
+      noteFound();
       const children: DropNode[] = [];
       const nested = await readAllDirectoryEntries(entry.createReader());
       for (const child of nested) {
@@ -105,6 +115,18 @@ async function collectDropTree(transfer: DataTransfer): Promise<DropNode[]> {
     if (node) nodes.push(node);
   }
   return nodes;
+}
+
+function countDropNodes(nodes: DropNode[]): { files: number; folders: number } {
+  return nodes.reduce((total, node) => {
+    if (node.kind === 'file') return { files: total.files + 1, folders: total.folders };
+    const nested = countDropNodes(node.children);
+    return { files: total.files + nested.files, folders: total.folders + nested.folders + 1 };
+  }, { files: 0, folders: 0 });
+}
+
+function dropHasFolder(nodes: DropNode[]) {
+  return nodes.some((node) => node.kind === 'folder');
 }
 
 function formatSize(bytes?: number | null) {
@@ -234,6 +256,8 @@ const LibraryPage: React.FC = () => {
   const [usage, setUsage] = useState('');
   const [maxFileMb, setMaxFileMb] = useState(25);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [dropBusy, setDropBusy] = useState(false);
+  const [dropProgress, setDropProgress] = useState({ percent: 0, label: '', detail: '' });
   const [renameItem, setRenameItem] = useState<LibraryItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [destination, setDestination] = useState<{ mode: 'move' | 'copy' | 'restore'; ids: number[] } | null>(null);
@@ -387,7 +411,11 @@ const LibraryPage: React.FC = () => {
     else if (folderId) await openFolder(folderId, false);
   };
 
-  const uploadFilesTo = async (parentId: number, fileList: File[]) => {
+  const uploadFilesTo = async (
+    parentId: number,
+    fileList: File[],
+    onFileProgress?: (info: { fileName: string; fileIndex: number; fileCount: number; filePercent: number }) => void,
+  ) => {
     const ready: File[] = [];
     const maxBytes = maxFileMb * 1024 * 1024;
     for (const file of fileList) {
@@ -403,17 +431,41 @@ const LibraryPage: React.FC = () => {
         return false;
       }
     }
-    for (let index = 0; index < ready.length; index += 40) {
-      const batch = ready.slice(index, index + 40);
+    const batchSize = onFileProgress ? 1 : 40;
+    for (let index = 0; index < ready.length; index += batchSize) {
+      const batch = ready.slice(index, index + batchSize);
       const form = new FormData();
       form.append('parentId', String(parentId));
       batch.forEach((file) => form.append('files', file, file.name));
-      const res: any = await callAPIUploadAsync(serviceType.COMMON, 'v1/library/files', 'POST', form);
+      const batchBytes = batch.reduce((sum, file) => sum + file.size, 0);
+      onFileProgress?.({
+        fileName: batch[0]?.name || '',
+        fileIndex: index,
+        fileCount: ready.length,
+        filePercent: 0,
+      });
+      const res: any = await callAPIUploadAsync(serviceType.COMMON, 'v1/library/files', 'POST', form, onFileProgress ? {
+        uploadFileSize: batchBytes,
+        onUploadProgress: (filePercent: number) => {
+          onFileProgress({
+            fileName: batch[0]?.name || '',
+            fileIndex: index,
+            fileCount: ready.length,
+            filePercent,
+          });
+        },
+      } : null);
       if (res?.code !== 1) {
         message.error(res?.message || 'Upload failed');
         return false;
       }
       if (res.data?.errors?.length) message.warning(res.data.errors[0].message);
+      onFileProgress?.({
+        fileName: batch[0]?.name || '',
+        fileIndex: index + batch.length,
+        fileCount: ready.length,
+        filePercent: 100,
+      });
     }
     return true;
   };
@@ -428,14 +480,44 @@ const LibraryPage: React.FC = () => {
     await loadUsage();
   };
 
-  const placeDroppedNodes = async (parentId: number, nodes: DropNode[]): Promise<boolean> => {
+  const placeDroppedNodes = async (
+    parentId: number,
+    nodes: DropNode[],
+    tracker?: { files: number; folders: number; doneFiles: number; doneFolders: number; folderName: string },
+  ): Promise<boolean> => {
+    const report = (detail: string, filePartial = 0) => {
+      if (!tracker) return;
+      const total = tracker.files + tracker.folders;
+      const done = tracker.doneFiles + tracker.doneFolders + filePartial;
+      const percent = total ? Math.min(99, Math.round((done / total) * 100)) : 0;
+      setDropProgress({
+        percent,
+        label: tracker.folderName ? `Uploading ${tracker.folderName}` : 'Uploading dropped items',
+        detail,
+      });
+    };
+
     const files = nodes.filter((node): node is { kind: 'file'; file: File } => node.kind === 'file').map((node) => node.file);
     if (files.length) {
-      const uploaded = await uploadFilesTo(parentId, files);
+      const startDone = tracker?.doneFiles || 0;
+      const uploaded = await uploadFilesTo(parentId, files, tracker ? (info) => {
+        const completedInThisCall = Math.min(files.length, info.fileIndex);
+        tracker.doneFiles = startDone + completedInThisCall;
+        const partial = info.filePercent < 100 ? info.filePercent / 100 : 0;
+        const current = Math.min(tracker.files, tracker.doneFiles + (info.filePercent < 100 ? 1 : 0));
+        report(
+          tracker.files
+            ? `${current} of ${tracker.files} files${info.fileName ? ` · ${info.fileName}` : ''}`
+            : info.fileName,
+          partial,
+        );
+      } : undefined);
       if (!uploaded) return false;
+      if (tracker) tracker.doneFiles = startDone + files.length;
     }
     for (const node of nodes) {
       if (node.kind !== 'folder') continue;
+      report(`Creating folder ${node.name}`);
       const created: any = await callAPIAsync(serviceType.COMMON, 'v1/library/folders', 'POST', {
         parentId,
         name: node.name,
@@ -444,7 +526,8 @@ const LibraryPage: React.FC = () => {
         message.error(created?.message || `Could not create ${node.name}`);
         return false;
       }
-      const placed = await placeDroppedNodes(Number(created.data.id), node.children);
+      if (tracker) tracker.doneFolders += 1;
+      const placed = await placeDroppedNodes(Number(created.data.id), node.children, tracker);
       if (!placed) return false;
     }
     return true;
@@ -608,15 +691,51 @@ const LibraryPage: React.FC = () => {
     event.preventDefault();
     setDragOver(false);
     if (event.dataTransfer.types?.includes('Files')) {
-      if (!folderId || tab === 'deleted') return;
-      const dropped = await collectDropTree(event.dataTransfer);
-      if (!dropped.length) {
-        message.error('No files or folders found in that drop');
-        return;
+      if (!folderId || tab === 'deleted' || dropBusy) return;
+      setDropBusy(true);
+      setDropProgress({ percent: 0, label: 'Reading dropped folder', detail: 'Please keep this page open.' });
+      try {
+        const dropped = await collectDropTree(event.dataTransfer, (files, folders) => {
+          setDropProgress({
+            percent: 0,
+            label: folders ? 'Reading dropped folder' : 'Reading dropped files',
+            detail: `${files} file${files === 1 ? '' : 's'}${folders ? ` · ${folders} folder${folders === 1 ? '' : 's'}` : ''} found`,
+          });
+        });
+        if (!dropped.length) {
+          message.error('No files or folders found in that drop');
+          return;
+        }
+        const counts = countDropNodes(dropped);
+        const folderName = dropHasFolder(dropped)
+          ? (dropped.find((node) => node.kind === 'folder') as { kind: 'folder'; name: string }).name
+          : '';
+        setDropProgress({
+          percent: 0,
+          label: folderName ? `Uploading ${folderName}` : 'Uploading dropped files',
+          detail: `${counts.files} file${counts.files === 1 ? '' : 's'}${counts.folders ? ` · ${counts.folders} folder${counts.folders === 1 ? '' : 's'}` : ''}`,
+        });
+        const placed = await placeDroppedNodes(folderId, dropped, {
+          files: counts.files,
+          folders: counts.folders,
+          doneFiles: 0,
+          doneFolders: 0,
+          folderName,
+        });
+        if (placed) {
+          setDropProgress({
+            percent: 100,
+            label: folderName ? `${folderName} uploaded` : 'Upload complete',
+            detail: `${counts.files} file${counts.files === 1 ? '' : 's'}`,
+          });
+        }
+        await openFolder(folderId, false);
+        await loadUsage();
+        if (placed) await new Promise((resolve) => window.setTimeout(resolve, 700));
+      } finally {
+        setDropBusy(false);
+        setDropProgress({ percent: 0, label: '', detail: '' });
       }
-      await placeDroppedNodes(folderId, dropped);
-      await openFolder(folderId, false);
-      await loadUsage();
       return;
     }
     const targetId = Number((event.target as HTMLElement).closest('[data-folder-id]')?.getAttribute('data-folder-id'));
@@ -790,7 +909,7 @@ const LibraryPage: React.FC = () => {
 
           <div
             className={`s360-library-drop${dragOver ? ' is-over' : ''}`}
-            onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+            onDragOver={(event) => { event.preventDefault(); if (!dropBusy) setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(event) => void onDrop(event)}
           >
@@ -1175,6 +1294,24 @@ const LibraryPage: React.FC = () => {
             ))}
           </div>
         ) : null}
+
+        <Modal
+          open={dropBusy}
+          title={dropProgress.label || 'Uploading'}
+          footer={null}
+          closable={false}
+          maskClosable={false}
+          keyboard={false}
+        >
+          <div className="s360-library-progress">
+            <Progress
+              percent={dropProgress.percent}
+              status={dropProgress.percent >= 100 ? 'success' : 'active'}
+              strokeColor="#146438"
+            />
+            <p>{dropProgress.detail || 'Please keep this page open until finished.'}</p>
+          </div>
+        </Modal>
 
         <Modal
           open={uploadOpen}

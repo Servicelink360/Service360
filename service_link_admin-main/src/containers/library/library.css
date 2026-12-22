@@ -177,6 +177,12 @@
   background: #e5f3ea;
 }
 
+.s360-library-progress p {
+  margin: 10px 0 0;
+  color: #5d7268;
+  font-size: 13px;
+}
+
 .s360-library-table {
   width: 100%;
   border-collapse: collapse;
