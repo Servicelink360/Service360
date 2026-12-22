@@ -117,6 +117,20 @@ export class LibraryController {
 
   @AdminLibrary()
   @Roles(userType.ADMIN)
+  @Post('from-report')
+  async copyReport(
+    @Res() res,
+    @Body() body: { reportId?: number; fileName?: string },
+    @Request() req,
+  ) {
+    return customHttpCode(
+      res,
+      await this.library.copyUserTaskReport(req.user as IUserInfo, Number(body?.reportId), body?.fileName),
+    );
+  }
+
+  @AdminLibrary()
+  @Roles(userType.ADMIN)
   @Post('files')
   @UseInterceptors(FastifyFilesInterceptor('files', 40, { storage: memoryStorage() }))
   async upload(

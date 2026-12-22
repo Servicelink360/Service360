@@ -6,7 +6,8 @@ import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { DataSource, EntityManager } from 'typeorm';
-import { getPrivateRoot } from '../paths';
+import { getPrivateRoot, getPublicRoot } from '../paths';
+import { UserTasksService } from '../user-tasks/user-tasks.service';
 import { errorCode } from '../constants/errorCode';
 import { userType } from '../constants/user';
 import { IErrorData } from '../interfaces/IErrorData';
@@ -72,6 +73,7 @@ export class LibraryService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly organisations: OrganisationContextService,
     private readonly storage: LibraryStorageService,
+    private readonly userTasks: UserTasksService,
   ) {}
 
   async root(user: IUserInfo): Promise<IErrorData> {
@@ -268,6 +270,61 @@ export class LibraryService {
         mimetype: safeExt === 'png' ? 'image/png' : safeExt === 'webp' ? 'image/webp' : 'image/jpeg',
         buffer,
       }]);
+    } catch (error) {
+      return this.fail(error);
+    }
+  }
+
+  async copyUserTaskReport(user: IUserInfo, reportIdRaw: number, fileNameRaw?: string): Promise<IErrorData> {
+    const actor = await this.actor(user);
+    const reportId = Number(reportIdRaw);
+    if (!Number.isInteger(reportId) || reportId < 1) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'Choose a report' };
+    }
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT ut.id, ut.pdf_file AS "pdfFile", rt.category, rt.name AS "templateName"
+         FROM user_tasks ut
+         LEFT JOIN report_templates rt ON rt.id = ut.report_template_id
+         WHERE ut.id = $1
+         LIMIT 1`,
+        [reportId],
+      );
+      const report = rows?.[0];
+      if (!report?.id) return { ...errorCode.NOT_FOUND, message: 'Report not found' };
+
+      const incident =
+        String(report.category || '').trim().toUpperCase() === 'INCIDENT' ||
+        /incident/i.test(String(report.templateName || ''));
+      let buffer = incident ? null : await this.readReportPdfBuffer(String(report.pdfFile || ''));
+      if (!buffer || buffer.slice(0, 5).toString('latin1') !== '%PDF-') {
+        const generated = await this.userTasks.generatePdfFromDatabase(user, reportId);
+        const raw = generated?.data?.buffer;
+        buffer = raw ? (Buffer.isBuffer(raw) ? raw : Buffer.from(raw)) : null;
+      }
+      if (!buffer?.length || buffer.slice(0, 5).toString('latin1') !== '%PDF-') {
+        return { ...errorCode.EXCEPTION, message: 'Could not read the report PDF' };
+      }
+
+      const requested = String(fileNameRaw || '').replace(/[\\/]/g, ' ').trim() || `Report ${reportId}.pdf`;
+      const withExt = requested.toLowerCase().endsWith('.pdf') ? requested : `${requested}.pdf`;
+      const root = await this.ensureRoot(actor);
+      const folderId = await this.ensureNamedFolder(user, root.id, 'Reports');
+      const fileName = await this.nextAvailableFileName(actor, folderId, this.safeName(withExt));
+      const uploaded = await this.uploadFiles(user, folderId, [{
+        originalname: fileName,
+        mimetype: 'application/pdf',
+        buffer,
+      }]);
+      if (uploaded?.code !== 1) return uploaded;
+      return {
+        ...errorCode.SUCCESS,
+        data: {
+          folderName: 'Reports',
+          fileName,
+          uploaded: uploaded.data?.uploaded || [],
+        },
+      };
     } catch (error) {
       return this.fail(error);
     }
@@ -1039,6 +1096,29 @@ export class LibraryService {
       if (!(await this.nameTaken(manager, actor, parentId, candidate))) return candidate;
     }
     throw new Error('Could not create a folder name');
+  }
+
+  private async readReportPdfBuffer(pdfFile: string): Promise<Buffer | null> {
+    const src = String(pdfFile || '').trim();
+    if (!src) return null;
+    const fileName = (src.split(/[?#]/)[0].split('/').pop() || '').trim();
+    if (/^report_\d{10,}\.pdf$/i.test(fileName)) {
+      try {
+        const local = await fs.readFile(join(getPublicRoot(), 'pdf', fileName));
+        if (local?.length) return local;
+      } catch {
+        /* stored remotely */
+      }
+    }
+    if (!/^https?:\/\//i.test(src)) return null;
+    try {
+      const response = await fetch(src);
+      if (!response.ok) return null;
+      const buffer = Buffer.from(await response.arrayBuffer());
+      return buffer.length ? buffer : null;
+    } catch {
+      return null;
+    }
   }
 
   private async downloadRemoteFile(url: string): Promise<Buffer> {

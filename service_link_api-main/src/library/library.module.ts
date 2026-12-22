@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
 import { OrganisationsModule } from '../organisations/organisations.module';
+import { UserTasksModule } from '../user-tasks/user-tasks.module';
 import { LibraryActivity } from './entities/library-activity.entity';
 import { LibraryFileVersion } from './entities/library-file-version.entity';
 import { LibraryItem } from './entities/library-item.entity';
@@ -14,6 +15,7 @@ import { LibraryStorageService } from './library-storage.service';
   imports: [
     AuthModule,
     OrganisationsModule,
+    UserTasksModule,
     TypeOrmModule.forFeature([
       LibraryItem,
       LibraryFileVersion,

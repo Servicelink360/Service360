@@ -10,7 +10,7 @@ import serviceType from "@app/constants/serviceType";
 import { ArrowLeftOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, EyeOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined, MailOutlined, MoreOutlined, SaveOutlined, SearchOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { callAPIAsync } from "../../library/helpers/api";
-import { copyFileToLibrary, fetchAuthorizedBlob, librarySafeFileName } from "@app/library/helpers/copyToLibrary";
+import { librarySafeFileName } from "@app/library/helpers/copyToLibrary";
 import { getStaffLocationDetailed } from "@app/library/helpers/geolocation";
 import { Button, Checkbox, Col, DatePicker, Divider, Dropdown, Empty, Form, Image, Input, InputNumber, Menu, message, Modal, Pagination, Popconfirm, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import * as FileSaver from "file-saver";
@@ -2724,14 +2724,15 @@ const NewReports: React.FC<{
     if (!Number.isFinite(reportId) || reportId <= 0) return;
     const hide = message.loading("Copying to Library…", 0);
     try {
-      const blob = await fetchAuthorizedBlob(`${endPoint.USER_TASKS}/${reportId}/pdf`);
       const title = buildReportDisplayTitle(row) || formatReportTemplateName(row) || `Report ${reportId}`;
-      const copied = await copyFileToLibrary({
-        blob,
-        fileName: librarySafeFileName(`${title} ${reportId}`, "pdf"),
-        folderName: "Reports",
+      const fileName = librarySafeFileName(`${title} ${reportId}`, "pdf");
+      const res: any = await callAPIAsync(serviceType.COMMON, "v1/library/from-report", "POST", {
+        reportId,
+        fileName,
       });
-      message.success(`Copied to Library / ${copied.folderName} / ${copied.fileName}`);
+      if (res?.code !== 1) throw new Error(res?.message || "Could not copy to Library");
+      const savedName = res?.data?.fileName || res?.data?.uploaded?.[0]?.name || fileName;
+      message.success(`Copied to Library / Reports / ${savedName}`);
     } catch (e) {
       message.error((e as Error)?.message || "Could not copy to Library");
     } finally {
