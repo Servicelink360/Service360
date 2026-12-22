@@ -5,6 +5,7 @@
 
 # Logs and local artifacts
 **/log/
+**/private/
 *.log
 admin-artifact.tar.gz
 **/public/pdf/legacy/

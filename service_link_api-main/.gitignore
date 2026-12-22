@@ -44,6 +44,9 @@ Thumbs.db
 .env.localdb
 .env.local
 
+# Private Library objects (not web-accessible)
+private/
+
 # Large media files
 *.mp4
 *.tiff

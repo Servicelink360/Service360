@@ -114,6 +114,8 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.ensureMonthlyReportEdits();
     await this.ensureFieldPhotos();
     await this.ensureMeetings();
+    await this.ensureOrganisationTables();
+    await this.ensureLibraryTables();
     await this.ensureReportTemplateSiteFields();
     await this.applyRenameDepartmentsToServices();
 
@@ -3685,6 +3687,223 @@ export class PostgresSchemaPatchService implements OnModuleInit {
       this.logger.warn(
         `sites.dropdown_sort_order patch: ${(e as Error).message}`,
       );
+    }
+  }
+
+  /** Subscriber organisation foundation used by Library. Not a customer company. */
+  private async ensureOrganisationTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.organisations (
+          id SERIAL PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          slug VARCHAR(120) NOT NULL,
+          status VARCHAR(32) NOT NULL DEFAULT 'active',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS organisations_slug_uq
+        ON public.organisations (LOWER(slug));
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.organisation_memberships (
+          id SERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          user_id INTEGER NOT NULL REFERENCES public.users(id),
+          org_role VARCHAR(32) NOT NULL DEFAULT 'member',
+          status VARCHAR(32) NOT NULL DEFAULT 'active',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (organisation_id, user_id)
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS organisation_memberships_user_idx
+        ON public.organisation_memberships (user_id, status);
+      `);
+      await this.dataSource.query(`
+        INSERT INTO public.organisations (name, slug, status)
+        SELECT
+          COALESCE(
+            NULLIF(TRIM((
+              SELECT setting_value FROM public.settings
+              WHERE setting_key = 'COMPANY_NAME'
+              LIMIT 1
+            )), ''),
+            'Servicelink'
+          ),
+          'servicelink',
+          'active'
+        WHERE NOT EXISTS (SELECT 1 FROM public.organisations);
+      `);
+      await this.dataSource.query(`
+        INSERT INTO public.organisation_memberships (organisation_id, user_id, org_role, status)
+        SELECT o.id, u.id,
+          CASE WHEN u.type = 3 THEN 'admin' ELSE 'member' END,
+          'active'
+        FROM public.users u
+        CROSS JOIN public.organisations o
+        WHERE o.slug = 'servicelink'
+          AND COALESCE(u.status, 0) <> 4
+          AND NOT EXISTS (
+            SELECT 1 FROM public.organisation_memberships m
+            WHERE m.organisation_id = o.id AND m.user_id = u.id
+          );
+      `);
+      this.logger.log('organisations and memberships ensured');
+    } catch (e) {
+      this.logger.warn(`organisations patch: ${(e as Error).message}`);
+    }
+  }
+
+  private async ensureLibraryTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_items (
+          id SERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          parent_id INTEGER NULL REFERENCES public.library_items(id),
+          name VARCHAR(255) NOT NULL,
+          item_type VARCHAR(16) NOT NULL,
+          mime_type VARCHAR(127) NULL,
+          size_bytes BIGINT NULL,
+          storage_key VARCHAR(512) NULL,
+          created_by INTEGER NOT NULL,
+          updated_by INTEGER NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ NULL,
+          deleted_by INTEGER NULL,
+          original_parent_id INTEGER NULL,
+          deletion_batch_id UUID NULL,
+          CONSTRAINT library_items_type_chk CHECK (item_type IN ('folder', 'file')),
+          CONSTRAINT library_items_not_self_chk CHECK (parent_id IS DISTINCT FROM id)
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS library_items_active_name_uq
+        ON public.library_items (
+          organisation_id,
+          COALESCE(parent_id, 0),
+          LOWER(name)
+        )
+        WHERE deleted_at IS NULL;
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_items_parent_idx
+        ON public.library_items (organisation_id, parent_id, deleted_at);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_items_deleted_idx
+        ON public.library_items (organisation_id, deleted_at);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_items_batch_idx
+        ON public.library_items (organisation_id, deletion_batch_id);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_items_name_idx
+        ON public.library_items (organisation_id, LOWER(name));
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.library_items
+        ADD COLUMN IF NOT EXISTS content_text TEXT NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.library_items
+        ADD COLUMN IF NOT EXISTS content_index_version INTEGER NOT NULL DEFAULT 0;
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_file_versions (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          item_id INTEGER NOT NULL REFERENCES public.library_items(id),
+          version_no INTEGER NOT NULL,
+          storage_key VARCHAR(512) NOT NULL,
+          mime_type VARCHAR(127) NOT NULL,
+          size_bytes BIGINT NOT NULL,
+          checksum_sha256 CHAR(64) NULL,
+          created_by INTEGER NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (item_id, version_no)
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_file_versions_key_idx
+        ON public.library_file_versions (organisation_id, storage_key);
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_activity (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          user_id INTEGER NOT NULL,
+          item_id INTEGER NULL,
+          action VARCHAR(32) NOT NULL,
+          details JSONB NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_activity_org_idx
+        ON public.library_activity (organisation_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_activity_item_idx
+        ON public.library_activity (organisation_id, item_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_permissions (
+          id SERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          item_id INTEGER NOT NULL REFERENCES public.library_items(id),
+          principal_type VARCHAR(16) NOT NULL,
+          principal_id INTEGER NOT NULL,
+          access VARCHAR(16) NOT NULL,
+          created_by INTEGER NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_storage_cleanup (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          storage_key VARCHAR(512) NOT NULL,
+          last_error TEXT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_settings (
+          organisation_id INTEGER PRIMARY KEY REFERENCES public.organisations(id),
+          max_file_mb INTEGER NOT NULL DEFAULT 25,
+          storage_quota_bytes BIGINT NOT NULL DEFAULT 5368709120,
+          allowed_types JSONB NOT NULL DEFAULT '["pdf","word","excel","powerpoint","images","zip","text","opendocument"]'::jsonb,
+          deleted_retention VARCHAR(16) NOT NULL DEFAULT 'never',
+          updated_by INTEGER NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT library_settings_retention_chk CHECK (deleted_retention IN ('never', '7', '30', '90', '365'))
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.library_settings_audit (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          user_id INTEGER NOT NULL,
+          previous_values JSONB NOT NULL,
+          new_values JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS library_settings_audit_org_idx
+        ON public.library_settings_audit (organisation_id, created_at DESC);
+      `);
+      this.logger.log('library tables ensured');
+    } catch (e) {
+      this.logger.warn(`library tables patch: ${(e as Error).message}`);
     }
   }
 }

@@ -48,6 +48,8 @@ import { ToolboxModule } from './toolbox/toolbox.module';
 import { MonthlyReportsModule } from './monthly-reports/monthly-reports.module';
 import { FieldPhotosModule } from './field-photos/field-photos.module';
 import { MeetingsModule } from './meetings/meetings.module';
+import { OrganisationsModule } from './organisations/organisations.module';
+import { LibraryModule } from './library/library.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -125,6 +127,8 @@ import { MeetingsModule } from './meetings/meetings.module';
     MonthlyReportsModule,
     FieldPhotosModule,
     MeetingsModule,
+    OrganisationsModule,
+    LibraryModule,
   ],
   controllers: [DeployStatusController],
   providers: [

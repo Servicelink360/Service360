@@ -18,6 +18,7 @@ import {
   FileSearchOutlined,
   FileTextOutlined,
   FormOutlined,
+  FolderOutlined,
   GoldOutlined,
   GroupOutlined,
   HistoryOutlined,
@@ -100,6 +101,8 @@ export function SidebarIcon({ name }: { name?: string }) {
       return <AccountBookOutlined />;
     case "icon-consumables":
       return <ShoppingOutlined />;
+    case "icon-library":
+      return <FolderOutlined />;
     case "icon-tasks":
       return <CheckSquareOutlined />;
     case "icon-my-tasks":

@@ -43,7 +43,7 @@ declare const module;
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ bodyLimit: 50 * 1024 * 1024 }),
+    new FastifyAdapter({ bodyLimit: 64 * 1024 * 1024 }),
     {
       logger: ['log', 'error', 'warn', 'debug'],
     }
@@ -55,7 +55,7 @@ async function bootstrap() {
   const fastifyInstance = app.getHttpAdapter().getInstance();
   fastifyInstance.addContentTypeParser(
     'multipart/form-data',
-    { bodyLimit: 50 * 1024 * 1024 },
+    { bodyLimit: 64 * 1024 * 1024 },
     (_req: any, _payload: any, done: (err: Error | null, body?: unknown) => void) => {
       done(null);
     },

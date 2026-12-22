@@ -31,3 +31,12 @@ export function getPublicRoot(): string {
   const projectRoot = findPackageRoot(__dirname);
   return join(projectRoot, 'public');
 }
+
+/** Private Library files. Never served by `/public/upload/`. */
+export function getPrivateRoot(): string {
+  const cwdPrivate = join(process.cwd(), 'private');
+  if (existsSync(join(process.cwd(), 'package.json'))) {
+    return cwdPrivate;
+  }
+  return join(findPackageRoot(__dirname), 'private');
+}

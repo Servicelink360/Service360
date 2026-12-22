@@ -58,6 +58,8 @@ const LEAF_ICONS: Record<string, string> = {
 	admins: 'icon-admin',
 	roles: 'icon-master',
 	settings: 'icon-system',
+	'admin-settings': 'icon-system',
+	'library-storage': 'icon-system',
 	'asset-register': 'icon-asset',
 };
 
@@ -95,6 +97,14 @@ export const adminNavGroups: NavGroupDef[] = [
 		section: 'workspace',
 		icon: 'icon-users',
 		keys: ['directory'],
+	},
+	{
+		id: 'nav-library',
+		label: 'sidebar.navLibrary',
+		color: '#7dcea0',
+		section: 'workspace',
+		icon: 'icon-library',
+		keys: ['library'],
 	},
 	{
 		id: 'nav-reports',
@@ -519,6 +529,11 @@ const options: option[] = [
 		],
 	},
 	{
+		key: 'library',
+		label: 'sidebar.library',
+		leftIcon: 'icon-library',
+	},
+	{
 		key: 'report',
 		label: 'sidebar.report',
 		leftIcon: 'icon-reports',
@@ -629,6 +644,16 @@ const options: option[] = [
 				key: 'settings',
 				label: 'sidebar.organisation',
 			},
+			{
+				key: 'admin-settings',
+				label: 'sidebar.adminSettings',
+				children: [
+					{
+						key: 'library-storage',
+						label: 'sidebar.libraryStorage',
+					},
+				],
+			},
 		],
 	},
 	{
@@ -704,6 +729,10 @@ const hashOptions: hashOption[] = [
 	{
 		key: 'settings',
 		label: 'sidebar.organisation',
+	},
+	{
+		key: 'library-storage',
+		label: 'sidebar.libraryStorage',
 	},
 	{
 		key: 'how-to',
@@ -821,6 +850,10 @@ const hashOptions: hashOption[] = [
 	{
 		key: 'ppe-management',
 		label: 'sidebar.ppeManagement',
+	},
+	{
+		key: 'library',
+		label: 'sidebar.library',
 	},
 ];
 
