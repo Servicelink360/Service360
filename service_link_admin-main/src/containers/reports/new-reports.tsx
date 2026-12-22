@@ -7,9 +7,10 @@ import { UsersDiv } from "@app/components/common/container.style";
 import endPoint from "@app/constants/endPoint";
 import urlConfig from "@app/config/site.config";
 import serviceType from "@app/constants/serviceType";
-import { ArrowLeftOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, EyeOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined, MailOutlined, MoreOutlined, SaveOutlined, SearchOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, BankOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, EyeOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined, MailOutlined, MoreOutlined, SaveOutlined, SearchOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { callAPIAsync } from "../../library/helpers/api";
+import { copyFileToLibrary, fetchAuthorizedBlob, librarySafeFileName } from "@app/library/helpers/copyToLibrary";
 import { getStaffLocationDetailed } from "@app/library/helpers/geolocation";
 import { Button, Checkbox, Col, DatePicker, Divider, Dropdown, Empty, Form, Image, Input, InputNumber, Menu, message, Modal, Pagination, Popconfirm, Progress, Row, Select, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import * as FileSaver from "file-saver";
@@ -2718,6 +2719,26 @@ const NewReports: React.FC<{
     [pendingPdfIds, markReportOpenedForViewer, isMobilePortrait, openMobilePdf],
   );
 
+  const copyReportToLibrary = useCallback(async (row: any) => {
+    const reportId = +row?.id;
+    if (!Number.isFinite(reportId) || reportId <= 0) return;
+    const hide = message.loading("Copying to Library…", 0);
+    try {
+      const blob = await fetchAuthorizedBlob(`${endPoint.USER_TASKS}/${reportId}/pdf`);
+      const title = buildReportDisplayTitle(row) || formatReportTemplateName(row) || `Report ${reportId}`;
+      const copied = await copyFileToLibrary({
+        blob,
+        fileName: librarySafeFileName(`${title} ${reportId}`, "pdf"),
+        folderName: "Reports",
+      });
+      message.success(`Copied to Library / ${copied.folderName} / ${copied.fileName}`);
+    } catch (e) {
+      message.error((e as Error)?.message || "Could not copy to Library");
+    } finally {
+      hide();
+    }
+  }, []);
+
   const openReportPdf = useCallback(
     (row: any) => {
       // Incident / WHS layout is generated on demand — never open a stored legacy table PDF.
@@ -4678,6 +4699,17 @@ const NewReports: React.FC<{
           </Menu.Item>,
         );
       }
+      if (isAdminUser) {
+        menuItems.push(
+          <Menu.Item
+            key="copy-library"
+            icon={<CopyOutlined />}
+            onClick={() => void copyReportToLibrary(r)}
+          >
+            Copy to Library
+          </Menu.Item>,
+        );
+      }
       if ((+profileType === userType.CUSTOMER || +profileType === userType.ADMIN) && !isDeletedReportTab) {
         menuItems.push(
           <Menu.Item key="email" className="nr-more-email" icon={<MailOutlined />}>
@@ -4802,6 +4834,7 @@ const NewReports: React.FC<{
       canSoftDeleteReport,
       pendingPdfIds,
       openReportPdf,
+      copyReportToLibrary,
     ],
   );
 

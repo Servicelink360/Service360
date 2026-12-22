@@ -20,6 +20,7 @@ import endPoint from '../../constants/endPoint';
 import serviceType from '../../constants/serviceType';
 import { userType } from '../../constants/statusUser';
 import { callAPIAsync } from '../../library/helpers/api';
+import { copyFileToLibrary, fetchAuthorizedBlob, librarySafeFileName } from '@app/library/helpers/copyToLibrary';
 import '../marketing/monthlyReport.css';
 import '../shared/directory-s360.css';
 import { resolveReportPdfHref } from '../reports/new-reports-display-utils';
@@ -138,6 +139,43 @@ export default function MonthlyReportPage() {
       }
     },
     [isAdmin],
+  );
+
+  const copyMonthlyToLibrary = useCallback(
+    async (row: CustomerRow) => {
+      const hide = message.loading('Copying to Library…', 0);
+      try {
+        const res = await callAPIAsync(serviceType.COMMON, endPoint.MONTHLY_REPORTS, 'GET', {
+          companyId: row.companyId,
+          month: row.month,
+        });
+        if (res?.code !== 1 || !res.data) {
+          throw new Error(res?.message || 'Could not open the monthly report');
+        }
+        const draft = mergeMonthlyDraft(buildMonthlyDraft(res.data), res.data.edit);
+        const pdf = await callAPIAsync(serviceType.COMMON, `${endPoint.MONTHLY_REPORTS}/pdf`, 'POST', {
+          companyId: row.companyId,
+          month: row.month,
+          body: draft,
+        });
+        const href = resolveReportPdfHref(pdf?.data?.url);
+        if (pdf?.code !== 1 || !href) {
+          throw new Error(pdf?.message || 'Could not create the PDF');
+        }
+        const blob = await fetchAuthorizedBlob(href);
+        const copied = await copyFileToLibrary({
+          blob,
+          fileName: librarySafeFileName(`Monthly report ${row.name} ${row.period || row.month}`, 'pdf'),
+          folderName: 'Reports',
+        });
+        message.success(`Copied to Library / ${copied.folderName} / ${copied.fileName}`);
+      } catch (e) {
+        message.error((e as Error)?.message || 'Could not copy to Library');
+      } finally {
+        hide();
+      }
+    },
+    [],
   );
 
   const loadCustomers = useCallback(async () => {
@@ -464,6 +502,17 @@ export default function MonthlyReportPage() {
             >
               Edit
             </Menu.Item>,
+            ...(isAdmin
+              ? [
+                  <Menu.Item
+                    key="copy-library"
+                    icon={<CopyOutlined />}
+                    onClick={() => void copyMonthlyToLibrary(row)}
+                  >
+                    Copy to Library
+                  </Menu.Item>,
+                ]
+              : []),
             <Menu.Item
               key="copy"
               icon={<CopyOutlined />}
@@ -495,6 +544,17 @@ export default function MonthlyReportPage() {
           );
         } else {
           moreItems.push(
+            ...(isAdmin
+              ? [
+                  <Menu.Item
+                    key="copy-library"
+                    icon={<CopyOutlined />}
+                    onClick={() => void copyMonthlyToLibrary(row)}
+                  >
+                    Copy to Library
+                  </Menu.Item>,
+                ]
+              : []),
             <Menu.Item key="restore" icon={<UndoOutlined />}>
               <Popconfirm
                 title="Restore this report to the Reports list?"

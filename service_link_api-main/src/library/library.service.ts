@@ -238,6 +238,41 @@ export class LibraryService {
     return { ...errorCode.SUCCESS, data: { uploaded, errors } };
   }
 
+  async copyFieldPhoto(user: IUserInfo, photoIdRaw: number): Promise<IErrorData> {
+    const actor = await this.actor(user);
+    const photoId = Number(photoIdRaw);
+    if (!Number.isInteger(photoId) || photoId < 1) {
+      return { ...errorCode.VALIDATION_ERROR, message: 'Choose a photo' };
+    }
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT id, file_url AS url, created_at AS "createdAt"
+         FROM public.field_photos
+         WHERE id = $1
+         LIMIT 1`,
+        [photoId],
+      );
+      const photo = rows?.[0];
+      if (!photo?.url) return { ...errorCode.NOT_FOUND, message: 'Photo not found' };
+      const buffer = await this.downloadRemoteFile(String(photo.url));
+      const root = await this.ensureRoot(actor);
+      const folderId = await this.ensureNamedFolder(user, root.id, 'Camera');
+      const original = String(photo.url).split(/[?#]/)[0].split('/').pop() || `camera-${photoId}.jpg`;
+      const ext = (original.split('.').pop() || 'jpg').toLowerCase();
+      const safeExt = ['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? (ext === 'jpeg' ? 'jpg' : ext) : 'jpg';
+      const stamp = photo.createdAt ? new Date(photo.createdAt).toISOString().slice(0, 19).replace(/[:T]/g, '-') : String(photoId);
+      const baseName = this.safeName(`Camera ${photoId} ${stamp}.${safeExt}`);
+      const fileName = await this.nextAvailableFileName(actor, folderId, baseName);
+      return this.uploadFiles(user, folderId, [{
+        originalname: fileName,
+        mimetype: safeExt === 'png' ? 'image/png' : safeExt === 'webp' ? 'image/webp' : 'image/jpeg',
+        buffer,
+      }]);
+    } catch (error) {
+      return this.fail(error);
+    }
+  }
+
   async addVersion(
     user: IUserInfo,
     id: number,
@@ -1004,6 +1039,57 @@ export class LibraryService {
       if (!(await this.nameTaken(manager, actor, parentId, candidate))) return candidate;
     }
     throw new Error('Could not create a folder name');
+  }
+
+  private async downloadRemoteFile(url: string): Promise<Buffer> {
+    const src = String(url || '').trim();
+    if (!/^https?:\/\//i.test(src)) throw new Error('Photo could not be read');
+    const response = await fetch(src);
+    if (!response.ok) throw new Error('Photo could not be read');
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (!buffer.length) throw new Error('The file is empty');
+    return buffer;
+  }
+
+  private async ensureNamedFolder(user: IUserInfo, parentId: number, name: string): Promise<number> {
+    const actor = await this.actor(user);
+    const existing = await this.dataSource.query(
+      `SELECT id FROM library_items
+       WHERE organisation_id = $1 AND parent_id = $2 AND item_type = 'folder'
+         AND deleted_at IS NULL AND LOWER(name) = LOWER($3)
+       LIMIT 1`,
+      [actor.organisationId, parentId, name],
+    );
+    if (existing?.[0]?.id) return Number(existing[0].id);
+    const created = await this.createFolder(user, { parentId, name });
+    if (created?.code === 1 && created?.data?.id) return Number(created.data.id);
+    const again = await this.dataSource.query(
+      `SELECT id FROM library_items
+       WHERE organisation_id = $1 AND parent_id = $2 AND item_type = 'folder'
+         AND deleted_at IS NULL AND LOWER(name) = LOWER($3)
+       LIMIT 1`,
+      [actor.organisationId, parentId, name],
+    );
+    if (again?.[0]?.id) return Number(again[0].id);
+    throw new Error(created?.message || `Could not create ${name} in Library`);
+  }
+
+  private async nextAvailableFileName(actor: Actor, parentId: number, fileName: string): Promise<string> {
+    const taken = await this.dataSource.query(
+      `SELECT LOWER(name) AS name FROM library_items
+       WHERE organisation_id = $1 AND parent_id = $2 AND deleted_at IS NULL`,
+      [actor.organisationId, parentId],
+    );
+    const names = new Set((taken || []).map((row: { name: string }) => String(row.name || '')));
+    if (!names.has(fileName.toLowerCase())) return fileName;
+    const dot = fileName.lastIndexOf('.');
+    const stem = dot > 0 ? fileName.slice(0, dot) : fileName;
+    const ext = dot > 0 ? fileName.slice(dot) : '';
+    for (let i = 2; i < 1000; i += 1) {
+      const candidate = `${stem} (${i})${ext}`;
+      if (!names.has(candidate.toLowerCase())) return candidate;
+    }
+    return `${stem} ${Date.now()}${ext}`;
   }
 
   private async uniqueName(manager: EntityManager, actor: Actor, parentId: number | null, base: string): Promise<string> {

@@ -110,6 +110,13 @@ export class LibraryController {
 
   @AdminLibrary()
   @Roles(userType.ADMIN)
+  @Post('from-field-photo')
+  async copyFieldPhoto(@Res() res, @Body() body: { photoId?: number }, @Request() req) {
+    return customHttpCode(res, await this.library.copyFieldPhoto(req.user as IUserInfo, Number(body?.photoId)));
+  }
+
+  @AdminLibrary()
+  @Roles(userType.ADMIN)
   @Post('files')
   @UseInterceptors(FastifyFilesInterceptor('files', 40, { storage: memoryStorage() }))
   async upload(

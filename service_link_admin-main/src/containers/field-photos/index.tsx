@@ -1,4 +1,4 @@
-import { CameraOutlined, DeleteOutlined, MobileOutlined, CloudOutlined } from '@ant-design/icons';
+import { CameraOutlined, CopyOutlined, DeleteOutlined, MobileOutlined, CloudOutlined, MoreOutlined } from '@ant-design/icons';
 import Layout from '@app/components/layout/Layout';
 import endPoint from '@app/constants/endPoint';
 import serviceType from '@app/constants/serviceType';
@@ -6,7 +6,8 @@ import { userType } from '@app/constants/statusUser';
 import { callAPIAsync } from '@app/library/helpers/api';
 import { saveCapturedPhotoInApp, type CameraSaveTarget } from '@app/library/helpers/field-camera';
 import { deletePhonePhoto, listPhonePhotos } from '@app/library/helpers/phone-photos';
-import { Empty, Image, message, Popconfirm, Spin } from 'antd';
+import { Dropdown, Empty, Image, Menu, message, Popconfirm, Spin } from 'antd';
+import { copyFileToLibrary, extensionFromBlob, fetchAuthorizedBlob, librarySafeFileName } from '@app/library/helpers/copyToLibrary';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import CameraSaveChoice from './CameraSaveChoice';
@@ -73,20 +74,70 @@ function isSameSydneyDay(iso: string, now = new Date()) {
   return day === today;
 }
 
+async function copyPhotoToLibrary(options: { url: string; when: string; name?: string; photoId?: number }) {
+  const hide = message.loading('Copying to Library…', 0);
+  try {
+    if (options.photoId) {
+      const res: any = await callAPIAsync(serviceType.COMMON, 'v1/library/from-field-photo', 'POST', {
+        photoId: options.photoId,
+      });
+      if (res?.code !== 1) throw new Error(res?.message || 'Could not copy to Library');
+      const uploaded = res.data?.uploaded?.[0];
+      message.success(`Copied to Library / Camera / ${uploaded?.name || 'photo'}`);
+      return;
+    }
+    const blob = await fetchAuthorizedBlob(options.url);
+    const ext = extensionFromBlob(blob, /\.png(\?|$)/i.test(options.url) ? 'png' : 'jpg');
+    const stamp = String(options.when || '').replace(/[/:]/g, '-');
+    const copied = await copyFileToLibrary({
+      blob,
+      fileName: librarySafeFileName(['Camera', options.name, stamp].filter(Boolean).join(' '), ext),
+      folderName: 'Camera',
+    });
+    message.success(`Copied to Library / ${copied.folderName} / ${copied.fileName}`);
+  } catch (error: any) {
+    message.error(error?.message || 'Could not copy to Library');
+  } finally {
+    hide();
+  }
+}
+
 function PhotoCard({
   url,
   name,
   when,
   address,
+  photoId,
+  canCopyToLibrary,
   onDelete,
 }: {
   url: string;
   name?: string;
   when: string;
   address?: string;
+  photoId?: number;
+  canCopyToLibrary?: boolean;
   onDelete: () => void;
 }) {
   const { street, coords } = splitAddressStamp(address);
+  const moreItems = [
+    ...(canCopyToLibrary
+      ? [
+          <Menu.Item
+            key="copy-library"
+            icon={<CopyOutlined />}
+            onClick={() => void copyPhotoToLibrary({ url, when, name, photoId })}
+          >
+            Copy to Library
+          </Menu.Item>,
+        ]
+      : []),
+    <Menu.Item key="delete" icon={<DeleteOutlined />} danger>
+      <Popconfirm title="Delete this photo?" okText="Delete" cancelText="Cancel" onConfirm={onDelete}>
+        <span>Delete</span>
+      </Popconfirm>
+    </Menu.Item>,
+  ];
   return (
     <article className="fp-card">
       <div className="fp-card__media">
@@ -104,11 +155,16 @@ function PhotoCard({
           {street ? <div className="fp-card__line">{street}</div> : null}
           {coords ? <div className="fp-card__coords">{coords}</div> : null}
         </div>
-        <Popconfirm title="Delete this photo?" okText="Delete" cancelText="Cancel" onConfirm={onDelete}>
-          <button type="button" className="fp-card__delete" aria-label="Delete photo">
-            <DeleteOutlined />
+        <Dropdown
+          overlay={<Menu>{moreItems}</Menu>}
+          trigger={['click']}
+          placement="bottomRight"
+          getPopupContainer={() => document.body}
+        >
+          <button type="button" className="fp-card__more" aria-label="More actions" title="More">
+            <MoreOutlined />
           </button>
-        </Popconfirm>
+        </Dropdown>
       </div>
     </article>
   );
@@ -303,6 +359,8 @@ const FieldPhotosPage: React.FC = () => {
                           name={isAdmin ? photo.takenBy || 'Staff' : undefined}
                           when={formatSydney(photo.createdAt)}
                           address={photo.address}
+                          photoId={photo.id}
+                          canCopyToLibrary={isAdmin}
                           onDelete={() => void removePhoto(photo.id)}
                         />
                       ))}
@@ -321,6 +379,7 @@ const FieldPhotosPage: React.FC = () => {
                         key={photo.id}
                         url={photo.url}
                         when={formatSydney(photo.createdAt)}
+                        canCopyToLibrary={isAdmin}
                         onDelete={() => void removePhone(photo.id)}
                       />
                     ))}

@@ -1,6 +1,7 @@
 ﻿/* eslint-disable react-hooks/rules-of-hooks, react-hooks/exhaustive-deps */
 import {
     ArrowLeftOutlined,
+    CopyOutlined,
     DeleteOutlined,
     EditOutlined,
     EyeOutlined,
@@ -52,6 +53,7 @@ import { checkRole } from "../../library/helpers/utility";
 import endPoint from "../../constants/endPoint";
 import serviceType from "../../constants/serviceType";
 import { callAPIAsync } from "../../library/helpers/api";
+import { copyFileToLibrary, fetchAuthorizedBlob, librarySafeFileName } from "@app/library/helpers/copyToLibrary";
 import { reportFaultSender, reportFaultStatus, userType } from "../../constants/statusUser";
 import moment from "moment";
 import { Link } from "react-router-dom";
@@ -597,6 +599,28 @@ const ReportFaults: React.FC = () => {
         [markFaultOpenedForViewer],
     );
 
+    const copyFaultToLibrary = useCallback(async (record: any) => {
+        const faultId = reportFaultIdOf(record);
+        if (!faultId) return;
+        const hide = message.loading("Copying to Library…", 0);
+        try {
+            const blob = await fetchAuthorizedBlob(`${endPoint.REPORT_FAULTS}/${faultId}/pdf`);
+            const title = [record?.issue || record?.subject || "Fault", record?.siteName, `#${faultId}`]
+                .filter(Boolean)
+                .join(" ");
+            const copied = await copyFileToLibrary({
+                blob,
+                fileName: librarySafeFileName(title, "pdf"),
+                folderName: "Reports",
+            });
+            message.success(`Copied to Library / ${copied.folderName} / ${copied.fileName}`);
+        } catch (e) {
+            message.error((e as Error)?.message || "Could not copy to Library");
+        } finally {
+            hide();
+        }
+    }, []);
+
     const openFaultPdf = useCallback(async (record: any) => {
         const faultId = reportFaultIdOf(record);
         if (!faultId) return;
@@ -875,6 +899,13 @@ const ReportFaults: React.FC = () => {
                     <Link to={`/messages?reportFaultId=${faultId}`} style={{ color: "inherit" }}>
                         Message
                     </Link>
+                </Menu.Item>,
+            );
+        }
+        if (+profile?.type === userType.ADMIN) {
+            moreItems.push(
+                <Menu.Item key="copy-library" icon={<CopyOutlined />} onClick={() => void copyFaultToLibrary(record)}>
+                    Copy to Library
                 </Menu.Item>,
             );
         }
