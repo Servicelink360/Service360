@@ -144,6 +144,11 @@
   font-size: 20px;
 }
 
+.nr-s360 .nr-s360-metric-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
 .nr-s360 .nr-s360-metric--green .nr-s360-metric-icon {
   background: #e5f3ea;
   color: var(--nr-green);
@@ -457,6 +462,8 @@
 
 .nr-read-chip svg {
   flex-shrink: 0;
+  width: 20px;
+  height: 20px;
 }
 
 .nr-read-chip-text {

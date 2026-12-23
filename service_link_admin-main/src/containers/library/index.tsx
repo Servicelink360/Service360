@@ -7,8 +7,12 @@ import {
   AppstoreOutlined,
   ArrowLeftOutlined,
   ArrowRightOutlined,
+  ArrowUpOutlined,
+  CopyOutlined,
+  DatabaseOutlined,
   DeleteOutlined,
   DownloadOutlined,
+  ExportOutlined,
   EyeOutlined,
   FileExcelOutlined,
   FileImageOutlined,
@@ -20,13 +24,18 @@ import {
   FolderFilled,
   FolderOpenOutlined,
   FolderOutlined,
+  InfoCircleOutlined,
   MoreOutlined,
+  PlusOutlined,
+  ReloadOutlined,
   SearchOutlined,
+  SettingOutlined,
   UnorderedListOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import { Button, Checkbox, Input, Modal, Popconfirm, Progress, Tooltip, message } from 'antd';
 import axios from 'axios';
+import mammoth from 'mammoth';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './library.css';
 
@@ -45,7 +54,24 @@ type LibraryItem = {
   matchSnippet?: string;
 };
 
-const isMobile = () => typeof window !== 'undefined' && window.innerWidth < 768;
+type PreviewState = {
+  name: string;
+  kind: 'pdf' | 'image' | 'docx';
+  url?: string;
+  html?: string;
+};
+
+function canPreview(item: LibraryItem) {
+  if (item.itemType !== 'file') return false;
+  const name = item.name.toLowerCase();
+  return name.endsWith('.pdf') || /\.(png|jpe?g|webp)$/.test(name) || name.endsWith('.docx');
+}
+
+type MenuAction = {
+  label: string;
+  run: () => void | Promise<void>;
+  separatorBefore?: boolean;
+};
 
 /** Chrome blocks XMLHttpRequest from reading some dropped File handles (net::ERR_ACCESS_DENIED). Copy the bytes first. */
 async function materializeFile(file: File): Promise<File> {
@@ -74,12 +100,40 @@ type DropNode =
   | { kind: 'file'; file: File }
   | { kind: 'folder'; name: string; children: DropNode[] };
 
-async function collectDropTree(transfer: DataTransfer, onFound?: (files: number, folders: number) => void): Promise<DropNode[]> {
-  const entries = Array.from(transfer.items || [])
-    .map((item) => (typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null))
-    .filter(Boolean);
+type DropSnapshot = { entries: any[]; files: File[] };
+
+function dropHasFiles(transfer: DataTransfer | null) {
+  const types = Array.from(transfer?.types || []);
+  return types.includes('Files') || types.includes('application/x-moz-file');
+}
+
+function snapshotDrop(transfer: DataTransfer | null): DropSnapshot {
+  const entries: any[] = [];
+  const items = transfer?.items;
+  if (items) {
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item || (item.kind && item.kind !== 'file')) continue;
+      try {
+        const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+        if (entry) entries.push(entry);
+      } catch {
+        // A single unreadable entry should not cancel the rest of the drop.
+      }
+    }
+  }
+  return { entries, files: Array.from(transfer?.files || []) };
+}
+
+function draggedLibraryIds(transfer: DataTransfer | null) {
+  const raw = transfer?.getData('application/x-s360-library') || transfer?.getData('text/plain') || '';
+  return raw.split(',').map((value) => Number(value)).filter((id) => Number.isInteger(id) && id > 0);
+}
+
+async function collectDropTree(snapshot: DropSnapshot, onFound?: (files: number, folders: number) => void): Promise<DropNode[]> {
+  const entries = snapshot.entries || [];
   if (!entries.length) {
-    const files = Array.from(transfer.files || []).map((file) => ({ kind: 'file' as const, file }));
+    const files = (snapshot.files || []).map((file) => ({ kind: 'file' as const, file }));
     onFound?.(files.length, 0);
     return files;
   }
@@ -129,11 +183,54 @@ function dropHasFolder(nodes: DropNode[]) {
   return nodes.some((node) => node.kind === 'folder');
 }
 
+function uploadMustStop(reason: string) {
+  return /rate limit|quota reached|network error|folder not found|still opening|unauthorized/i.test(String(reason || ''));
+}
+
+async function listLibraryChildren(parentId: number): Promise<LibraryItem[]> {
+  const items: LibraryItem[] = [];
+  let page = 1;
+  for (;;) {
+    const res: any = await callAPIAsync(serviceType.COMMON, 'v1/library/items', 'GET', {
+      parentId,
+      scope: 'active',
+      sort: 'name',
+      order: 'asc',
+      page,
+      limit: 200,
+    });
+    if (res?.code !== 1) throw new Error(res?.message || 'Could not open that folder');
+    const batch: LibraryItem[] = res.data?.items || [];
+    items.push(...batch);
+    const total = Number(res.data?.total || 0);
+    if (items.length >= total || !batch.length) break;
+    page += 1;
+  }
+  return items;
+}
+
 function formatSize(bytes?: number | null) {
   if (bytes == null) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function formatStorage(bytes?: number | null) {
+  if (bytes == null) return '—';
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value < 1024 * 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  return `${(value / (1024 * 1024 * 1024 * 1024)).toFixed(1)} TB`;
+}
+
+function formatItemSize(item: LibraryItem) {
+  if (item.itemType === 'folder' && !(Number(item.sizeBytes) > 0)) return '—';
+  return formatSize(item.sizeBytes);
 }
 
 function formatDate(value?: string) {
@@ -195,12 +292,12 @@ function Highlight({ text, query }: { text: string; query: string }) {
 function fileIcon(item: LibraryItem) {
   if (item.itemType === 'folder') return <FolderFilled className="s360-library-folder" />;
   const name = item.name.toLowerCase();
-  if (name.endsWith('.pdf')) return <FilePdfOutlined style={{ color: '#c0392b' }} />;
+  if (name.endsWith('.pdf')) return <FilePdfOutlined style={{ color: '#dc2626' }} />;
   if (name.endsWith('.doc') || name.endsWith('.docx') || name.endsWith('.odt') || name.endsWith('.rtf')) {
-    return <FileWordOutlined style={{ color: '#2b579a' }} />;
+    return <FileWordOutlined style={{ color: '#2563eb' }} />;
   }
   if (name.endsWith('.xls') || name.endsWith('.xlsx') || name.endsWith('.csv') || name.endsWith('.ods')) {
-    return <FileExcelOutlined style={{ color: '#217346' }} />;
+    return <FileExcelOutlined style={{ color: '#15803d' }} />;
   }
   if (name.endsWith('.ppt') || name.endsWith('.pptx') || name.endsWith('.odp')) {
     return <FilePptOutlined style={{ color: '#d24726' }} />;
@@ -248,16 +345,27 @@ const LibraryPage: React.FC = () => {
   const [columnSort, setColumnSort] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [query, setQuery] = useState('');
-  const [searchScope, setSearchScope] = useState<'folder' | 'library'>('library');
+  const [searchScope, setSearchScope] = useState<'folder' | 'library'>('folder');
   const [searching, setSearching] = useState(false);
   const [searchTotal, setSearchTotal] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; item: LibraryItem } | null>(null);
   const [usage, setUsage] = useState('');
+  const [usedBytes, setUsedBytes] = useState<number | null>(null);
+  const [quotaBytes, setQuotaBytes] = useState<number | null>(null);
   const [maxFileMb, setMaxFileMb] = useState(25);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [dropBusy, setDropBusy] = useState(false);
   const [dropProgress, setDropProgress] = useState({ percent: 0, label: '', detail: '' });
+  const [uploadNotice, setUploadNotice] = useState('');
+  const [uploadStopped, setUploadStopped] = useState(false);
+  const folderIdRef = useRef<number | null>(null);
+  const tabRef = useRef<'active' | 'deleted'>('active');
+  const dropBusyRef = useRef(false);
+  const uploadSkipsRef = useRef<string[]>([]);
+  const uploadStopRef = useRef('');
+  const dropProgressKeyRef = useRef('');
+  folderIdRef.current = folderId;
   const [renameItem, setRenameItem] = useState<LibraryItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [destination, setDestination] = useState<{ mode: 'move' | 'copy' | 'restore'; ids: number[] } | null>(null);
@@ -267,9 +375,18 @@ const LibraryPage: React.FC = () => {
   const [pickerCrumb, setPickerCrumb] = useState<Array<{ id: number; name: string }>>([]);
   const [activity, setActivity] = useState<any[] | null>(null);
   const [versions, setVersions] = useState<any[] | null>(null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
 
   const selectedItems = useMemo(() => items.filter((item) => selected.includes(item.id)), [items, selected]);
   const allSelected = items.length > 0 && items.every((item) => selected.includes(item.id));
+  const upFolderId = tab === 'active' && breadcrumb.length > 1 ? breadcrumb[breadcrumb.length - 2].id : null;
+  const folderCount = items.filter((item) => item.itemType === 'folder').length;
+  const fileCount = items.filter((item) => item.itemType === 'file').length;
+  const currentBytes = items.reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
+  const storagePercent = quotaBytes && quotaBytes > 0 && usedBytes != null
+    ? (usedBytes / quotaBytes) * 100
+    : null;
+  const storageLevel = storagePercent == null ? '' : storagePercent >= 90 ? 'critical' : storagePercent >= 75 ? 'warning' : '';
 
   const toggleChecked = (id: number, checked: boolean) => {
     setSelected((prev) => (checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((itemId) => itemId !== id)));
@@ -284,7 +401,9 @@ const LibraryPage: React.FC = () => {
     const res: any = await callAPIAsync(serviceType.COMMON, 'v1/library/storage', 'GET');
     if (res?.code === 1) {
       setMaxFileMb(Number(res.data.maxFileMb) || 25);
-      setUsage(`${formatSize(res.data.usedBytes)} used · ${res.data.files} files · limit ${res.data.maxFileMb} MB`);
+      setUsedBytes(Number(res.data.usedBytes) || 0);
+      setQuotaBytes(Number(res.data.storageQuotaBytes) || 0);
+      setUsage(`${formatStorage(res.data.usedBytes)} used · ${res.data.files} files · limit ${res.data.maxFileMb} MB`);
     }
   }, []);
 
@@ -300,6 +419,8 @@ const LibraryPage: React.FC = () => {
       message.error(res?.message || 'Could not open the folder');
       return;
     }
+    if (tabRef.current === 'deleted') return;
+    tabRef.current = 'active';
     setTab('active');
     setSearching(false);
     setFolderId(id);
@@ -323,6 +444,7 @@ const LibraryPage: React.FC = () => {
       order,
       limit: 200,
     });
+    if (tabRef.current !== 'deleted') return;
     if (res?.code !== 1) {
       message.error(res?.message || 'Could not load Deleted');
       return;
@@ -370,13 +492,15 @@ const LibraryPage: React.FC = () => {
       else if (folderId) await openFolder(folderId, false);
       return;
     }
+    const searchTab = tabRef.current;
     const res: any = await callAPIAsync(serviceType.COMMON, 'v1/library/search', 'GET', {
       q: query.trim(),
-      scope: tab === 'deleted' ? 'deleted' : 'active',
-      parentId: tab === 'active' && searchScope === 'folder' ? folderId : undefined,
+      scope: searchTab === 'deleted' ? 'deleted' : 'active',
+      parentId: searchTab === 'active' && searchScope === 'folder' ? folderId : undefined,
       limit: 50,
       ...(columnSort ? { sort, order } : {}),
     });
+    if (tabRef.current !== searchTab) return;
     if (res?.code !== 1) {
       message.error(res?.message || 'Search failed');
       return;
@@ -411,24 +535,84 @@ const LibraryPage: React.FC = () => {
     else if (folderId) await openFolder(folderId, false);
   };
 
+  const refreshLibrary = async () => {
+    await refreshView();
+    await refreshCount();
+    await loadUsage();
+  };
+
+  const noteSkippedUpload = (problem: string) => {
+    const text = problem || 'Upload failed';
+    if (!uploadSkipsRef.current.includes(text)) uploadSkipsRef.current.push(text);
+  };
+
+  const notifyUploadProblem = (problem: string) => {
+    const text = problem || 'Upload failed';
+    uploadStopRef.current = text;
+    setUploadStopped(true);
+    setUploadNotice(text);
+    message.error(text);
+  };
+
+  const resetUploadOutcome = () => {
+    uploadSkipsRef.current = [];
+    uploadStopRef.current = '';
+    setUploadStopped(false);
+    setUploadNotice('');
+  };
+
+  const finishUploadNotice = () => {
+    const stopReason = uploadStopRef.current;
+    const skips = uploadSkipsRef.current;
+    if (stopReason) {
+      setUploadStopped(true);
+      setUploadNotice(skips.length ? `${stopReason}\n${skips.join('\n')}` : stopReason);
+      return;
+    }
+    if (!skips.length) return;
+    const shown = skips.slice(0, 30);
+    const more = skips.length - shown.length;
+    setUploadStopped(false);
+    setUploadNotice(
+      `${skips.length} file${skips.length === 1 ? '' : 's'} could not be uploaded.\n${shown.join('\n')}${more > 0 ? `\n…and ${more} more` : ''}`,
+    );
+    message.warning(`${skips.length} file${skips.length === 1 ? '' : 's'} could not be uploaded`);
+  };
+
   const uploadFilesTo = async (
     parentId: number,
     fileList: File[],
     onFileProgress?: (info: { fileName: string; fileIndex: number; fileCount: number; filePercent: number }) => void,
+    pathPrefix = '',
   ) => {
     const ready: File[] = [];
     const maxBytes = maxFileMb * 1024 * 1024;
+    let existingNames = new Set<string>();
+    try {
+      existingNames = new Set((await listLibraryChildren(parentId)).map((item) => item.name.toLowerCase()));
+    } catch (error) {
+      notifyUploadProblem((error as Error)?.message || 'Could not open that folder');
+      return false;
+    }
     for (const file of fileList) {
+      const label = `${pathPrefix}${file.name}`;
+      if (existingNames.has(file.name.toLowerCase())) {
+        noteSkippedUpload(`${label}: already in Library`);
+        continue;
+      }
       try {
         const readyFile = await materializeFile(file);
+        if (!readyFile.size) {
+          noteSkippedUpload(`${label}: The file is empty`);
+          continue;
+        }
         if (readyFile.size > maxBytes) {
-          message.error(`${file.name} is larger than ${maxFileMb} MB`);
-          return false;
+          noteSkippedUpload(`${label} is larger than ${maxFileMb} MB`);
+          continue;
         }
         ready.push(readyFile);
       } catch {
-        message.error(`Could not read ${file.name}`);
-        return false;
+        noteSkippedUpload(`Could not read ${label}`);
       }
     }
     const batchSize = onFileProgress ? 1 : 40;
@@ -441,7 +625,7 @@ const LibraryPage: React.FC = () => {
       onFileProgress?.({
         fileName: batch[0]?.name || '',
         fileIndex: index,
-        fileCount: ready.length,
+        fileCount: fileList.length,
         filePercent: 0,
       });
       const res: any = await callAPIUploadAsync(serviceType.COMMON, 'v1/library/files', 'POST', form, onFileProgress ? {
@@ -450,20 +634,38 @@ const LibraryPage: React.FC = () => {
           onFileProgress({
             fileName: batch[0]?.name || '',
             fileIndex: index,
-            fileCount: ready.length,
+            fileCount: fileList.length,
             filePercent,
           });
         },
       } : null);
+      const failedItems = Array.isArray(res?.data?.errors) ? res.data.errors : [];
       if (res?.code !== 1) {
-        message.error(res?.message || 'Upload failed');
-        return false;
+        const failed = failedItems[0];
+        const fileName = failed?.name || batch[0]?.name || '';
+        const reason = failed?.message || res?.message || 'Upload failed';
+        const problem = fileName && !String(reason).includes(fileName) ? `${pathPrefix}${fileName}: ${reason}` : reason;
+        if (uploadMustStop(reason) || uploadMustStop(problem) || !failedItems.length) {
+          notifyUploadProblem(problem);
+          return false;
+        }
+        failedItems.forEach((item: { name?: string; message?: string }) => {
+          const name = item?.name || fileName;
+          const itemReason = item?.message || reason;
+          noteSkippedUpload(name && !String(itemReason).includes(name) ? `${pathPrefix}${name}: ${itemReason}` : itemReason);
+        });
+      } else if (failedItems.length) {
+        failedItems.forEach((item: { name?: string; message?: string }) => {
+          const name = item?.name || '';
+          const itemReason = item?.message || 'Upload failed';
+          noteSkippedUpload(name && !String(itemReason).includes(name) ? `${pathPrefix}${name}: ${itemReason}` : itemReason);
+        });
       }
-      if (res.data?.errors?.length) message.warning(res.data.errors[0].message);
+      batch.forEach((file) => existingNames.add(file.name.toLowerCase()));
       onFileProgress?.({
         fileName: batch[0]?.name || '',
         fileIndex: index + batch.length,
-        fileCount: ready.length,
+        fileCount: fileList.length,
         filePercent: 100,
       });
     }
@@ -473,28 +675,31 @@ const LibraryPage: React.FC = () => {
   const uploadFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList || []);
     if (!files.length || !folderId || tab === 'deleted') return;
+    resetUploadOutcome();
     const ok = await uploadFilesTo(folderId, files);
-    if (!ok) return;
     setUploadOpen(false);
     await openFolder(folderId, false);
     await loadUsage();
+    finishUploadNotice();
+    if (!ok) return;
   };
 
   const placeDroppedNodes = async (
     parentId: number,
     nodes: DropNode[],
     tracker?: { files: number; folders: number; doneFiles: number; doneFolders: number; folderName: string },
+    pathPrefix = '',
   ): Promise<boolean> => {
     const report = (detail: string, filePartial = 0) => {
       if (!tracker) return;
       const total = tracker.files + tracker.folders;
       const done = tracker.doneFiles + tracker.doneFolders + filePartial;
       const percent = total ? Math.min(99, Math.round((done / total) * 100)) : 0;
-      setDropProgress({
-        percent,
-        label: tracker.folderName ? `Uploading ${tracker.folderName}` : 'Uploading dropped items',
-        detail,
-      });
+      const label = tracker.folderName ? `Uploading ${tracker.folderName}` : 'Uploading dropped items';
+      const key = `${percent}|${label}|${detail}`;
+      if (dropProgressKeyRef.current === key) return;
+      dropProgressKeyRef.current = key;
+      setDropProgress({ percent, label, detail });
     };
 
     const files = nodes.filter((node): node is { kind: 'file'; file: File } => node.kind === 'file').map((node) => node.file);
@@ -511,7 +716,7 @@ const LibraryPage: React.FC = () => {
             : info.fileName,
           partial,
         );
-      } : undefined);
+      } : undefined, pathPrefix);
       if (!uploaded) return false;
       if (tracker) tracker.doneFiles = startDone + files.length;
     }
@@ -522,12 +727,27 @@ const LibraryPage: React.FC = () => {
         parentId,
         name: node.name,
       });
-      if (created?.code !== 1 || !created?.data?.id) {
-        message.error(created?.message || `Could not create ${node.name}`);
-        return false;
+      let folderIdForNode = created?.code === 1 ? Number(created?.data?.id) : 0;
+      if (!folderIdForNode) {
+        const createMessage = created?.message || `Could not create ${node.name}`;
+        if (String(createMessage).includes('already exists')) {
+          try {
+            const existing = (await listLibraryChildren(parentId)).find(
+              (item) => item.itemType === 'folder' && item.name.toLowerCase() === node.name.toLowerCase(),
+            );
+            folderIdForNode = existing?.id || 0;
+          } catch (error) {
+            notifyUploadProblem((error as Error)?.message || createMessage);
+            return false;
+          }
+        }
+        if (!folderIdForNode) {
+          notifyUploadProblem(createMessage);
+          return false;
+        }
       }
       if (tracker) tracker.doneFolders += 1;
-      const placed = await placeDroppedNodes(Number(created.data.id), node.children, tracker);
+      const placed = await placeDroppedNodes(folderIdForNode, node.children, tracker, `${pathPrefix}${node.name}/`);
       if (!placed) return false;
     }
     return true;
@@ -561,6 +781,36 @@ const LibraryPage: React.FC = () => {
     if (res?.code !== 1) message.error(res?.message || 'Could not open this file');
   };
 
+  const closePreview = () => {
+    if (preview?.url) URL.revokeObjectURL(preview.url);
+    setPreview(null);
+  };
+
+  const previewItem = async (item: LibraryItem) => {
+    if (tab === 'deleted') return;
+    if (item.itemType === 'folder') {
+      await openFolder(item.id, true);
+      return;
+    }
+    if (!canPreview(item)) {
+      await openItem(item);
+      return;
+    }
+    const name = item.name.toLowerCase();
+    try {
+      const blob = await fetchBlob(`v1/library/items/${item.id}/preview`);
+      if (name.endsWith('.docx')) {
+        const converted = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+        setPreview({ name: item.name, kind: 'docx', html: converted.value || '<p>This document has no readable text.</p>' });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      setPreview({ name: item.name, kind: name.endsWith('.pdf') ? 'pdf' : 'image', url });
+    } catch {
+      message.error('Could not preview this file');
+    }
+  };
+
   const openContainingFolder = async (item: LibraryItem) => {
     const target = item.containingFolderId || item.parentId;
     if (target) await openFolder(target, true);
@@ -572,6 +822,10 @@ const LibraryPage: React.FC = () => {
       return;
     }
     saveBlob(await fetchBlob(`v1/library/items/${item.id}/download`), item.name);
+  };
+
+  const downloadSelected = async () => {
+    for (const item of selectedItems) await downloadItem(item);
   };
 
   const deleteSelected = async (ids: number[]) => {
@@ -689,13 +943,31 @@ const LibraryPage: React.FC = () => {
 
   const onDrop = async (event: React.DragEvent) => {
     event.preventDefault();
+    event.persist();
+    const transfer = event.dataTransfer;
+    const fileDrop = dropHasFiles(transfer);
+    const snapshot = fileDrop ? snapshotDrop(transfer) : { entries: [], files: [] };
+    const draggedIds = fileDrop ? [] : draggedLibraryIds(transfer);
+    const targetId = Number((event.target as HTMLElement).closest('[data-folder-id]')?.getAttribute('data-folder-id'));
     setDragOver(false);
-    if (event.dataTransfer.types?.includes('Files')) {
-      if (!folderId || tab === 'deleted' || dropBusy) return;
+    if (fileDrop) {
+      const parentId = folderIdRef.current || rootId;
+      if (!parentId) {
+        message.error('Library is still opening');
+        return;
+      }
+      if (dropBusyRef.current) return;
+      if (tabRef.current === 'deleted') {
+        tabRef.current = 'active';
+        setTab('active');
+      }
+      dropBusyRef.current = true;
       setDropBusy(true);
+      resetUploadOutcome();
+      dropProgressKeyRef.current = '';
       setDropProgress({ percent: 0, label: 'Reading dropped folder', detail: 'Please keep this page open.' });
       try {
-        const dropped = await collectDropTree(event.dataTransfer, (files, folders) => {
+        const dropped = await collectDropTree(snapshot, (files, folders) => {
           setDropProgress({
             percent: 0,
             label: folders ? 'Reading dropped folder' : 'Reading dropped files',
@@ -703,7 +975,7 @@ const LibraryPage: React.FC = () => {
           });
         });
         if (!dropped.length) {
-          message.error('No files or folders found in that drop');
+          notifyUploadProblem('No files or folders found in that drop');
           return;
         }
         const counts = countDropNodes(dropped);
@@ -715,7 +987,7 @@ const LibraryPage: React.FC = () => {
           label: folderName ? `Uploading ${folderName}` : 'Uploading dropped files',
           detail: `${counts.files} file${counts.files === 1 ? '' : 's'}${counts.folders ? ` · ${counts.folders} folder${counts.folders === 1 ? '' : 's'}` : ''}`,
         });
-        const placed = await placeDroppedNodes(folderId, dropped, {
+        const placed = await placeDroppedNodes(parentId, dropped, {
           files: counts.files,
           folders: counts.folders,
           doneFiles: 0,
@@ -729,38 +1001,57 @@ const LibraryPage: React.FC = () => {
             detail: `${counts.files} file${counts.files === 1 ? '' : 's'}`,
           });
         }
-        await openFolder(folderId, false);
+        await openFolder(parentId, false);
         await loadUsage();
         if (placed) await new Promise((resolve) => window.setTimeout(resolve, 700));
+        finishUploadNotice();
+      } catch (error) {
+        notifyUploadProblem((error as Error)?.message || 'Could not read the dropped folder');
+        finishUploadNotice();
       } finally {
+        dropBusyRef.current = false;
         setDropBusy(false);
+        dropProgressKeyRef.current = '';
         setDropProgress({ percent: 0, label: '', detail: '' });
       }
       return;
     }
-    const targetId = Number((event.target as HTMLElement).closest('[data-folder-id]')?.getAttribute('data-folder-id'));
-    if (targetId && selected.length) {
+    const ids = draggedIds.length ? draggedIds : selected;
+    if (targetId && ids.length && !ids.includes(targetId)) {
       const res: any = await callAPIAsync(serviceType.COMMON, 'v1/library/items/move', 'POST', {
-        ids: selected,
+        ids,
         destinationId: targetId,
       });
       if (res?.code !== 1) message.error(res?.message || 'Move failed');
-      else if (folderId) await openFolder(folderId, false);
+      else if (folderIdRef.current) await openFolder(folderIdRef.current, false);
     }
   };
 
-  const menuActions = (item: LibraryItem) => {
+  const startLibraryDrag = (event: React.DragEvent, item: LibraryItem) => {
+    if (tab !== 'active') {
+      event.preventDefault();
+      return;
+    }
+    const ids = selected.includes(item.id) ? selected : [item.id];
+    if (!selected.includes(item.id)) setSelected(ids);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-s360-library', ids.join(','));
+    event.dataTransfer.setData('text/plain', ids.join(','));
+  };
+
+  const menuActions = (item: LibraryItem): MenuAction[] => {
     if (tab === 'deleted') {
       return [
         { label: 'Restore', run: () => restoreSelected([item.id]) },
         { label: 'Restore to folder', run: () => setDestination({ mode: 'restore', ids: [item.id] }) },
-        { label: 'Delete permanently', run: () => permanentDelete([item.id]) },
+        { label: 'Delete permanently', run: () => permanentDelete([item.id]), separatorBefore: true },
       ];
     }
     return [
-      { label: 'View', run: () => openItem(item) },
+      { label: item.itemType === 'folder' ? 'Open' : 'View', run: () => openItem(item) },
+      ...(canPreview(item) ? [{ label: 'Preview', run: () => previewItem(item) }] : []),
       ...(searching ? [{ label: 'Open containing folder', run: () => openContainingFolder(item) }] : []),
-      { label: 'Download', run: () => downloadItem(item) },
+      { label: 'Download', run: () => downloadItem(item), separatorBefore: true },
       { label: 'Rename', run: () => { setRenameItem(item); setRenameValue(item.name); } },
       { label: 'Move', run: () => setDestination({ mode: 'move', ids: selected.includes(item.id) ? selected : [item.id] }) },
       { label: 'Copy', run: () => setDestination({ mode: 'copy', ids: selected.includes(item.id) ? selected : [item.id] }) },
@@ -771,7 +1062,7 @@ const LibraryPage: React.FC = () => {
           setVersions(res?.data || []);
         },
       }] : []),
-      { label: 'Delete', run: () => deleteSelected(selected.includes(item.id) ? selected : [item.id]) },
+      { label: 'Delete', run: () => deleteSelected(selected.includes(item.id) ? selected : [item.id]), separatorBefore: true },
       {
         label: 'Activity',
         run: async () => {
@@ -787,18 +1078,54 @@ const LibraryPage: React.FC = () => {
       <div className="s360-library" onClick={() => setMenu(null)}>
         <div className="s360-library-card">
           <div className="s360-library-head">
-            <div className="s360-library-mark"><FolderOutlined /></div>
-            <div>
-              <h1>Library</h1>
-              <p>Manage company folders and documents</p>
+            <div className="s360-library-heading">
+              <div className="s360-library-mark"><FolderOutlined /></div>
+              <div>
+                <h1>Library</h1>
+                <p>Manage company folders and documents</p>
+              </div>
             </div>
-            <a className="s360-library-settings-link" href="/library-storage">Library & Storage</a>
+            <a className="s360-library-settings-link" href="/library-storage">
+              <SettingOutlined />
+              Library & Storage
+            </a>
           </div>
 
           <div className="s360-library-toolbar">
             <div className="s360-library-actions">
-              <Button type="primary" onClick={createFolder} disabled={tab === 'deleted'}>+ New folder</Button>
+              <Button type="primary" icon={<PlusOutlined />} onClick={createFolder} disabled={tab === 'deleted'}>New folder</Button>
               <Button icon={<UploadOutlined />} onClick={() => setUploadOpen(true)} disabled={tab === 'deleted'}>Upload</Button>
+              {selectedItems.length && tab === 'active' ? (
+                <>
+                  <Button icon={<DownloadOutlined />} onClick={() => void downloadSelected()}>Download</Button>
+                  <Button icon={<ExportOutlined />} onClick={() => setDestination({ mode: 'move', ids: selectedItems.map((item) => item.id) })}>Move</Button>
+                  <Button icon={<CopyOutlined />} onClick={() => setDestination({ mode: 'copy', ids: selectedItems.map((item) => item.id) })}>Copy</Button>
+                  <Popconfirm
+                    title={`Move ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'} to Deleted?`}
+                    okText="Move to Deleted"
+                    cancelText="Cancel"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => deleteSelected(selectedItems.map((item) => item.id))}
+                  >
+                    <Button danger icon={<DeleteOutlined />}>Delete</Button>
+                  </Popconfirm>
+                </>
+              ) : null}
+              {selectedItems.length && tab === 'deleted' ? (
+                <>
+                  <Button onClick={() => void restoreSelected(selectedItems.map((item) => item.id))}>Restore</Button>
+                  <Button onClick={() => setDestination({ mode: 'restore', ids: selectedItems.map((item) => item.id) })}>Restore to folder</Button>
+                  <Popconfirm
+                    title={`Permanently delete ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'}?`}
+                    okText="Delete permanently"
+                    cancelText="Cancel"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => void runPermanentDelete(selectedItems.map((item) => item.id))}
+                  >
+                    <Button danger icon={<DeleteOutlined />}>Delete</Button>
+                  </Popconfirm>
+                </>
+              ) : null}
               <input
                 ref={fileInput}
                 id="library-upload"
@@ -813,67 +1140,98 @@ const LibraryPage: React.FC = () => {
               />
             </div>
             <div className="s360-library-view">
-              <Button icon={<UnorderedListOutlined />} type={view === 'list' ? 'primary' : 'default'} onClick={() => setView('list')}>List</Button>
-              <Button icon={<AppstoreOutlined />} type={view === 'grid' ? 'primary' : 'default'} onClick={() => setView('grid')}>Grid</Button>
+              <Button
+                className={view === 'list' ? 'is-active' : ''}
+                icon={<UnorderedListOutlined />}
+                aria-label="List view"
+                title="List"
+                onClick={() => setView('list')}
+              >
+                List
+              </Button>
+              <Button
+                className={view === 'grid' ? 'is-active' : ''}
+                icon={<AppstoreOutlined />}
+                aria-label="Grid view"
+                title="Grid"
+                onClick={() => setView('grid')}
+              >
+                Grid
+              </Button>
             </div>
           </div>
 
           <div className="s360-library-tabs">
-            <button className={tab === 'active' ? 'is-active' : ''} onClick={() => { setTab('active'); if (folderId) void openFolder(folderId, false); }}>Active</button>
-            <button className={tab === 'deleted' ? 'is-active' : ''} onClick={() => { setTab('deleted'); void loadDeleted(); void refreshCount(); }}>Deleted ({deletedCount})</button>
-            {tab === 'deleted' ? (
-              <Button
-                danger
-                size="small"
-                disabled={deletedCount === 0}
-                onClick={() => {
-                  if (deletedCount === 0) return;
-                  Modal.confirm({
-                    title: 'Empty Deleted?',
-                    content: 'This permanently deletes every item in Deleted.',
-                    okButtonProps: { danger: true },
-                    onOk: async () => {
-                      if (deletedCount === 0) return;
-                      const res: any = await callAPIAsync(serviceType.COMMON, 'v1/library/deleted/empty', 'POST', { confirm: true });
-                      if (res?.code !== 1) message.error(res?.message || 'Could not empty Deleted');
-                      await refreshCount();
-                      await loadUsage();
-                      await loadDeleted();
-                    },
-                  });
-                }}
-              >
-                Empty Deleted
-              </Button>
-            ) : null}
+            <button className={tab === 'active' ? 'is-active' : ''} onClick={() => { tabRef.current = 'active'; setTab('active'); if (folderId) void openFolder(folderId, false); void loadUsage(); }}>Active</button>
+            <button className={tab === 'deleted' ? 'is-active' : ''} onClick={() => { tabRef.current = 'deleted'; setTab('deleted'); setItems([]); setSelected([]); setSearching(false); setBreadcrumb([{ id: rootId || 0, name: 'Deleted' }]); void loadDeleted(); void refreshCount(); void loadUsage(); }}><DeleteOutlined /> Deleted ({deletedCount})</button>
           </div>
 
           <div className="s360-library-nav">
-            <Button
-              icon={<ArrowLeftOutlined />}
+            <button
+              type="button"
+              className="s360-library-nav-btn"
+              aria-label="Back"
+              title="Back"
               disabled={historyIndex <= 0}
               onClick={() => {
                 const next = historyIndex - 1;
                 setHistoryIndex(next);
                 void openFolder(history[next], false);
               }}
-            />
-            <Button
-              icon={<ArrowRightOutlined />}
+            >
+              <ArrowLeftOutlined />
+            </button>
+            <button
+              type="button"
+              className="s360-library-nav-btn"
+              aria-label="Forward"
+              title="Forward"
               disabled={historyIndex < 0 || historyIndex >= history.length - 1}
               onClick={() => {
                 const next = historyIndex + 1;
                 setHistoryIndex(next);
                 void openFolder(history[next], false);
               }}
-            />
-            <div className="s360-library-crumb">
-              {breadcrumb.map((crumb, index) => (
-                <React.Fragment key={`${crumb.id}-${index}`}>
-                  {index > 0 ? <span>/</span> : null}
-                  <button type="button" onClick={() => tab === 'active' && openFolder(crumb.id, true)}>{crumb.name}</button>
-                </React.Fragment>
-              ))}
+            >
+              <ArrowRightOutlined />
+            </button>
+            <button
+              type="button"
+              className="s360-library-nav-btn"
+              aria-label="Up one level"
+              title="Up one level"
+              disabled={!upFolderId}
+              onClick={() => { if (upFolderId) void openFolder(upFolderId, true); }}
+            >
+              <ArrowUpOutlined />
+            </button>
+            <button
+              type="button"
+              className="s360-library-nav-btn"
+              aria-label="Refresh"
+              title="Refresh"
+              onClick={() => void refreshLibrary()}
+            >
+              <ReloadOutlined />
+            </button>
+            <div className="s360-library-address">
+              <FolderFilled className="s360-library-folder" />
+              <div className="s360-library-crumb">
+                {breadcrumb.map((crumb, index) => (
+                  <React.Fragment key={`${crumb.id}-${index}`}>
+                    {index > 0 ? <span className="s360-library-crumb-sep">›</span> : null}
+                    <button
+                      type="button"
+                      className={index === breadcrumb.length - 1 ? 'is-current' : ''}
+                      data-folder-id={tab === 'active' ? crumb.id : undefined}
+                      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+                      onClick={() => tab === 'active' && openFolder(crumb.id, true)}
+                    >
+                      {crumb.name}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -893,7 +1251,7 @@ const LibraryPage: React.FC = () => {
             {tab === 'active' ? (
               <select value={searchScope} onChange={(event) => setSearchScope(event.target.value as 'folder' | 'library')}>
                 <option value="library">Entire Library</option>
-                <option value="folder">This folder</option>
+                <option value="folder">Current Folder</option>
               </select>
             ) : null}
             <Button type="primary" onClick={() => void runSearch()}>Search</Button>
@@ -909,11 +1267,16 @@ const LibraryPage: React.FC = () => {
 
           <div
             className={`s360-library-drop${dragOver ? ' is-over' : ''}`}
-            onDragOver={(event) => { event.preventDefault(); if (!dropBusy) setDragOver(true); }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = dropHasFiles(event.dataTransfer) ? 'copy' : 'move';
+              if (!dropBusyRef.current) setDragOver(true);
+            }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(event) => void onDrop(event)}
           >
             {view === 'list' ? (
+              <div className="s360-library-table-wrap">
               <table className="s360-library-table">
                 <thead>
                   <tr>
@@ -940,9 +1303,11 @@ const LibraryPage: React.FC = () => {
                       className={selected.includes(item.id) ? 'is-selected' : ''}
                       data-folder-id={item.itemType === 'folder' ? item.id : undefined}
                       draggable={tab === 'active'}
-                      onDragStart={(event) => {
-                        if (!selected.includes(item.id)) setSelected([item.id]);
-                        event.dataTransfer.setData('text/plain', String(item.id));
+                      onDragStart={(event) => startLibraryDrag(event, item)}
+                      onDragOver={(event) => {
+                        if (item.itemType !== 'folder' || tab !== 'active') return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
                       }}
                       onClick={(event) => toggleSelect(item, event)}
                       onDoubleClick={() => void openItem(item)}
@@ -964,22 +1329,32 @@ const LibraryPage: React.FC = () => {
                         />
                       </td>
                       <td>
-                        <div
-                          className="s360-library-name"
-                          onClick={(event) => {
-                            if (isMobile() && item.itemType === 'folder' && tab === 'active') {
+                        {item.itemType === 'folder' && tab === 'active' ? (
+                          <button
+                            type="button"
+                            className="s360-library-name is-folder"
+                            onClick={(event) => {
                               event.stopPropagation();
                               void openFolder(item.id, true);
-                            }
-                          }}
-                        >
-                          {fileIcon(item)}
-                          <Tooltip title={item.name}>
-                            <span className="s360-library-filename">
-                              {searching ? <Highlight text={item.name} query={query} /> : item.name}
-                            </span>
-                          </Tooltip>
-                        </div>
+                            }}
+                          >
+                            {fileIcon(item)}
+                            <Tooltip title={item.name}>
+                              <span className="s360-library-filename is-folder">
+                                {searching ? <Highlight text={item.name} query={query} /> : item.name}
+                              </span>
+                            </Tooltip>
+                          </button>
+                        ) : (
+                          <div className="s360-library-name">
+                            {fileIcon(item)}
+                            <Tooltip title={item.name}>
+                              <span className="s360-library-filename">
+                                {searching ? <Highlight text={item.name} query={query} /> : item.name}
+                              </span>
+                            </Tooltip>
+                          </div>
+                        )}
                         {searching ? (
                           <button
                             type="button"
@@ -999,10 +1374,10 @@ const LibraryPage: React.FC = () => {
                         ) : null}
                       </td>
                       <td>{fileTypeLabel(item)}</td>
-                      <td>{formatSize(item.sizeBytes)}</td>
+                      <td>{formatItemSize(item)}</td>
                       <td>{formatDate(item.updatedAt)}</td>
                       <td className="s360-library-actions-cell">
-                        {tab === 'active' ? (
+                        {tab === 'active' && item.itemType === 'file' ? (
                           <button
                             className="s360-library-more"
                             type="button"
@@ -1030,18 +1405,20 @@ const LibraryPage: React.FC = () => {
                             <FolderOpenOutlined />
                           </button>
                         ) : null}
-                        <button
-                          className="s360-library-more"
-                          type="button"
-                          aria-label={`Download ${item.name}`}
-                          title="Download"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void downloadItem(item);
-                          }}
-                        >
-                          <DownloadOutlined />
-                        </button>
+                        {item.itemType === 'file' ? (
+                          <button
+                            className="s360-library-more"
+                            type="button"
+                            aria-label={`Download ${item.name}`}
+                            title="Download"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void downloadItem(item);
+                            }}
+                          >
+                            <DownloadOutlined />
+                          </button>
+                        ) : null}
                         <button
                           className="s360-library-more"
                           type="button"
@@ -1063,6 +1440,7 @@ const LibraryPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
             ) : (
               <div className="s360-library-grid">
                 {items.map((item) => (
@@ -1070,8 +1448,15 @@ const LibraryPage: React.FC = () => {
                     key={item.id}
                     className={`s360-library-tile${selected.includes(item.id) ? ' is-selected' : ''}`}
                     data-folder-id={item.itemType === 'folder' ? item.id : undefined}
+                    draggable={tab === 'active'}
+                    onDragStart={(event) => startLibraryDrag(event, item)}
+                    onDragOver={(event) => {
+                      if (item.itemType !== 'folder' || tab !== 'active') return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'move';
+                    }}
                     onClick={(event) => {
-                      if (isMobile() && item.itemType === 'folder' && tab === 'active') void openFolder(item.id, true);
+                      if (item.itemType === 'folder' && tab === 'active') void openFolder(item.id, true);
                       else toggleSelect(item, event);
                     }}
                     onDoubleClick={() => void openItem(item)}
@@ -1094,7 +1479,7 @@ const LibraryPage: React.FC = () => {
                     </div>
                     <div style={{ fontSize: 28 }}>{fileIcon(item)}</div>
                     <Tooltip title={item.name}>
-                      <div className="label">{searching ? <Highlight text={item.name} query={query} /> : item.name}</div>
+                      <div className={`label${item.itemType === 'folder' ? ' is-folder' : ''}`}>{searching ? <Highlight text={item.name} query={query} /> : item.name}</div>
                     </Tooltip>
                     {searching ? (
                       <button
@@ -1112,7 +1497,7 @@ const LibraryPage: React.FC = () => {
                       <div className="s360-library-snippet"><Highlight text={cleanDisplaySnippet(item.matchSnippet, query)} query={query} /></div>
                     ) : null}
                     <div className="s360-library-tile-actions">
-                      {tab === 'active' ? (
+                      {tab === 'active' && item.itemType === 'file' ? (
                         <button
                           className="s360-library-more"
                           type="button"
@@ -1140,18 +1525,20 @@ const LibraryPage: React.FC = () => {
                           <FolderOpenOutlined />
                         </button>
                       ) : null}
-                      <button
-                        className="s360-library-more"
-                        type="button"
-                        aria-label={`Download ${item.name}`}
-                        title="Download"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void downloadItem(item);
-                        }}
-                      >
-                        <DownloadOutlined />
-                      </button>
+                      {item.itemType === 'file' ? (
+                        <button
+                          className="s360-library-more"
+                          type="button"
+                          aria-label={`Download ${item.name}`}
+                          title="Download"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void downloadItem(item);
+                          }}
+                        >
+                          <DownloadOutlined />
+                        </button>
+                      ) : null}
                       <button
                         className="s360-library-more"
                         type="button"
@@ -1177,6 +1564,14 @@ const LibraryPage: React.FC = () => {
                 <article
                   key={`card-${item.id}`}
                   className={`s360-library-cardrow${selected.includes(item.id) ? ' is-selected' : ''}`}
+                  data-folder-id={item.itemType === 'folder' ? item.id : undefined}
+                  draggable={tab === 'active'}
+                  onDragStart={(event) => startLibraryDrag(event, item)}
+                  onDragOver={(event) => {
+                    if (item.itemType !== 'folder' || tab !== 'active') return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                  }}
                 >
                   <Checkbox
                     checked={selected.includes(item.id)}
@@ -1193,12 +1588,12 @@ const LibraryPage: React.FC = () => {
                       }}
                     >
                       {fileIcon(item)}
-                      <span className="s360-library-filename">
+                      <span className={`s360-library-filename${item.itemType === 'folder' ? ' is-folder' : ''}`}>
                         {searching ? <Highlight text={item.name} query={query} /> : item.name}
                       </span>
                     </button>
                     <div className="s360-library-cardmeta">
-                      {fileTypeLabel(item)} · {formatSize(item.sizeBytes)} · <span className="s360-library-stamp">{formatDate(item.updatedAt)}</span>
+                      {fileTypeLabel(item)} · {formatItemSize(item)} · <span className="s360-library-stamp">{formatDate(item.updatedAt)}</span>
                     </div>
                     {searching ? (
                       <button type="button" className="s360-library-path" onClick={() => void openContainingFolder(item)}>
@@ -1226,74 +1621,75 @@ const LibraryPage: React.FC = () => {
             </div>
             {!items.length ? (
               <p style={{ padding: 16, color: '#5d7268' }}>
-                {searching ? 'No files or folders match that search.' : 'This folder is empty.'}
+                {searching ? 'No files or folders match that search.' : tab === 'deleted' ? 'Deleted is empty.' : 'This folder is empty.'}
               </p>
             ) : null}
           </div>
 
-          {selectedItems.length ? (
-            <div className="s360-library-bulk">
-              <span>{selectedItems.length} selected</span>
-              {tab === 'deleted' ? (
-                <>
-                  <Button
-                    disabled={!selectedItems.length}
-                    onClick={() => void restoreSelected(selectedItems.map((item) => item.id))}
-                  >
-                    Restore selected{selectedItems.length ? ` (${selectedItems.length})` : ''}
-                  </Button>
-                  <Popconfirm
-                    title={`Permanently delete ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'}?`}
-                    okText="Delete permanently"
-                    cancelText="Cancel"
-                    okButtonProps={{ danger: true }}
-                    disabled={!selectedItems.length}
-                    onConfirm={() => void runPermanentDelete(selectedItems.map((item) => item.id))}
-                  >
-                    <Button danger icon={<DeleteOutlined />} disabled={!selectedItems.length}>
-                      Delete permanently{selectedItems.length ? ` (${selectedItems.length})` : ''}
-                    </Button>
-                  </Popconfirm>
-                </>
-              ) : (
-                <Popconfirm
-                  title={`Move ${selectedItems.length} selected item${selectedItems.length === 1 ? '' : 's'} to Deleted?`}
-                  okText="Move to Deleted"
-                  cancelText="Cancel"
-                  okButtonProps={{ danger: true }}
-                  disabled={!selectedItems.length}
-                  onConfirm={() => deleteSelected(selectedItems.map((item) => item.id))}
-                >
-                  <Button danger icon={<DeleteOutlined />} disabled={!selectedItems.length}>
-                    Delete selected{selectedItems.length ? ` (${selectedItems.length})` : ''}
-                  </Button>
-                </Popconfirm>
-              )}
-            </div>
-          ) : null}
-
           <div className="s360-library-foot">
-            <span>{searching ? `${searchTotal} result${searchTotal === 1 ? '' : 's'}` : `${items.length} items`}{selectedItems.length ? ` · ${selectedItems.length} selected` : ''}</span>
-            <span>{usage}</span>
+            <span className="s360-library-item-count">
+              {searching
+                ? `${searchTotal} result${searchTotal === 1 ? '' : 's'}`
+                : `${folderCount} folder${folderCount === 1 ? '' : 's'} · ${fileCount} file${fileCount === 1 ? '' : 's'} (${formatSize(currentBytes)})`}
+              {selectedItems.length ? ` · ${selectedItems.length} selected` : ''}
+            </span>
+            <div className="s360-library-storage">
+              <span className="s360-library-storage-label"><DatabaseOutlined /> Storage</span>
+              <div className="s360-library-storage-track" aria-hidden="true">
+                <div
+                  className={`s360-library-storage-fill${storageLevel ? ` ${storageLevel}` : ''}`}
+                  style={{ width: `${storagePercent == null ? 0 : Math.min(100, storagePercent)}%` }}
+                />
+              </div>
+              <span className="s360-library-storage-value">
+                {usedBytes == null || quotaBytes == null
+                  ? '—'
+                  : `${formatStorage(usedBytes)} of ${formatStorage(quotaBytes)} (${storagePercent == null ? '0.0' : storagePercent.toFixed(1)}%)`}
+              </span>
+            </div>
+            <span className="s360-library-upload-limit">
+              <InfoCircleOutlined />
+              Max upload size: {maxFileMb} MB per file
+            </span>
           </div>
         </div>
 
         {menu ? (
           <div className="s360-library-menu" style={{ left: menu.x, top: menu.y }} onClick={(event) => event.stopPropagation()}>
             {menuActions(menu.item).map((action) => (
-              <button
-                key={action.label}
-                type="button"
-                onClick={() => {
-                  setMenu(null);
-                  void action.run();
-                }}
-              >
-                {action.label}
-              </button>
+              <React.Fragment key={action.label}>
+                {action.separatorBefore ? <div className="s360-library-menu-sep" /> : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenu(null);
+                    void action.run();
+                  }}
+                >
+                  {action.label}
+                </button>
+              </React.Fragment>
             ))}
           </div>
         ) : null}
+
+        <Modal open={!!preview} title={preview?.name || 'Preview'} footer={null} width={860} onCancel={closePreview}>
+          {preview?.kind === 'pdf' && preview.url ? <iframe className="s360-library-docx" title={preview.name} src={preview.url} /> : null}
+          {preview?.kind === 'image' && preview.url ? <img className="s360-library-preview-image" alt={preview.name} src={preview.url} /> : null}
+          {preview?.kind === 'docx' ? <div className="s360-library-preview-doc" dangerouslySetInnerHTML={{ __html: preview.html || '' }} /> : null}
+        </Modal>
+
+        <Modal
+          open={!!uploadNotice}
+          title={uploadStopped ? 'Upload stopped' : 'Some files were not uploaded'}
+          onOk={() => setUploadNotice('')}
+          onCancel={() => setUploadNotice('')}
+          okText="OK"
+          cancelButtonProps={{ style: { display: 'none' } }}
+        >
+          <p className="s360-library-upload-notice">{uploadNotice}</p>
+          <p>{uploadStopped ? 'The rest of this upload was not saved.' : 'The other files were saved.'}</p>
+        </Modal>
 
         <Modal
           open={dropBusy}
@@ -1302,14 +1698,21 @@ const LibraryPage: React.FC = () => {
           closable={false}
           maskClosable={false}
           keyboard={false}
+          centered
+          width={520}
+          wrapClassName="s360-library-upload-modal"
+          transitionName=""
+          maskTransitionName=""
         >
           <div className="s360-library-progress">
             <Progress
               percent={dropProgress.percent}
-              status={dropProgress.percent >= 100 ? 'success' : 'active'}
+              status={dropProgress.percent >= 100 ? 'success' : 'normal'}
               strokeColor="#146438"
             />
-            <p>{dropProgress.detail || 'Please keep this page open until finished.'}</p>
+            <p title={dropProgress.detail || 'Please keep this page open until finished.'}>
+              {dropProgress.detail || 'Please keep this page open until finished.'}
+            </p>
           </div>
         </Modal>
 

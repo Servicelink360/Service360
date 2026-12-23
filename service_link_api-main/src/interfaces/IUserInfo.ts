@@ -24,6 +24,7 @@ interface IUserInfo {
     departmentId:string,
     positionId:string,
     roleIds: string[];
+    sid?: string;
 }
 
 export { IUserInfo, IUserJWT }

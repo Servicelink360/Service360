@@ -6,9 +6,9 @@ export class CreateUserDto {
     @IsOptional()
     username?: string
 
-    @ApiProperty({ default: '', description: "A", maxLength: 300 })
-    @IsNotEmpty()
-    password: string
+    @ApiProperty({ default: '', description: "A", maxLength: 300, required: false })
+    @IsOptional()
+    password?: string
 
     @ApiProperty({ default: '' })
     @IsEmail()
@@ -86,6 +86,14 @@ export class CreateUserDto {
 
     @ApiProperty({ required: false, default: '' })
     sendLoginInfo: number
+
+    @ApiProperty({ required: false, default: false })
+    @IsOptional()
+    sendInvite?: boolean | number
+
+    @ApiProperty({ required: false, type: 'array', items: { type: 'string' } })
+    @IsOptional()
+    complianceRoles?: string[]
 
     @ApiProperty({ required: false, default: '' })
     showQrCode: number

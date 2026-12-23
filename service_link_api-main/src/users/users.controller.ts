@@ -32,6 +32,33 @@ export class UsersController {
         }
     }
 
+    @AdminOnly()
+    @Roles(userType.ADMIN)
+    @ApiBearerAuth()
+    @Get("staff-rating-options")
+    async listStaffRatingOptions(@Res() res, @Request() req) {
+        this.assertAdmin(req.user as IUserInfo);
+        return customHttpCode(res, await this.userService.listStaffRatingOptions());
+    }
+
+    @AdminOnly()
+    @Roles(userType.ADMIN)
+    @ApiBearerAuth()
+    @Post("staff-rating-options")
+    async addStaffRatingOption(@Res() res, @Request() req, @Body() body: { label?: string }) {
+        this.assertAdmin(req.user as IUserInfo);
+        return customHttpCode(res, await this.userService.addStaffRatingOption(body?.label));
+    }
+
+    @AdminOnly()
+    @Roles(userType.ADMIN)
+    @ApiBearerAuth()
+    @Delete("staff-rating-options/:id")
+    async removeStaffRatingOption(@Res() res, @Request() req, @Param('id') id: string) {
+        this.assertAdmin(req.user as IUserInfo);
+        return customHttpCode(res, await this.userService.removeStaffRatingOption(+id));
+    }
+
     @UseGuards(JwtAuthGuard)
     @ApiBearerAuth()
     @ApiTags("Users")
@@ -116,7 +143,8 @@ export class UsersController {
     async create(@Res() res, @Request() req, @Body() body: CreateUserDto): Promise<IErrorData> {
         const user: IUserInfo = req.user;
         this.assertAdmin(user);
-        return customHttpCode(res, await this.userService.create(user, body, {}));
+        const forceType = +body?.type === userType.STAFF ? userType.STAFF : undefined;
+        return customHttpCode(res, await this.userService.create(user, body, forceType ? { forceType } : {}));
     }
 
     @AdminOnly()

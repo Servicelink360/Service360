@@ -1,7 +1,15 @@
 import React, { Suspense } from 'react';
 import asyncComponent from '@app/lib/helpers/AsyncFunc';
-import { Route, Switch } from 'react-router-dom';
+import { Redirect, Route, Switch } from 'react-router-dom';
 import Loader from '../components/utility/loader';
+
+function RedirectToActivityUsers() {
+	return <Redirect to="/activity-audit-users" />;
+}
+
+function RedirectToActivityOverview() {
+	return <Redirect to="/activity-audit" />;
+}
 
 const routes = [
 	{
@@ -80,6 +88,13 @@ const routes = [
 	{ path: 'consumables', component: asyncComponent(() => import('@app/containers/consumables')) },
 	{ path: 'library', component: asyncComponent(() => import('@app/containers/library')) },
 	{ path: 'library-storage', component: asyncComponent(() => import('@app/containers/library-storage')) },
+	{ path: 'activity-audit', component: asyncComponent(() => import('@app/containers/activity-audit')), exact: true },
+	{ path: 'activity-audit-users', component: asyncComponent(() => import('@app/containers/activity-audit/users')), exact: true },
+	{ path: 'activity-audit-logins', component: asyncComponent(() => import('@app/containers/activity-audit/logins')), exact: true },
+	{ path: 'activity-audit-records', component: asyncComponent(() => import('@app/containers/activity-audit/records')), exact: true },
+	{ path: 'activity-audit-sessions', component: RedirectToActivityUsers, exact: true },
+	{ path: 'activity-audit-security', component: RedirectToActivityOverview, exact: true },
+	{ path: 'activity-audit-settings', component: RedirectToActivityOverview, exact: true },
 	/** Mock only — proposed grouped sidebar (does not change live nav). */
 	{ path: 'nav-mock', component: asyncComponent(() => import('@app/containers/nav-mock')), exact: true },
 

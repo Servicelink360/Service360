@@ -65,6 +65,10 @@ const ICON_BY_KEY: Record<string, string> = {
   settings: 'icon-system',
   'admin-settings': 'icon-system',
   'library-storage': 'icon-system',
+  'activity-audit': 'icon-system',
+  'activity-audit-users': 'icon-system',
+  'activity-audit-logins': 'icon-system',
+  'activity-audit-records': 'icon-system',
   'how-to': 'icon-help',
   'nav-communication': 'icon-messages',
   'nav-operations': 'icon-tasks',
@@ -94,6 +98,7 @@ function itemMatches(itemKey: string, pathLeaf: string, hasChildren: boolean): b
   const key = String(itemKey);
   const leaf = String(pathLeaf || '');
   if (key === leaf) return true;
+  if (key === 'activity-audit' && (leaf.split('?')[0] === 'activity-audit' || leaf.split('?')[0].startsWith('activity-audit-'))) return true;
   const itemPath = key.split('?')[0];
   const leafPath = leaf.split('?')[0];
   if (itemPath !== leafPath) return false;

@@ -5,6 +5,7 @@ export const PUBLIC_ROUTE = {
 	SIGN_UP: '/signup',
 	FORGET_PASSWORD: '/forgotpassword',
 	RESET_PASSWORD: '/resetpassword',
+	STAFF_INVITE: '/staff-invite',
 	PAGE_404: '/404',
 	PAGE_500: '/500',
 	AUTH0_CALLBACK: '/auth0loginCallback',

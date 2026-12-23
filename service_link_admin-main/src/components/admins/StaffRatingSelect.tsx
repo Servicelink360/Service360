@@ -1,34 +1,28 @@
 import { DeleteOutlined, DownOutlined, PlusOutlined } from '@ant-design/icons';
+import endPoint from '@app/constants/endPoint';
+import serviceType from '@app/constants/serviceType';
+import { callAPIAsync } from '@app/library/helpers/api';
 import { Button, Divider, Empty, Input, Popover, Space, message } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
 
 const DEFAULT_RATINGS = ['1', '2', '3', 'Other'];
 const RATINGS_STORAGE_KEY = 'staff-ratings-list-v2';
 
+type RatingOption = { id?: number; label: string; isDefault?: boolean };
+
 function normalizeRatingLabel(raw: unknown): string {
   return String(raw ?? '').trim();
 }
 
-function loadRatingOptions(): string[] {
+function loadLocalRatingLabels(): string[] {
   try {
     const raw = localStorage.getItem(RATINGS_STORAGE_KEY);
-    if (!raw) return [...DEFAULT_RATINGS];
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_RATINGS];
-    const labels = parsed
-      .map((n) => normalizeRatingLabel(n))
-      .filter(Boolean);
-    return Array.from(new Set([...DEFAULT_RATINGS, ...labels]));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((n) => normalizeRatingLabel(n)).filter(Boolean);
   } catch {
-    return [...DEFAULT_RATINGS];
-  }
-}
-
-function saveRatingOptions(options: string[]) {
-  try {
-    localStorage.setItem(RATINGS_STORAGE_KEY, JSON.stringify(options));
-  } catch {
-    /* ignore */
+    return [];
   }
 }
 
@@ -48,32 +42,77 @@ export function toRatingsApiValue(raw: unknown): string | number {
   return label;
 }
 
+async function fetchRatingOptions(): Promise<RatingOption[]> {
+  const res = await callAPIAsync(
+    serviceType.COMMON,
+    `${endPoint.USERS}/staff-rating-options`,
+    'GET',
+  );
+  if (res?.code !== 1 || !Array.isArray(res.data)) {
+    return DEFAULT_RATINGS.map((label) => ({ label, isDefault: true }));
+  }
+  return res.data
+    .map((row: any) => ({
+      id: row.id,
+      label: normalizeRatingLabel(row.label),
+      isDefault: !!row.isDefault,
+    }))
+    .filter((row: RatingOption) => row.label);
+}
+
+async function migrateLocalRatingLabels(existing: RatingOption[]) {
+  const local = loadLocalRatingLabels();
+  const known = new Set(existing.map((row) => row.label.toLowerCase()));
+  for (const label of local) {
+    if (DEFAULT_RATINGS.some((opt) => opt.toLowerCase() === label.toLowerCase())) continue;
+    if (known.has(label.toLowerCase())) continue;
+    await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.USERS}/staff-rating-options`,
+      'POST',
+      { label },
+    );
+    known.add(label.toLowerCase());
+  }
+}
+
 type Props = {
   value?: number | string;
   onChange?: (value: string | undefined) => void;
   disabled?: boolean;
 };
 
-/** Select-or-add rating — same UX as personnel type (supports Other). */
+/** Select-or-add rating — options live in PostgreSQL. */
 const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
   const [open, setOpen] = useState(false);
-  const [options, setOptions] = useState<string[]>(() => loadRatingOptions());
+  const [options, setOptions] = useState<RatingOption[]>(
+    DEFAULT_RATINGS.map((label) => ({ label, isDefault: true })),
+  );
   const [newLabel, setNewLabel] = useState('');
 
   const selected = useMemo(() => toRatingsFormValue(value), [value]);
 
+  const reload = async () => {
+    const rows = await fetchRatingOptions();
+    await migrateLocalRatingLabels(rows);
+    const next = await fetchRatingOptions();
+    setOptions(next);
+  };
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    setOptions(loadRatingOptions());
+    void reload();
   }, [open]);
 
   useEffect(() => {
     if (!selected) return;
     setOptions((prev) => {
-      if (prev.some((opt) => opt.toLowerCase() === selected.toLowerCase())) return prev;
-      const next = [...prev, selected];
-      saveRatingOptions(next);
-      return next;
+      if (prev.some((opt) => opt.label.toLowerCase() === selected.toLowerCase())) return prev;
+      return [...prev, { label: selected }];
     });
   }, [selected]);
 
@@ -82,36 +121,52 @@ const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
     setOpen(false);
   };
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     const label = normalizeRatingLabel(newLabel);
     if (!label) {
       message.warning('Enter a rating first');
       return;
     }
-    const existing = options.find((opt) => opt.toLowerCase() === label.toLowerCase());
+    const existing = options.find((opt) => opt.label.toLowerCase() === label.toLowerCase());
     if (existing) {
       setNewLabel('');
-      selectRating(existing);
+      selectRating(existing.label);
       return;
     }
-    const next = [...options, label];
-    setOptions(next);
-    saveRatingOptions(next);
+    const res = await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.USERS}/staff-rating-options`,
+      'POST',
+      { label },
+    );
+    if (res?.code !== 1) {
+      message.error(res?.message || 'Could not save rating');
+      return;
+    }
     setNewLabel('');
     message.success(`Rating added: ${label}`);
+    await reload();
     selectRating(label);
   };
 
-  const removeRating = (rating: string) => {
-    if (DEFAULT_RATINGS.some((opt) => opt.toLowerCase() === rating.toLowerCase())) {
+  const removeRating = async (rating: RatingOption) => {
+    if (rating.isDefault || DEFAULT_RATINGS.some((opt) => opt.toLowerCase() === rating.label.toLowerCase())) {
       message.warning('Default ratings cannot be removed');
       return;
     }
-    const next = options.filter((opt) => opt.toLowerCase() !== rating.toLowerCase());
-    setOptions(next);
-    saveRatingOptions(next);
-    if (selected?.toLowerCase() === rating.toLowerCase()) onChange?.(undefined);
-    message.success(`Rating removed: ${rating}`);
+    if (!rating.id) return;
+    const res = await callAPIAsync(
+      serviceType.COMMON,
+      `${endPoint.USERS}/staff-rating-options/${rating.id}`,
+      'DELETE',
+    );
+    if (res?.code !== 1) {
+      message.error(res?.message || 'Could not remove rating');
+      return;
+    }
+    if (selected?.toLowerCase() === rating.label.toLowerCase()) onChange?.(undefined);
+    message.success(`Rating removed: ${rating.label}`);
+    await reload();
   };
 
   const panel = (
@@ -130,7 +185,7 @@ const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
         ) : (
           options.map((rating) => (
             <div
-              key={rating}
+              key={rating.id || rating.label}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -140,31 +195,32 @@ const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
                 borderBottom: '1px solid #f0f0f0',
                 cursor: 'pointer',
                 background:
-                  selected?.toLowerCase() === rating.toLowerCase() ? '#f6ffed' : undefined,
+                  selected?.toLowerCase() === rating.label.toLowerCase() ? '#e5f3ea' : undefined,
               }}
-              onClick={() => selectRating(rating)}
+              onClick={() => selectRating(rating.label)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
-                  selectRating(rating);
+                  selectRating(rating.label);
                 }
               }}
               role="button"
               tabIndex={0}
             >
               <span style={{ flex: 1, fontSize: 14, color: 'rgba(0, 0, 0, 0.88)' }}>
-                {rating}
+                {rating.label}
               </span>
-              {!DEFAULT_RATINGS.some((opt) => opt.toLowerCase() === rating.toLowerCase()) ? (
+              {!rating.isDefault &&
+              !DEFAULT_RATINGS.some((opt) => opt.toLowerCase() === rating.label.toLowerCase()) ? (
                 <Button
                   type="text"
                   danger
                   size="small"
                   icon={<DeleteOutlined />}
-                  aria-label={`Remove ${rating}`}
+                  aria-label={`Remove ${rating.label}`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    removeRating(rating);
+                    void removeRating(rating);
                   }}
                 />
               ) : null}
@@ -183,7 +239,7 @@ const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
             onChange={(event) => setNewLabel(event.target.value)}
             onPressEnter={(event) => {
               event.preventDefault();
-              handleAdd();
+              void handleAdd();
             }}
             onClick={(event) => event.stopPropagation()}
           />
@@ -193,7 +249,7 @@ const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
             disabled={disabled}
             onClick={(event) => {
               event.stopPropagation();
-              handleAdd();
+              void handleAdd();
             }}
           >
             Add
@@ -246,7 +302,7 @@ const StaffRatingSelect: React.FC<Props> = ({ value, onChange, disabled }) => {
                 opacity: 1,
               }}
             >
-              {selected || 'Select or add rating'}
+              {selected || 'Select rating'}
             </span>
             <span className="ant-select-arrow" style={{ userSelect: 'none' }}>
               <DownOutlined />

@@ -10,11 +10,13 @@ import { LibraryPermission } from './entities/library-permission.entity';
 import { LibraryController } from './library.controller';
 import { LibraryService } from './library.service';
 import { LibraryStorageService } from './library-storage.service';
+import { ActivityAuditModule } from '../activity-audit/activity-audit.module';
 
 @Module({
   imports: [
     AuthModule,
     OrganisationsModule,
+    ActivityAuditModule,
     UserTasksModule,
     TypeOrmModule.forFeature([
       LibraryItem,

@@ -1,0 +1,36 @@
+.s360-staff-invite-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: #f5f7f6;
+}
+
+.s360-staff-invite-card {
+  width: min(420px, 100%);
+  background: #fff;
+  border: 1px solid #dce5df;
+  border-radius: 16px;
+  padding: 24px 20px;
+}
+
+.s360-staff-invite-card h1 {
+  margin: 16px 0 8px;
+  color: #083d29;
+  font-size: 22px;
+}
+
+.s360-staff-invite-card p {
+  color: #3d4d46;
+  line-height: 1.45;
+}
+
+.s360-staff-invite-error {
+  color: #b91c1c;
+}
+
+.s360-staff-invite-card .ant-btn-primary {
+  background: #146438;
+  border-color: #146438;
+  min-height: 44px;
+}

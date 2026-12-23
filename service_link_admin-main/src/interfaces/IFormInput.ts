@@ -13,6 +13,7 @@ export interface IFormInput {
     defaultValue?:any
     rows?: any,
     onChange?:any
+    autoComplete?: string
 }
 
 

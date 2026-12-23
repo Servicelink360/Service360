@@ -17,7 +17,8 @@ const InputForm = ({
     type,
     rules,
     defaultValue,
-    onChange
+    onChange,
+    autoComplete
 }: IFormInput) => {
     const intl = useIntl();
     return (
@@ -38,7 +39,7 @@ const InputForm = ({
             >
                 <Input type={type || 'text'} disabled={disable}
                     onChange={onChange}
-                    className={classNameInput} maxLength={Max} allowClear autoComplete="newpassword" placeholder={placeholder} />
+                    className={classNameInput} maxLength={Max} allowClear autoComplete={autoComplete || "newpassword"} placeholder={placeholder} />
             </Form.Item>
         </>
     )

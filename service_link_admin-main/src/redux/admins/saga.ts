@@ -68,7 +68,12 @@ function* saveInto({ payload }: any) {
         };
         switch (actionName) {
             case actionType.ADD:
-                response = yield callAPI(serviceType.COMMON, endPoint.USERS, method.POST, data);
+                response = yield callAPI(
+                    serviceType.COMMON,
+                    +data?.type === 2 ? `${endPoint.USERS}/createUser` : endPoint.USERS,
+                    method.POST,
+                    data,
+                );
                 break;
             case actionType.DELETE:
                 response = yield callAPI(serviceType.COMMON, `${endPoint.USERS}/${data.id}`, method.DELETE, {});

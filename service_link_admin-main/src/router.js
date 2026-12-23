@@ -64,6 +64,10 @@ const publicRoutes = [
     ),
   },
   {
+    path: PUBLIC_ROUTE.STAFF_INVITE,
+    component: lazy(() => import('@app/containers/auth/StaffInvite/StaffInvite')),
+  },
+  {
     path: PUBLIC_ROUTE.PERSONNEL_FAULT,
     component: lazy(() => import('@app/containers/personnel-fault/PersonnelFaultViewPage')),
   },

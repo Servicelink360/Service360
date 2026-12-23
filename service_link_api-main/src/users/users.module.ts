@@ -12,15 +12,18 @@ import {  UserGroup } from './entities/user-group.entity';
 import { Customer } from './entities/customer.entity';
 import { CustomerCompany } from './entities/customer-company.entity';
 import { Staff } from './entities/staff.entity';
+import { StaffRatingOption } from './entities/staff-rating-option.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { UsersCustomerSyncBootstrap } from './users-customer-sync.bootstrap';
 import { CustomerNotificationsService } from './customer-notifications.service';
+import { StaffCredentialsModule } from '../staff-credentials/staff-credentials.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, UserToken, UserRole, UserGroup, Customer, CustomerCompany, Staff]),
+    TypeOrmModule.forFeature([User, UserToken, UserRole, UserGroup, Customer, CustomerCompany, Staff, StaffRatingOption]),
     forwardRef(() => AuthModule),
     forwardRef(() => SettingsModule),
+    StaffCredentialsModule,
     HttpModule.register({
       timeout: 600000,
       maxRedirects: 5,

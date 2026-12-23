@@ -62,6 +62,7 @@ import { ReportsMobileAppShellStyles } from "./reports-mobile-app-shell";
 import { ReportsMobileFormModalStyles } from "./reports-mobile-form-modal-styles";
 import { ServiceIcon } from "./ServiceIcon";
 import "./new-reports-s360.css";
+import { ReadDocIcon, UnreadDocIcon } from "./report-read-status-icons";
 
 const { RangePicker } = DatePicker;
 
@@ -165,49 +166,13 @@ const MobileFaultCardActions = styled.div<MobileStyledDark>`
   background: transparent;
 `;
 
-const ReadDocIcon: React.FC<{ size?: number }> = ({ size = 28 }) => (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden style={{ display: "block" }}>
-        <path
-            d="M12 6h16l10 10v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z"
-            stroke="#146438"
-            strokeWidth="2.75"
-            strokeLinejoin="round"
-        />
-        <path d="M28 6v10h10" stroke="#146438" strokeWidth="2.75" strokeLinejoin="round" />
-        <path d="M16 22h16M16 28h16M16 34h10" stroke="#A8B8B0" strokeWidth="2.4" strokeLinecap="round" />
-        <circle cx="34" cy="36" r="8.5" fill="#146438" stroke="#FFFFFF" strokeWidth="2.5" />
-        <path
-            d="m29.8 36.1 2.7 2.7 5.5-5.7"
-            stroke="#FFFFFF"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        />
-    </svg>
-);
-
-const UnreadDocIcon: React.FC<{ size?: number }> = ({ size = 28 }) => (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden style={{ display: "block" }}>
-        <path
-            d="M12 6h16l10 10v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z"
-            stroke="#2169AA"
-            strokeWidth="2.75"
-            strokeLinejoin="round"
-        />
-        <path d="M28 6v10h10" stroke="#2169AA" strokeWidth="2.75" strokeLinejoin="round" />
-        <path d="M16 22h16M16 28h16M16 34h10" stroke="#A8B4C0" strokeWidth="2.4" strokeLinecap="round" />
-        <circle cx="34" cy="36" r="8.5" fill="#2169AA" stroke="#FFFFFF" strokeWidth="2.5" />
-        <circle cx="34" cy="36" r="3.1" fill="#FFFFFF" />
-    </svg>
-);
-
 const ReadUnreadStatusIcon: React.FC<{ read: boolean }> = ({ read }) => (
     <Tooltip title={read ? "Fault has been viewed" : "Fault not yet viewed"}>
         <span
             className={`nr-read-chip${read ? " nr-read-chip--read" : " nr-read-chip--unread"}`}
             aria-label={read ? "Read" : "Unread"}
         >
-            {read ? <ReadDocIcon size={22} /> : <UnreadDocIcon size={22} />}
+            {read ? <ReadDocIcon size={20} /> : <UnreadDocIcon size={20} />}
             <span className="nr-read-chip-text">
                 <span className="nr-read-chip-label">{read ? "Read" : "Unread"}</span>
             </span>
@@ -1009,7 +974,7 @@ const ReportFaults: React.FC = () => {
     };
 
     const readStatusColumn = {
-        title: isMobilePortrait ? "" : "Read",
+        title: isMobilePortrait ? "" : "Status",
         key: "readStatus",
         columnKey: "readStatus",
         dataIndex: "readStatus",
@@ -1034,7 +999,7 @@ const ReportFaults: React.FC = () => {
     };
 
     const statusColumn = {
-        title: "Status",
+        title: "Progress",
         key: "listStatus",
         columnKey: "listStatus",
         dataIndex: "listStatus",
@@ -1859,13 +1824,13 @@ const ReportFaults: React.FC = () => {
                       label: "Read Faults",
                       value: summaryRead,
                       tone: "green" as const,
-                      icon: <ReadDocIcon size={28} />,
+                      icon: <ReadDocIcon size={20} />,
                   },
                   {
                       label: "Unread Faults",
                       value: summaryUnread,
                       tone: "blue" as const,
-                      icon: <UnreadDocIcon size={28} />,
+                      icon: <UnreadDocIcon size={20} />,
                   },
               ]
             : []),

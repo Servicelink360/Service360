@@ -15,6 +15,8 @@ import { redisKey } from '../constants/redisKey';
 import { InjectRedis, Redis } from '@nestjs-modules/ioredis';
 import { RequestSignUpDto } from './dto/request-sign-up.dto';
 import { VerifyForgotPasswordDto } from './dto/verify-forgot-password-password.dto';
+import { AcceptStaffInviteDto } from './dto/accept-staff-invite.dto';
+import { ActivityAuditService } from '../activity-audit/activity-audit.service';
 @Injectable()
 export class AuthService {
   constructor(
@@ -27,13 +29,16 @@ export class AuthService {
     @Inject('winston') private readonly logger: Logger,
 
     @InjectRedis() private readonly redis: Redis,
+
+    @Inject(forwardRef(() => ActivityAuditService)) private readonly activityAudit: ActivityAuditService,
   ) { }
   async validateUser(username: string, password: string, type: number, version: string) {
     return await this.usersService.validateUser(username, password, +type, version)
   }
 
-  async signIn(user: User) {
+  async signIn(user: User, req?: any) {
     try {
+      const sid = this.activityAudit.createSessionId();
       const payload = {
         username: user.username,
         sub: user.id,
@@ -42,6 +47,7 @@ export class AuthService {
         type: user.type,
         roleIds: user?.roles?.map((r, i) => r.roleId) || [],
         companyId: user.customerInfo?.companyId ?? null,
+        sid,
       };
       const accessToken = this.jwtService.sign(payload, { expiresIn: config.JWT_EXPIRES_IN, secret: config.JWT_SECRET_KEY } as JwtSignOptions);
       const refreshToken = this.jwtService.sign(payload, { expiresIn: config.JWT_REFRESH_EXPIRES_IN, secret: config.JWT_REFRESH_SECRET_KEY } as JwtSignOptions);
@@ -64,6 +70,7 @@ export class AuthService {
       pipeline.expire(redisKey.USER_TOKEN + ":" + accessToken, parseFloat(config.JWT_EXPIRES_IN.replace("s", "")))
       pipeline.hset(redisKey.USERS, user.id, JSON.stringify(user));
       await pipeline.exec();
+      await this.activityAudit.recordLoginSuccess({ id: Number(user.id) }, req || {}, sid, accessToken, this.activityAudit.jwtExpiresAt()).catch(() => undefined);
       return { ...errorCode.SUCCESS, data: result };
     } catch (error) {
       console.log(error);
@@ -77,14 +84,18 @@ export class AuthService {
       const result = await this.redis.get(redisKey.USER_REFESH_TOKEN + ":" + refreshToken);
       if (result) {
         const data = JSON.parse(result);
+        const userId = Number(data.user?.id || data.id);
+        const sid = await this.activityAudit.latestActiveSession(userId).catch(() => null);
+        if (!sid) return errorCode.TOKEN_EXPIRED;
         const payload = {
           username: data.email,
-          sub: data.id,
+          sub: userId,
           email: data.email,
           fullName: data.fullName,
           type: data.type,
           roleIds: data?.roles.map((r, i) => r.roleId),
           positionId:data.positionId,
+          sid,
         };
         const accessToken = this.jwtService.sign(payload, { expiresIn: config.JWT_EXPIRES_IN, secret: config.JWT_SECRET_KEY } as JwtSignOptions);
         const pipeline = this.redis.pipeline();
@@ -141,7 +152,33 @@ export class AuthService {
 
   async resetPassword(body: ResetPasswordDto) {
     try {
-      return await this.usersService.resetPassword(body)
+      const result = await this.usersService.resetPassword(body);
+      if (result?.code === 1) {
+        await this.activityAudit.recordActivity({
+          module: 'Authentication', action: 'password_reset', summary: 'Password reset completed',
+        }).catch(() => undefined);
+      }
+      return result;
+    } catch (error) {
+      console.log(error);
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async previewStaffInvite(token: string) {
+    try {
+      return await this.usersService.previewStaffInvite(token)
+    } catch (error) {
+      console.log(error);
+      this.logger.error(error);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async acceptStaffInvite(body: AcceptStaffInviteDto) {
+    try {
+      return await this.usersService.acceptStaffInvite(body.token, body.password)
     } catch (error) {
       console.log(error);
       this.logger.error(error);

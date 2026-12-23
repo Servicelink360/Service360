@@ -7,6 +7,8 @@ import profileActions from '@app/redux/profile/actions';
 import { Layout } from 'antd';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { callAPIAsync } from '@app/library/helpers/api';
+import serviceType from '@app/constants/serviceType';
 import DashboardRoutes from '../routes';
 import Sidebar from '../Sidebar/Sidebar';
 import Topbar from '../topbar/Topbar';
@@ -47,6 +49,16 @@ export default function Dashboard() {
     if(pathName !== 'my-profile')
       dispatch(profileActions.fetchProfileDataStart())
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  React.useEffect(() => {
+    const ping = () => {
+      if (!localStorage.getItem('id_token')) return;
+      callAPIAsync(serviceType.COMMON, 'v1/activity-audit/heartbeat', 'POST', {});
+    };
+    ping();
+    const timer = setInterval(ping, 60000);
+    return () => clearInterval(timer);
   }, []);
 
   React.useLayoutEffect(() => {

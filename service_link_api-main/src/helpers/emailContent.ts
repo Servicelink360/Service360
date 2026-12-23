@@ -10,6 +10,16 @@ export const supportEmail = (): string =>
 
 export const emailSignInUrl = (): string => `${appBaseUrl()}/signin`;
 
+export const emailAppBaseUrl = (): string => {
+  if (process.env.MODE === 'DEV') {
+    return trimTrailingSlash(process.env.DEV_APP_URL || 'http://localhost:3001');
+  }
+  return appBaseUrl();
+};
+
+export const emailStaffInviteUrl = (token: string): string =>
+  `${emailAppBaseUrl()}/staff-invite?token=${encodeURIComponent(token)}`;
+
 export const emailTaskTodayUrl = (status = 'p'): string =>
   `${appBaseUrl()}/task-today?status=${encodeURIComponent(status)}`;
 

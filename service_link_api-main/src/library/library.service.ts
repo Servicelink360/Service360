@@ -15,6 +15,7 @@ import { IUserInfo } from '../interfaces/IUserInfo';
 import { OrganisationContextService } from '../organisations/organisation-context.service';
 import { validateLibraryFile } from './library-file-validation';
 import { LibraryStorageService } from './library-storage.service';
+import { ActivityAuditService } from '../activity-audit/activity-audit.service';
 import { contentSnippet, extractLibraryText, queryTokens } from './library-text-extract';
 import {
   LIBRARY_RETENTION_OPTIONS,
@@ -73,6 +74,7 @@ export class LibraryService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly organisations: OrganisationContextService,
     private readonly storage: LibraryStorageService,
+    private readonly activityAudit: ActivityAuditService,
     private readonly userTasks: UserTasksService,
   ) {}
 
@@ -231,11 +233,23 @@ export class LibraryService {
         }
       } catch (error) {
         errors.push({ name: file?.originalname || 'file', message: (error as Error).message });
+        await this.activityAudit.recordSecurity({
+          organisationId: actor.organisationId,
+          userId: actor.userId,
+          eventType: 'rejected_file_upload',
+          severity: 'medium',
+          summary: 'Library upload rejected',
+          details: { name: file?.originalname || 'file', reason: (error as Error).message },
+        }).catch(() => undefined);
       }
     }
 
     if (!uploaded.length) {
-      return { ...errorCode.VALIDATION_ERROR, message: errors[0]?.message || 'Upload failed', data: { errors } };
+      const first = errors[0];
+      const message = first?.name && first?.message
+        ? `${first.name}: ${first.message}`
+        : (first?.message || 'Upload failed');
+      return { ...errorCode.VALIDATION_ERROR, message, data: { errors } };
     }
     return { ...errorCode.SUCCESS, data: { uploaded, errors } };
   }
@@ -573,7 +587,15 @@ export class LibraryService {
       await this.dataSource.transaction(async (manager) => {
         for (const id of ids) {
           const item = await this.lockItem(manager, actor, id, true);
-          if (!item?.deleted_at) throw new Error('Deleted item not found');
+          if (!item?.deleted_at) {
+            const existing = await manager.query(
+              `SELECT id FROM library_items WHERE id = $1 AND organisation_id = $2`,
+              [id, actor.organisationId],
+            );
+            // A parent deleted earlier in this same request can already have removed this child.
+            if (!existing[0]) continue;
+            throw new Error('Deleted item not found');
+          }
           const tree = await this.collectPermanentDeleteSet(manager, actor, item);
           for (const node of tree) {
             const versions = await manager.query(
@@ -1439,6 +1461,7 @@ export class LibraryService {
        VALUES ($1, $2, $3, $4, $5::jsonb)`,
       [actor.organisationId, actor.userId, itemId, action, JSON.stringify(details || {})],
     );
+    await this.activityAudit.recordLibraryEvent(actor.organisationId, actor.userId, action, itemId, details || {}).catch(() => undefined);
   }
 
   private launchWindowsApp(filePath: string): Promise<void> {
@@ -1630,7 +1653,7 @@ export class LibraryService {
     const now = Date.now();
     const windowMs = 10 * 60 * 1000;
     const hits = (this.uploadHits.get(userId) || []).filter((time) => now - time < windowMs);
-    if (hits.length >= 40) throw new ForbiddenException('Upload rate limit reached. Try again later.');
+    if (hits.length >= 5000) throw new ForbiddenException('Upload rate limit reached. Try again later.');
     hits.push(now);
     this.uploadHits.set(userId, hits);
   }

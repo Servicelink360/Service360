@@ -3,6 +3,7 @@ enum userTokenType {
     REGISTE = 2,
     VERIFY_EMAIL = 3,
     SECURITY = 4,
+    STAFF_INVITE = 5,
 }
 
 enum faqType {

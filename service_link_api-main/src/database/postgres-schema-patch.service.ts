@@ -106,6 +106,7 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.ensureConsumablesTables();
     await this.ensurePpeTables();
     await this.ensureStaffCredentialsTables();
+    await this.ensureStaffRatingOptionsTable();
     await this.ensureAssetsTable();
     await this.ensureAssetAndPpeCategoryTables();
     await this.ensureAssetOpsTables();
@@ -116,6 +117,7 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     await this.ensureMeetings();
     await this.ensureOrganisationTables();
     await this.ensureLibraryTables();
+    await this.ensureActivityAuditTables();
     await this.ensureReportTemplateSiteFields();
     await this.applyRenameDepartmentsToServices();
 
@@ -2707,6 +2709,32 @@ export class PostgresSchemaPatchService implements OnModuleInit {
     }
   }
 
+  private async ensureStaffRatingOptionsTable(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.staff_rating_options (
+          id SERIAL PRIMARY KEY,
+          label VARCHAR(40) NOT NULL UNIQUE,
+          sort_order INTEGER NOT NULL DEFAULT 100,
+          is_default BOOLEAN NOT NULL DEFAULT false,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        INSERT INTO public.staff_rating_options (label, sort_order, is_default)
+        VALUES
+          ('1', 1, true),
+          ('2', 2, true),
+          ('3', 3, true),
+          ('Other', 4, true)
+        ON CONFLICT (label) DO NOTHING;
+      `);
+      this.logger.log('staff rating options table ensured');
+    } catch (e) {
+      this.logger.warn(`staff rating options table patch: ${(e as Error).message}`);
+    }
+  }
+
   private async ensureAssetsTable(): Promise<void> {
     try {
       await this.dataSource.query(`
@@ -3904,6 +3932,183 @@ export class PostgresSchemaPatchService implements OnModuleInit {
       this.logger.log('library tables ensured');
     } catch (e) {
       this.logger.warn(`library tables patch: ${(e as Error).message}`);
+    }
+  }
+
+  private async ensureActivityAuditTables(): Promise<void> {
+    try {
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.activity_audit_settings (
+          organisation_id INTEGER PRIMARY KEY REFERENCES public.organisations(id),
+          timezone VARCHAR(64) NOT NULL DEFAULT 'Australia/Sydney',
+          usage_retention_days INTEGER NOT NULL DEFAULT 90,
+          login_retention_days INTEGER NOT NULL DEFAULT 365,
+          audit_retention_days INTEGER NOT NULL DEFAULT 730,
+          security_retention_days INTEGER NOT NULL DEFAULT 730,
+          online_threshold_seconds INTEGER NOT NULL DEFAULT 300,
+          updated_by INTEGER NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.user_login_history (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NULL REFERENCES public.organisations(id),
+          user_id INTEGER NULL REFERENCES public.users(id),
+          username_attempt VARCHAR(200) NULL,
+          success BOOLEAN NOT NULL,
+          failure_reason VARCHAR(64) NULL,
+          ip_address VARCHAR(64) NULL,
+          user_agent TEXT NULL,
+          browser VARCHAR(80) NULL,
+          operating_system VARCHAR(80) NULL,
+          device_type VARCHAR(32) NULL,
+          platform VARCHAR(32) NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS user_login_history_org_created_idx
+        ON public.user_login_history (organisation_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS user_login_history_user_created_idx
+        ON public.user_login_history (user_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.user_sessions (
+          id UUID PRIMARY KEY,
+          organisation_id INTEGER NULL REFERENCES public.organisations(id),
+          user_id INTEGER NOT NULL REFERENCES public.users(id),
+          access_token_hash CHAR(64) NULL,
+          ip_address VARCHAR(64) NULL,
+          user_agent TEXT NULL,
+          browser VARCHAR(80) NULL,
+          operating_system VARCHAR(80) NULL,
+          device_type VARCHAR(32) NULL,
+          platform VARCHAR(32) NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          expires_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ NULL,
+          revoked_by INTEGER NULL,
+          revoked_reason VARCHAR(64) NULL,
+          status VARCHAR(16) NOT NULL DEFAULT 'active'
+        );
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.activity_audit_settings
+        ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'Australia/Sydney';
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.user_sessions
+        ADD COLUMN IF NOT EXISTS revoked_reason VARCHAR(64) NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.user_sessions
+        ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS user_sessions_user_status_idx
+        ON public.user_sessions (user_id, status, last_active_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS user_sessions_org_status_idx
+        ON public.user_sessions (organisation_id, status, last_active_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.user_activity_logs (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NULL REFERENCES public.organisations(id),
+          user_id INTEGER NULL REFERENCES public.users(id),
+          session_id UUID NULL,
+          module VARCHAR(64) NOT NULL,
+          action VARCHAR(64) NOT NULL,
+          summary VARCHAR(255) NOT NULL,
+          record_type VARCHAR(64) NULL,
+          record_id VARCHAR(64) NULL,
+          result VARCHAR(16) NOT NULL DEFAULT 'success',
+          ip_address VARCHAR(64) NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS user_activity_logs_org_created_idx
+        ON public.user_activity_logs (organisation_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS user_activity_logs_user_created_idx
+        ON public.user_activity_logs (user_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.user_activity_logs
+        ADD COLUMN IF NOT EXISTS record_type VARCHAR(64) NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.user_activity_logs
+        ADD COLUMN IF NOT EXISTS session_id UUID NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.user_activity_logs
+        ADD COLUMN IF NOT EXISTS result VARCHAR(16) NOT NULL DEFAULT 'success';
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.audit_logs (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NULL REFERENCES public.organisations(id),
+          user_id INTEGER NULL REFERENCES public.users(id),
+          module VARCHAR(64) NOT NULL,
+          action VARCHAR(64) NOT NULL,
+          record_type VARCHAR(64) NULL,
+          record_id VARCHAR(64) NULL,
+          result VARCHAR(16) NOT NULL DEFAULT 'success',
+          previous_values JSONB NULL,
+          new_values JSONB NULL,
+          ip_address VARCHAR(64) NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS audit_logs_org_created_idx
+        ON public.audit_logs (organisation_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE public.audit_logs
+        ADD COLUMN IF NOT EXISTS record_type VARCHAR(64) NULL;
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.security_events (
+          id BIGSERIAL PRIMARY KEY,
+          organisation_id INTEGER NULL REFERENCES public.organisations(id),
+          user_id INTEGER NULL REFERENCES public.users(id),
+          event_type VARCHAR(64) NOT NULL,
+          severity VARCHAR(16) NOT NULL DEFAULT 'medium',
+          summary VARCHAR(255) NOT NULL,
+          ip_address VARCHAR(64) NULL,
+          details JSONB NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await this.dataSource.query(`
+        CREATE INDEX IF NOT EXISTS security_events_org_created_idx
+        ON public.security_events (organisation_id, created_at DESC);
+      `);
+      await this.dataSource.query(`
+        CREATE TABLE IF NOT EXISTS public.daily_usage_statistics (
+          organisation_id INTEGER NOT NULL REFERENCES public.organisations(id),
+          stat_date DATE NOT NULL,
+          user_type INTEGER NOT NULL DEFAULT 0,
+          module VARCHAR(64) NOT NULL DEFAULT 'all',
+          active_users INTEGER NOT NULL DEFAULT 0,
+          activity_events INTEGER NOT NULL DEFAULT 0,
+          successful_logins INTEGER NOT NULL DEFAULT 0,
+          failed_logins INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (organisation_id, stat_date, user_type, module)
+        );
+      `);
+      this.logger.log('activity audit tables ensured');
+    } catch (e) {
+      this.logger.warn(`activity audit tables patch: ${(e as Error).message}`);
     }
   }
 }

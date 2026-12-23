@@ -16,6 +16,7 @@ import { VerifyTokenDto } from './dto/verify-token.dto';
 import { GetTokenDto } from './dto/get-token.dto';
 import { RequestSignUpDto } from './dto/request-sign-up.dto';
 import { VerifyForgotPasswordDto } from './dto/verify-forgot-password-password.dto';
+import { AcceptStaffInviteDto } from './dto/accept-staff-invite.dto';
 @ApiTags("Auth")
 @Public()
 @Controller({
@@ -32,7 +33,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Username or Email' })
   async signIn(@Res() res, @Request() req, @Body() body: LoginDto) {
     if (!req.user.id) { return errorCode.NOT_FOUND; }
-    return customHttpCode(res, await this.authService.signIn(req.user))
+    return customHttpCode(res, await this.authService.signIn(req.user, req))
   }
 
   @Post("token")
@@ -75,6 +76,16 @@ export class AuthController {
   @ApiOperation({ summary: '' })
   async resetPassword(@Res() res, @Body() body: ResetPasswordDto) {
     return customHttpCode(res, await this.authService.resetPassword(body))
+  }
+
+  @Get("staffInvite")
+  async previewStaffInvite(@Res() res, @Query('token') token: string) {
+    return customHttpCode(res, await this.authService.previewStaffInvite(token))
+  }
+
+  @Post("staffInvite")
+  async acceptStaffInvite(@Res() res, @Body() body: AcceptStaffInviteDto) {
+    return customHttpCode(res, await this.authService.acceptStaffInvite(body))
   }
   @ApiExcludeEndpoint()
   @Post("verifyEmail")

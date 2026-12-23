@@ -60,6 +60,10 @@ const LEAF_ICONS: Record<string, string> = {
 	settings: 'icon-system',
 	'admin-settings': 'icon-system',
 	'library-storage': 'icon-system',
+	'activity-audit': 'icon-system',
+	'activity-audit-users': 'icon-system',
+	'activity-audit-logins': 'icon-system',
+	'activity-audit-records': 'icon-system',
 	'asset-register': 'icon-asset',
 };
 
@@ -645,6 +649,10 @@ const options: option[] = [
 				label: 'sidebar.organisation',
 			},
 			{
+				key: 'activity-audit',
+				label: 'sidebar.activityAudit',
+			},
+			{
 				key: 'admin-settings',
 				label: 'sidebar.adminSettings',
 				children: [
@@ -733,6 +741,22 @@ const hashOptions: hashOption[] = [
 	{
 		key: 'library-storage',
 		label: 'sidebar.libraryStorage',
+	},
+	{
+		key: 'activity-audit',
+		label: 'sidebar.activityAudit',
+	},
+	{
+		key: 'activity-audit-users',
+		label: 'sidebar.activityAuditUsers',
+	},
+	{
+		key: 'activity-audit-logins',
+		label: 'sidebar.activityAuditLogins',
+	},
+	{
+		key: 'activity-audit-records',
+		label: 'sidebar.activityAuditRecords',
 	},
 	{
 		key: 'how-to',

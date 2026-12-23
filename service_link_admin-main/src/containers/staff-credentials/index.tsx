@@ -476,6 +476,17 @@ const StaffCredentials: React.FC = () => {
     [staffRegister, detailStaffId],
   );
 
+  const formStaff = useMemo(() => {
+    const staffId = selectedStaff?.id || editing?.staffId;
+    if (!staffId) return null;
+    return staffRegister.find((s) => s.staffId === staffId) || null;
+  }, [staffRegister, selectedStaff, editing]);
+
+  const addStaffRegister = useMemo(() => {
+    if (!addStaffPerson?.id) return null;
+    return staffRegister.find((s) => s.staffId === addStaffPerson.id) || null;
+  }, [staffRegister, addStaffPerson]);
+
   /** Required categories without a real (non-placeholder) document. */
   const detailGapCategoryIds = useMemo(() => {
     if (!detailStaff) return [] as CredentialCategoryId[];
@@ -767,6 +778,11 @@ const StaffCredentials: React.FC = () => {
     // Only when the modal opens — not on every staff/list change mid-edit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formOpen]);
+
+  useEffect(() => {
+    if (!formOpen || addStaffOpen || !formStaff) return;
+    form.setFieldsValue({ roles: staffRoleList(formStaff) });
+  }, [addStaffOpen, form, formOpen, formStaff]);
 
   const handleSave = async () => {
     try {
@@ -3075,38 +3091,114 @@ const StaffCredentials: React.FC = () => {
       </Modal>
 
       <Modal
-        className="scr-doc-modal scr-role-modal"
-        title={editing ? 'Edit document' : 'Add document'}
+        className="scm-modal-shell"
         open={formOpen}
         onCancel={closeForm}
-        onOk={() => {
-          void handleSave();
-        }}
-        okText="Save"
-        width={720}
+        footer={null}
+        closable={false}
+        width="auto"
         centered
         destroyOnClose
+        zIndex={1100}
       >
-        <Form form={form} layout="vertical" requiredMark={false} className="scr-doc-form">
-          <Row gutter={[12, 0]}>
-            <Col span={12}>
-              {lockStaff ? (
-                <>
-                  <Form.Item name="staffId" hidden rules={[{ required: true }]}>
-                    <Input />
-                  </Form.Item>
-                  <Form.Item label="Staff name" required>
-                    <Input
-                      readOnly
-                      value={
-                        selectedStaff?.name ||
-                        (editing ? staffNameById(editing.staffId) : '') ||
-                        ''
-                      }
-                    />
-                  </Form.Item>
-                </>
-              ) : (
+        <div className="staff-credentials-modal scm-doc-modal">
+          <header className="scm-header">
+            <button
+              type="button"
+              className="scm-close"
+              aria-label="Close"
+              onClick={closeForm}
+            >
+              <CloseOutlined />
+            </button>
+            <h2>
+              {formStaff?.staffName ||
+                selectedStaff?.name ||
+                (editing ? 'Edit document' : 'Add document')}
+            </h2>
+          </header>
+
+          <div className="scm-body">
+            {formStaff || selectedStaff ? (
+              <div className="scm-profile">
+                <div className="scm-person">
+                  <div className="scm-avatar" aria-hidden>
+                    {(formStaff?.staffName || selectedStaff?.name || '')
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((p) => p[0])
+                      .join('')
+                      .toUpperCase() || '?'}
+                  </div>
+                  <div>
+                    <h3>{formStaff?.staffName || selectedStaff?.name}</h3>
+                    <div className="scm-role">
+                      <span>
+                        {staffRolesLabel(formStaff) ||
+                          (selectedStaff ? 'No roles' : '')}
+                      </span>
+                      {formStaff ? (
+                        <button
+                          type="button"
+                          className="scm-btn"
+                          onClick={() => openEditStaff(formStaff)}
+                        >
+                          <EditOutlined /> Roles
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+                {formStaff ? (
+                  <div className="scm-summary">
+                    <span className="scm-counter scm-valid">
+                      <CheckCircleOutlined /> Valid {formStaff.counts.valid}
+                    </span>
+                    <span className="scm-counter scm-expiring">
+                      <ClockCircleOutlined /> Expiring{' '}
+                      {formStaff.counts.expiring_soon}
+                    </span>
+                    <span className="scm-counter scm-expired">
+                      <ExclamationCircleOutlined /> Expired{' '}
+                      {formStaff.counts.expired}
+                    </span>
+                    <span className="scm-counter scm-missing">
+                      <WarningOutlined /> Missing {formStaff.counts.missing}
+                    </span>
+                    <span className="scm-counter scm-pending">
+                      <ClockCircleOutlined /> Pending{' '}
+                      {formStaff.counts.pending_verification}
+                    </span>
+                    {formStaff.counts.declined > 0 ? (
+                      <span className="scm-counter scm-rejected">
+                        <WarningOutlined /> Declined {formStaff.counts.declined}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="scm-toolbar">
+              <h3>
+                <FileProtectOutlined /> Compliance Documents
+              </h3>
+              <span className="scm-doc-mode">
+                {editing ? 'Edit document' : 'Add document'}
+              </span>
+            </div>
+
+            <Form
+              form={form}
+              layout="vertical"
+              requiredMark={false}
+              className="scr-doc-form scm-doc-form"
+            >
+              <Form.Item name="staffId" hidden rules={[{ required: true }]}>
+                <Input />
+              </Form.Item>
+              {!lockStaff ? (
                 <Form.Item
                   name="staffId"
                   label="Staff name"
@@ -3128,175 +3220,202 @@ const StaffCredentials: React.FC = () => {
                     fallbackLabel={selectedStaff?.name}
                   />
                 </Form.Item>
-              )}
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="roles"
-                label="Roles"
-                extra="Staff compliance roles (Required by role). Required docs are the union of all selected roles."
-              >
-                <Select
-                  mode="multiple"
-                  allowClear
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder="Select compliance roles"
-                  options={complianceRoleOptions}
-                  notFoundContent="No roles yet — add one under Required by role"
-                  getPopupContainer={() => document.body}
-                  listHeight={320}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="category"
-                label="Category"
-                rules={[{ required: true, message: 'Select a category' }]}
-              >
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  options={categories.map((c) => ({ value: c.id, label: c.name }))}
-                  getPopupContainer={() => document.body}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="status"
-                label="Status"
-                rules={[{ required: true, message: 'Select a status' }]}
-              >
-                <Select
-                  options={Object.entries(STATUS_META).map(([value, meta]) => ({
-                    value,
-                    label: meta.label,
-                  }))}
-                  getPopupContainer={() => document.body}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="details"
-                label="Details"
-                extra="Optional — only if needed (e.g. White Card under Certificates)"
-              >
-                <Input placeholder="Optional details" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="issueDate" label="Issue date">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="expiryDate" label="Expiry date">
-                <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
-              </Form.Item>
-            </Col>
-            <Col span={24}>
-              <Form.Item label="Attachment" className="scr-doc-form-attach">
-                <div className="scr-attach-row">
-                  <FileThumbnail
-                    name={attachmentName}
-                    url={attachmentUrl}
-                    kind={attachmentKind}
-                  />
-                  <Upload
-                    maxCount={1}
-                    accept="image/*,.pdf,.doc,.docx"
-                    showUploadList={false}
-                    beforeUpload={(file) => {
-                      void (async () => {
-                        try {
-                          const uploaded = await uploadCredentialFile(file);
-                          setAttachmentUrl(uploaded.attachmentUrl);
-                          setAttachmentName(uploaded.attachmentName);
-                          setAttachmentKind(uploaded.attachmentKind);
-                          form.setFieldsValue({ attachmentName: uploaded.attachmentName });
-                          message.success(`Attached ${file.name}`);
-                        } catch (e) {
-                          message.error((e as Error)?.message || 'Could not attach file');
-                        }
-                      })();
-                      return false;
-                    }}
+              ) : null}
+              <Row gutter={[12, 0]}>
+                <Col span={24}>
+                  <Form.Item name="roles" label="Roles">
+                    <Select
+                      mode="multiple"
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      placeholder="Select compliance roles"
+                      options={complianceRoleOptions}
+                      notFoundContent="No roles yet — add one under Required by role"
+                      getPopupContainer={() => document.body}
+                      listHeight={320}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="category"
+                    label="Category"
+                    rules={[{ required: true, message: 'Select a category' }]}
                   >
-                    <button type="button" className="scr-secondary-btn scr-secondary-btn--sm">
-                      <UploadOutlined /> {attachmentName ? 'Replace' : 'Attach'}
-                    </button>
-                  </Upload>
-                  {attachmentName ? (
-                    <span className="scr-thumb-caption">{attachmentName}</span>
-                  ) : null}
-                </div>
-              </Form.Item>
-            </Col>
-            <Col span={24}>
-              <Form.Item name="verified" valuePropName="checked" className="scr-doc-form-check">
-                <Checkbox
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      const status = form.getFieldValue('status');
-                      if (status === 'pending_verification' || status === 'declined') {
-                        form.setFieldsValue({
-                          status: 'valid',
-                          verifiedAt: moment(),
-                        });
-                      }
-                    }
-                  }}
+                    <Select
+                      showSearch
+                      optionFilterProp="label"
+                      options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                      getPopupContainer={() => document.body}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="status"
+                    label="Status"
+                    rules={[{ required: true, message: 'Select a status' }]}
+                  >
+                    <Select
+                      options={Object.entries(STATUS_META).map(([value, meta]) => ({
+                        value,
+                        label: meta.label,
+                      }))}
+                      getPopupContainer={() => document.body}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="details"
+                    label="Details"
+                    extra="Optional — only if needed (e.g. White Card under Certificates)"
+                  >
+                    <Input placeholder="Optional details" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="issueDate" label="Issue date">
+                    <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name="expiryDate" label="Expiry date">
+                    <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                  </Form.Item>
+                </Col>
+                <Col span={24}>
+                  <Form.Item label="Attachment" className="scr-doc-form-attach">
+                    <div className="scr-attach-row">
+                      <FileThumbnail
+                        name={attachmentName}
+                        url={attachmentUrl}
+                        kind={attachmentKind}
+                      />
+                      <Upload
+                        maxCount={1}
+                        accept="image/*,.pdf,.doc,.docx"
+                        showUploadList={false}
+                        beforeUpload={(file) => {
+                          void (async () => {
+                            try {
+                              const uploaded = await uploadCredentialFile(file);
+                              setAttachmentUrl(uploaded.attachmentUrl);
+                              setAttachmentName(uploaded.attachmentName);
+                              setAttachmentKind(uploaded.attachmentKind);
+                              form.setFieldsValue({
+                                attachmentName: uploaded.attachmentName,
+                              });
+                              message.success(`Attached ${file.name}`);
+                            } catch (e) {
+                              message.error(
+                                (e as Error)?.message || 'Could not attach file',
+                              );
+                            }
+                          })();
+                          return false;
+                        }}
+                      >
+                        <button type="button" className="scm-btn">
+                          <UploadOutlined /> {attachmentName ? 'Replace' : 'Attach'}
+                        </button>
+                      </Upload>
+                      {attachmentName ? (
+                        <span className="scr-thumb-caption">{attachmentName}</span>
+                      ) : null}
+                    </div>
+                  </Form.Item>
+                </Col>
+                <Col span={24}>
+                  <Form.Item
+                    name="verified"
+                    valuePropName="checked"
+                    className="scr-doc-form-check"
+                  >
+                    <Checkbox
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          const status = form.getFieldValue('status');
+                          if (
+                            status === 'pending_verification' ||
+                            status === 'declined'
+                          ) {
+                            form.setFieldsValue({
+                              status: 'valid',
+                              verifiedAt: moment(),
+                            });
+                          }
+                        }
+                      }}
+                    >
+                      Verified
+                    </Checkbox>
+                  </Form.Item>
+                </Col>
+                <Form.Item
+                  noStyle
+                  shouldUpdate={(prev, next) =>
+                    prev.verified !== next.verified || prev.status !== next.status
+                  }
                 >
-                  Verified
-                </Checkbox>
-              </Form.Item>
-            </Col>
-            <Form.Item
-              noStyle
-              shouldUpdate={(prev, next) =>
-                prev.verified !== next.verified || prev.status !== next.status
-              }
-            >
-              {() => (
-                <>
-                  {form.getFieldValue('verified') ? (
+                  {() => (
                     <>
-                      <Col span={12}>
-                        <Form.Item name="verifiedBy" label="Verified by">
-                          <Input placeholder="Name of verifier" />
-                        </Form.Item>
-                      </Col>
-                      <Col span={12}>
-                        <Form.Item name="verifiedAt" label="Verified date">
-                          <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                      {form.getFieldValue('verified') ? (
+                        <>
+                          <Col span={12}>
+                            <Form.Item name="verifiedBy" label="Verified by">
+                              <Input placeholder="Name of verifier" />
+                            </Form.Item>
+                          </Col>
+                          <Col span={12}>
+                            <Form.Item name="verifiedAt" label="Verified date">
+                              <DatePicker
+                                style={{ width: '100%' }}
+                                format="DD/MM/YYYY"
+                              />
+                            </Form.Item>
+                          </Col>
+                        </>
+                      ) : null}
+                      <Col span={24}>
+                        <Form.Item
+                          name="verificationNotes"
+                          label="Notes"
+                          extra="If status is Declined, these notes are shown to the staff member on My credentials."
+                        >
+                          <Input.TextArea
+                            rows={2}
+                            placeholder={
+                              form.getFieldValue('status') === 'declined'
+                                ? 'Decline reason (required)'
+                                : 'Optional notes'
+                            }
+                          />
                         </Form.Item>
                       </Col>
                     </>
-                  ) : null}
-                  <Col span={24}>
-                    <Form.Item
-                      name="verificationNotes"
-                      label="Notes"
-                      extra="If status is Declined, these notes are shown to the staff member on My credentials."
-                    >
-                      <Input.TextArea
-                        rows={2}
-                        placeholder={
-                          form.getFieldValue('status') === 'declined'
-                            ? 'Decline reason (required)'
-                            : 'Optional notes'
-                        }
-                      />
-                    </Form.Item>
-                  </Col>
-                </>
-              )}
-            </Form.Item>
-          </Row>
-        </Form>
+                  )}
+                </Form.Item>
+              </Row>
+            </Form>
+          </div>
+
+          <footer className="scm-footer">
+            <button type="button" className="scm-btn" onClick={closeForm}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="scm-btn scm-btn-primary"
+              onClick={() => {
+                void handleSave();
+              }}
+            >
+              Save
+            </button>
+          </footer>
+        </div>
       </Modal>
 
       <Modal
@@ -3381,71 +3500,172 @@ const StaffCredentials: React.FC = () => {
       </Modal>
 
       <Modal
-        className="scr-doc-modal scr-role-modal"
-        title={staffModalMode === 'edit' ? 'Edit staff' : 'Add to register'}
+        className="scm-modal-shell"
         open={addStaffOpen}
         onCancel={closeAddStaff}
-        onOk={() => {
-          void handleAddStaff();
-        }}
-        okText={staffModalMode === 'edit' ? 'Save' : 'Add'}
-        confirmLoading={addStaffSaving}
-        width={480}
+        footer={null}
+        closable={false}
+        width="auto"
         centered
         destroyOnClose
+        zIndex={1200}
       >
-        <Form form={addStaffForm} layout="vertical" requiredMark={false} className="scr-doc-form">
-          {staffModalMode === 'add' ? (
-            <p className="scr-req-intro" style={{ marginBottom: 12 }}>
-              Select an existing staff member from Directory. To create a login account, use{' '}
-              <strong>Directory → Staff → New Staff</strong>.
+        <div className="staff-credentials-modal scm-doc-modal scm-staff-modal">
+          <header className="scm-header">
+            <button
+              type="button"
+              className="scm-close"
+              aria-label="Close"
+              onClick={closeAddStaff}
+            >
+              <CloseOutlined />
+            </button>
+            <h2>
+              {addStaffPerson?.name ||
+                (staffModalMode === 'edit' ? 'Edit staff' : 'Add to register')}
+            </h2>
+          </header>
+
+          <div className="scm-body">
+            {addStaffPerson ? (
+              <div className="scm-profile">
+                <div className="scm-person">
+                  <div className="scm-avatar" aria-hidden>
+                    {addStaffPerson.name
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((p) => p[0])
+                      .join('')
+                      .toUpperCase() || '?'}
+                  </div>
+                  <div>
+                    <h3>{addStaffPerson.name}</h3>
+                    <div className="scm-role">
+                      <span>
+                        {staffRolesLabel(addStaffRegister) ||
+                          (staffModalMode === 'edit' ? 'No roles' : 'Directory staff')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {addStaffRegister ? (
+                  <div className="scm-summary">
+                    <span className="scm-counter scm-valid">
+                      <CheckCircleOutlined /> Valid {addStaffRegister.counts.valid}
+                    </span>
+                    <span className="scm-counter scm-expiring">
+                      <ClockCircleOutlined /> Expiring{' '}
+                      {addStaffRegister.counts.expiring_soon}
+                    </span>
+                    <span className="scm-counter scm-expired">
+                      <ExclamationCircleOutlined /> Expired{' '}
+                      {addStaffRegister.counts.expired}
+                    </span>
+                    <span className="scm-counter scm-missing">
+                      <WarningOutlined /> Missing {addStaffRegister.counts.missing}
+                    </span>
+                    <span className="scm-counter scm-pending">
+                      <ClockCircleOutlined /> Pending{' '}
+                      {addStaffRegister.counts.pending_verification}
+                    </span>
+                    {addStaffRegister.counts.declined > 0 ? (
+                      <span className="scm-counter scm-rejected">
+                        <WarningOutlined /> Declined{' '}
+                        {addStaffRegister.counts.declined}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="scm-toolbar">
+              <h3>
+                <TeamOutlined />{' '}
+                {staffModalMode === 'edit' ? 'Staff details' : 'Register staff'}
+              </h3>
+            </div>
+
+            <p className="scr-req-intro">
+              {staffModalMode === 'add' ? (
+                <>
+                  Select an existing staff member from Directory. To create a
+                  login account, use{' '}
+                  <strong>Directory → Staff → New Staff</strong>.
+                </>
+              ) : (
+                <>
+                  Set compliance roles for this staff member. Roles are managed
+                  under <strong>Required by role</strong>. Required docs are the
+                  union of all selected roles.
+                </>
+              )}
             </p>
-          ) : (
-            <p className="scr-req-intro" style={{ marginBottom: 12 }}>
-              Set compliance roles for this staff member. Roles are managed under{' '}
-              <strong>Required by role</strong>. Required docs are the union of
-              all selected roles.
-            </p>
-          )}
-          <Form.Item
-            name="staffId"
-            label="Staff name"
-            rules={[{ required: true, message: 'Select staff' }]}
-          >
-            <StaffPersonnelSelect
-              allowCreate={false}
-              disabled={staffModalMode === 'edit'}
-              excludeIds={
-                staffModalMode === 'add'
-                  ? staffList.map((s) => s.staffId)
-                  : undefined
-              }
-              onPersonChange={setAddStaffPerson}
-              fallbackLabel={addStaffPerson?.name}
-            />
-          </Form.Item>
-          <Form.Item
-            name="roles"
-            label="Roles"
-            extra={
-              complianceRoleOptions.length
-                ? 'Compliance roles for My credentials checklist.'
-                : 'No roles yet — add one under Required by role first.'
-            }
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              placeholder="Select compliance roles"
-              options={complianceRoleOptions}
-              notFoundContent="No roles yet — add one under Required by role"
-              getPopupContainer={() => document.body}
-              listHeight={320}
-            />
-          </Form.Item>
-        </Form>
+
+            <Form
+              form={addStaffForm}
+              layout="vertical"
+              requiredMark={false}
+              className="scr-doc-form scm-doc-form"
+            >
+              <Form.Item
+                name="staffId"
+                label="Staff name"
+                rules={[{ required: true, message: 'Select staff' }]}
+              >
+                <StaffPersonnelSelect
+                  allowCreate={false}
+                  disabled={staffModalMode === 'edit'}
+                  excludeIds={
+                    staffModalMode === 'add'
+                      ? staffList.map((s) => s.staffId)
+                      : undefined
+                  }
+                  onPersonChange={setAddStaffPerson}
+                  fallbackLabel={addStaffPerson?.name}
+                />
+              </Form.Item>
+              <Form.Item
+                name="roles"
+                label="Roles"
+                extra={
+                  complianceRoleOptions.length
+                    ? 'Compliance roles for My credentials checklist.'
+                    : 'No roles yet — add one under Required by role first.'
+                }
+              >
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Select compliance roles"
+                  options={complianceRoleOptions}
+                  notFoundContent="No roles yet — add one under Required by role"
+                  getPopupContainer={() => document.body}
+                  listHeight={320}
+                />
+              </Form.Item>
+            </Form>
+          </div>
+
+          <footer className="scm-footer">
+            <button type="button" className="scm-btn" onClick={closeAddStaff}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="scm-btn scm-btn-primary"
+              disabled={addStaffSaving}
+              onClick={() => {
+                void handleAddStaff();
+              }}
+            >
+              {staffModalMode === 'edit' ? 'Save' : 'Add'}
+            </button>
+          </footer>
+        </div>
       </Modal>
 
       <Modal

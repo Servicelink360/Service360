@@ -67,6 +67,11 @@ export function* loginSuccess() {
 
 export function* logout() {
   yield takeEvery(actions.LOGOUT, function* () {
+    try {
+      yield call(callAPI, serviceType.COMMON, 'v1/activity-audit/logout', 'POST', {});
+    } catch {
+      // Local sign-out still proceeds if the audit logout call fails.
+    }
     yield clearToken();
     history.push('/');
   });

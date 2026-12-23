@@ -50,6 +50,7 @@ import { FieldPhotosModule } from './field-photos/field-photos.module';
 import { MeetingsModule } from './meetings/meetings.module';
 import { OrganisationsModule } from './organisations/organisations.module';
 import { LibraryModule } from './library/library.module';
+import { ActivityAuditModule } from './activity-audit/activity-audit.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -129,6 +130,7 @@ import { LibraryModule } from './library/library.module';
     MeetingsModule,
     OrganisationsModule,
     LibraryModule,
+    ActivityAuditModule,
   ],
   controllers: [DeployStatusController],
   providers: [

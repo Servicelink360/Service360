@@ -13,12 +13,14 @@ import { UserToken } from '../users/entities/user-token.entity';
 import { CommonModule } from '../common/common.module';
 import { RolesGuard } from './guards/roles.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { ActivityAuditModule } from '../activity-audit/activity-audit.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([User, UserToken]),
     PassportModule,
     forwardRef(() => UsersModule),
     forwardRef(() => CommonModule),
+    forwardRef(() => ActivityAuditModule),
     JwtModule.register({
       secret: config.JWT_SECRET_KEY,
       signOptions: { expiresIn: '60s' },

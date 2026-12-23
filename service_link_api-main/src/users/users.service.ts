@@ -23,7 +23,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { SignUpDto } from '../auth/dto/sign-up.dto';
 import { SendMail } from '../helpers/sendEmail';
-import { emailSignInUrl, emailSupportFooterHtml } from '../helpers/emailContent';
+import { emailSignInUrl, emailStaffInviteUrl, emailSupportFooterHtml } from '../helpers/emailContent';
 import { v4 as uuidv4 } from 'uuid';
 import { Chr6, makeOTP } from '../helpers/util';
 import { ForgotPassword2Dto, ForgotPasswordDto } from '../auth/dto/forgot-password.dto';
@@ -36,8 +36,11 @@ import { UserGroup } from './entities/user-group.entity';
 import { Customer } from './entities/customer.entity';
 import { CustomerCompany } from './entities/customer-company.entity';
 import { Staff } from './entities/staff.entity';
+import { StaffRatingOption } from './entities/staff-rating-option.entity';
 import { SettingsService } from '../settings/settings.service';
 import { UpdateCustomerNotificationDto } from './dto/update-customer-notification.dto';
+import { StaffCredentialsService } from '../staff-credentials/staff-credentials.service';
+import { createHash, randomBytes } from 'crypto';
 @Injectable()
 export class UsersService {
   /** Login identifier stored in `users.username`; always mirrors email when email is set. */
@@ -66,9 +69,183 @@ export class UsersService {
     @InjectRepository(User) private readonly userRepository: Repository<User>,
     @InjectRepository(UserToken) private readonly userTokenRepository: Repository<UserToken>,
     @InjectRepository(UserRole) private readonly userRoleRepository: Repository<UserRole>,
+    @InjectRepository(StaffRatingOption) private readonly staffRatingOptionRepository: Repository<StaffRatingOption>,
     @Inject('winston') private readonly logger: Logger,
     @Inject(forwardRef(() => SettingsService)) private readonly settingsService: SettingsService,
+    private readonly staffCredentialsService: StaffCredentialsService,
   ) { }
+
+  private hashInviteToken(token: string): string {
+    return createHash('sha256').update(String(token || '').trim()).digest('hex');
+  }
+
+  private wantsStaffInvite(body: CreateUserDto, type: number): boolean {
+    if (+type !== userType.STAFF) return false;
+    return !String(body.password || '').trim();
+  }
+
+  private shouldEmailStaffInvite(body: CreateUserDto): boolean {
+    if (body.sendInvite === false || +body.sendInvite === 0) return false;
+    if (body.sendLoginInfo === 0 || body.sendLoginInfo === false as any) return false;
+    return true;
+  }
+
+  private async syncStaffComplianceRegister(
+    userInfo: IUserInfo,
+    staffUser: User,
+    body: CreateUserDto,
+  ) {
+    const staffName = `${staffUser.firstName ?? ''} ${staffUser.lastName ?? ''}`.trim() || staffUser.fullName || staffUser.email;
+    const roles = Array.isArray(body.complianceRoles)
+      ? body.complianceRoles.map((r) => String(r || '').trim()).filter(Boolean)
+      : [];
+    try {
+      const saved = await this.staffCredentialsService.upsertStaff(userInfo, {
+        staffId: staffUser.id,
+        staffName,
+        roles,
+      });
+      if (saved?.code !== 1) {
+        this.logger.error(`staff compliance register: ${saved?.message || 'failed'}`);
+      }
+    } catch (e) {
+      this.logger.error(`staff compliance register: ${(e as Error).message}`);
+    }
+  }
+
+  private async issueStaffInvite(staffUser: User, sendEmail: boolean) {
+    await this.userTokenRepository.update(
+      {
+        userKey: String(staffUser.id),
+        status: userStatus.PENDING,
+        type: userTokenType.STAFF_INVITE,
+      },
+      { status: userStatus.REJECT, updatedAt: new Date() },
+    );
+    const rawToken = randomBytes(32).toString('hex');
+    const expires = new Date();
+    expires.setDate(expires.getDate() + 7);
+    const invite = new UserToken();
+    invite.os = 'WEB';
+    invite.userKey = String(staffUser.id);
+    invite.createdAt = new Date();
+    invite.updatedAt = new Date();
+    invite.expired = expires;
+    invite.token = this.hashInviteToken(rawToken);
+    invite.type = userTokenType.STAFF_INVITE;
+    invite.status = userStatus.PENDING;
+    await this.userTokenRepository.save(invite);
+    const inviteUrl = emailStaffInviteUrl(rawToken);
+    if (process.env.MODE === 'DEV') {
+      this.logger.info(`staff invite url for user ${staffUser.id}: ${inviteUrl}`);
+    }
+    if (!sendEmail) return;
+    const html = `
+      <p>Hello ${staffUser.email},</p>
+      <p>Your Service360 staff account has been created.</p>
+      <p>Sign-in email: <b>${staffUser.email}</b></p>
+      <p>Create your password with this single-use link. It expires in 7 days:</p>
+      <p><a href="${inviteUrl}">${inviteUrl}</a></p>
+      <p>Your administrator will never email your password.</p>
+      ${emailSupportFooterHtml()}`;
+    SendMail(staffUser.email, 'Create your Service360 password', html);
+  }
+
+  async previewStaffInvite(token: string) {
+    try {
+      const hashed = this.hashInviteToken(token);
+      const invite = await this.userTokenRepository.findOne({
+        where: {
+          token: hashed,
+          status: userStatus.PENDING,
+          type: userTokenType.STAFF_INVITE,
+        },
+      });
+      if (!invite) return errorCode.TOKEN_WRONG;
+      if (invite.expired < new Date()) return errorCode.TOKEN_EXPIRED;
+      const user = await this.userRepository.findOne({
+        where: { id: +invite.userKey, status: userStatus.ACTIVE },
+      });
+      if (!user || +user.type !== userType.STAFF) return errorCode.TOKEN_WRONG;
+      return {
+        ...errorCode.SUCCESS,
+        data: { email: user.email, firstName: user.firstName },
+      };
+    } catch (error) {
+      this.logger.error(error.message);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async acceptStaffInvite(token: string, password: string) {
+    try {
+      const hashed = this.hashInviteToken(token);
+      const invite = await this.userTokenRepository.findOne({
+        where: {
+          token: hashed,
+          status: userStatus.PENDING,
+          type: userTokenType.STAFF_INVITE,
+        },
+      });
+      if (!invite) return errorCode.TOKEN_WRONG;
+      if (invite.expired < new Date()) return errorCode.TOKEN_EXPIRED;
+      const user = await this.userRepository
+        .createQueryBuilder('users')
+        .where('users.id = :id', { id: +invite.userKey })
+        .addSelect('users.password')
+        .getOne();
+      if (!user || +user.type !== userType.STAFF) return errorCode.TOKEN_WRONG;
+      const hash = await bcrypt.hash(password + config.PASSWORD_SALT, 10);
+      user.password = hash;
+      user.updatedAt = new Date();
+      await this.userRepository.save(user);
+      invite.status = userStatus.ACTIVE;
+      invite.updatedAt = new Date();
+      await this.userTokenRepository.save(invite);
+      return errorCode.SUCCESS;
+    } catch (error) {
+      this.logger.error(error.message);
+      return errorCode.EXCEPTION;
+    }
+  }
+
+  async listStaffRatingOptions() {
+    const rows = await this.staffRatingOptionRepository.find({
+      order: { sortOrder: 'ASC', label: 'ASC' },
+    });
+    return { ...errorCode.SUCCESS, data: rows };
+  }
+
+  async addStaffRatingOption(labelRaw: string) {
+    const label = String(labelRaw || '').trim();
+    if (!label) {
+      return { ...errorCode.EXCEPTION, message: 'Rating label is required' };
+    }
+    const existing = await this.staffRatingOptionRepository
+      .createQueryBuilder('r')
+      .where('LOWER(r.label) = :label', { label: label.toLowerCase() })
+      .getOne();
+    if (existing) return { ...errorCode.SUCCESS, data: existing };
+    const saved = await this.staffRatingOptionRepository.save(
+      this.staffRatingOptionRepository.create({
+        label,
+        sortOrder: 100,
+        isDefault: false,
+        createdAt: new Date(),
+      }),
+    );
+    return { ...errorCode.SUCCESS, data: saved };
+  }
+
+  async removeStaffRatingOption(id: number) {
+    const row = await this.staffRatingOptionRepository.findOne({ where: { id } });
+    if (!row) return errorCode.NOT_FOUND;
+    if (row.isDefault) {
+      return { ...errorCode.EXCEPTION, message: 'Default ratings cannot be removed' };
+    }
+    await this.staffRatingOptionRepository.delete(id);
+    return errorCode.SUCCESS;
+  }
 
   /** Display/storage company name only — no per-user [C-id] suffix. */
   sanitizeCompanyDisplayName(companyName: string | undefined): string {
@@ -786,9 +963,14 @@ export class UsersService {
       if (checkEmail > 0)
         return errorCode.EMAIL_EXIST;
 
-      data.password = body.password;
-      data.fullName = `${body.firstName ?? ''} ${body.lastName ?? ''}`.trim();
       data.type = this.resolveUserType(body, options);
+      const staffInvite = this.wantsStaffInvite(body, data.type);
+      const plainPassword = String(body.password || '').trim();
+      if (!staffInvite && !plainPassword) {
+        return { ...errorCode.EXCEPTION, message: 'Password is required' };
+      }
+      data.password = staffInvite ? randomBytes(24).toString('hex') : plainPassword;
+      data.fullName = `${body.firstName ?? ''} ${body.lastName ?? ''}`.trim();
       data.allowDelete = body.allowDelete;
       data.avatar = body.avatar;
       data.phone = body.phone;
@@ -837,7 +1019,12 @@ export class UsersService {
         if (+result.type === userType.CUSTOMER) {
           await this.finalizeCustomerAccount(result.id, body);
         }
-        if (body.sendLoginInfo) {
+        if (+result.type === userType.STAFF) {
+          await this.syncStaffComplianceRegister(userInfo, result, body);
+        }
+        if (staffInvite) {
+          await this.issueStaffInvite(result, this.shouldEmailStaffInvite(body));
+        } else if (body.sendLoginInfo) {
           // SEC-M4: never email plaintext passwords — point to sign-in + forgot password.
           const html = `
           <p>Hello ${body.email},</p>
